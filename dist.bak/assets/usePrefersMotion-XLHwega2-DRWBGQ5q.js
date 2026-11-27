@@ -1,0 +1,1 @@
+import{Ct as e,F as t,K as n,U as r,ht as i}from"./vue.runtime.esm-bundler-ehAiHVja.js";t(),i();function a(){let t=e(!1);return n(()=>{let e=window.matchMedia(`(prefers-reduced-motion: reduce)`),n=()=>{t.value=e.matches};n(),e.addEventListener(`change`,n),r(()=>{e.removeEventListener(`change`,n)})}),t}export{a as t};

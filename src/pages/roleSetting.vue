@@ -1,12 +1,14 @@
 <template>
-  <v-container class="page-bg px-30 pb-6" fluid>
-    <!-- 页头 -->
-    <div class="mt-3 mb-5 px-1">
-      <div class="font-bold block-title">角色设置</div>
-      <div class="text-[12px] text-medium-emphasis mt-1">管理成员所属角色与权限</div>
-    </div>
+  <v-container class="ig-page page-bg px-30 pb-6" fluid>
+    <!-- 页头：PageHeader 统一三段式 -->
+    <PageHeader
+      class="mt-3 mb-5"
+      description="管理成员所属角色与权限"
+      icon="mdi-account-group-outline"
+      title="角色设置"
+    />
     <!-- 成员表格卡片 -->
-    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2" rounded="15">
+    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
       <!-- 卡片工具栏：成员数 + 搜索 -->
       <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
         <div class="flex-grow-1">
@@ -95,15 +97,13 @@
     </v-sheet>
     <!-- 团队 → 默认审批人：数据在 data/people.json（页面上的「新增团队」直接写它，见 utils/peopleConfig） -->
     <div class="my-5 px-1">
-      <div class="font-bold block-title">人员配置</div>
-
+      <div class="font-bold ig-header ig-header--dense">人员配置</div>
       <div class="text-[12px] text-medium-emphasis mt-1">
         管理团队默认审批人；部门审批人按部门维护（同部门的团队共用）。
-        团队清单维护在 <code>{{ PEOPLE_JSON_PATH }}</code>，新增会直接写进这份文件
       </div>
     </div>
 
-    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2" rounded="15">
+    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
       <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
         <div class="flex-grow-1">
           <span class="text-[13px] text-medium-emphasis">
@@ -168,8 +168,10 @@
             @keydown.enter="onDeptEnter"
             @keydown.esc.prevent="deptEditGroup = ''"
           />
+
           <div v-else class="d-flex align-center ga-1">
             <span class="text-[12px]">{{ item.parent }}</span>
+
             <v-icon-btn
               aria-label="修改部门"
               class="dept-pencil"
@@ -237,11 +239,11 @@
     </v-sheet>
 
     <div class="my-5 px-1">
-      <div class="font-bold block-title">仓库配置</div>
+      <div class="font-bold ig-header ig-header--dense">仓库配置</div>
       <div class="text-[12px] text-medium-emphasis mt-1">管理仓库对应类型</div>
     </div>
 
-    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2" rounded="15">
+    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
       <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
         <div class="flex-grow-1 d-flex align-center ga-2">
           <span class="text-[13px] text-medium-emphasis">
@@ -308,13 +310,14 @@
       与仓库配置同款整表替换口径：维护表里有记录就完全以它为准，空表才用默认值。
     -->
     <div class="my-5 px-1">
-      <div class="font-bold block-title">责任划分</div>
+      <div class="font-bold ig-header ig-header--dense">责任划分</div>
+
       <div class="text-[12px] text-medium-emphasis mt-1">
         呆滞库存管理制度 · 责任归属与标准：二级原因 → 各部门承担比率（合计超 100% 的行是"按归属部门各担"，属正常）
       </div>
     </div>
 
-    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2" rounded="15">
+    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
       <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
         <div class="flex-grow-1 d-flex align-center ga-2">
           <span class="text-[13px] text-medium-emphasis">
@@ -378,7 +381,7 @@
     </v-sheet>
 
     <v-dialog v-model="warehouseDialog" max-width="520">
-      <v-card class="overflow-hidden" rounded="xl">
+      <v-card class="overflow-hidden">
         <v-card-title class="d-flex align-center justify-space-between px-6 py-4">
           <div class="d-flex align-center ga-2">
             <v-avatar color="primary" size="28" variant="tonal">
@@ -435,7 +438,7 @@
       合计只展示不拦截 —— "按归属部门各担 100%" 的规则（如产品质量问题五个部门各 1）合计天然 > 100%。
     -->
     <v-dialog v-model="respDialog" max-width="640">
-      <v-card class="overflow-hidden" rounded="xl">
+      <v-card class="overflow-hidden">
         <v-card-title class="d-flex align-center justify-space-between px-6 py-4">
           <div class="d-flex align-center ga-2">
             <v-avatar color="primary" size="28" variant="tonal">
@@ -486,6 +489,7 @@
               v-for="d in RESPONSIBILITY_DEPTS"
               :key="d"
               v-model="respDraft.ratios[d]"
+              class="filter-input"
               clearable
               density="compact"
               hide-details="auto"
@@ -515,7 +519,7 @@
 
     <!-- 删除 / 恢复默认确认弹窗：仓库与责任划分共用，按 confirmKind 切换文案与动作 -->
     <v-dialog v-model="confirmOpen" max-width="460">
-      <v-card class="overflow-hidden" rounded="xl">
+      <v-card class="overflow-hidden">
         <v-card-title class="d-flex align-center ga-2 px-6 py-4">
           <v-avatar :color="confirmIsReset ? 'warning' : 'error'" size="28" variant="tonal">
             <v-icon size="16">{{ confirmIsReset ? 'mdi-backup-restore' : 'mdi-delete-outline' }}</v-icon>
@@ -564,7 +568,7 @@
 
     <!-- 更换默认审批人：直接复用「通讯录」（组织架构树） -->
     <v-dialog v-model="pickerOpen" max-width="900">
-      <v-card class="overflow-hidden" rounded="xl">
+      <v-card class="overflow-hidden">
         <v-card-title class="d-flex align-center justify-space-between px-6 py-4">
           <div class="d-flex align-center ga-2">
             <v-avatar color="primary" size="28" variant="tonal">
@@ -632,7 +636,7 @@
       「更换」那个弹窗改的是 PB 里的覆盖值，两者不冲突：JSON 是默认值，覆盖值只顶掉某一行的人。
     -->
     <v-dialog v-model="addOpen" max-width="820">
-      <v-card class="overflow-hidden" rounded="xl">
+      <v-card class="overflow-hidden">
         <v-card-title class="d-flex align-center justify-space-between px-6 py-4">
           <div class="d-flex align-center ga-2">
             <v-avatar color="primary" size="28" variant="tonal">
@@ -715,13 +719,14 @@
           :icon="hint.color === 'success' ? 'mdi-check-circle-outline' : hint.color === 'error' ? 'mdi-alert-circle-outline' : 'mdi-alert-outline'"
           size="16"
         />
+
         <span>{{ hint.text }}</span>
       </div>
     </transition>
 
     <!-- 权限变更弹窗 -->
     <v-dialog v-model="model" max-width="560">
-      <v-card class="overflow-hidden" rounded="xl">
+      <v-card class="overflow-hidden">
         <v-card-title class="d-flex align-center justify-space-between px-6 py-4">
           <span class="d-flex align-center ga-2 text-[15px] font-semibold">
             <v-avatar color="primary" size="28" variant="tonal">
@@ -740,7 +745,7 @@
         <v-divider />
 
         <v-card-text class="px-6 py-5">
-          <div class="text-[grey] text-[12px] font-bold mb-1">目标角色</div>
+          <div class="text-[12px] font-bold ig-dim mb-1">目标角色</div>
 
           <v-radio-group v-model="currentRole" class="role-radio" hide-details>
             <div class="d-flex flex-column ga-2">
@@ -780,7 +785,7 @@
           </v-radio-group>
 
           <div class="d-flex align-center justify-space-between mt-5 mb-2">
-            <div class="text-[grey] text-[12px] font-bold mb-1">角色权限</div>
+            <div class="text-[12px] font-bold ig-dim mb-1">角色权限</div>
           </div>
 
           <div class="perms-box px-3 py-2">
@@ -808,7 +813,6 @@
 
           <v-btn
             color="primary"
-            rounded="lg"
             size="small"
             text="取消"
             variant="tonal"
@@ -818,7 +822,6 @@
           <v-btn
             color="primary"
             :loading="updating"
-            rounded="lg"
             size="small"
             text="确认变更"
             @click="handleUpdate"
@@ -831,6 +834,7 @@
 <script lang="ts" setup>
   import type { OrgSelectedUser, OrgSelectPayload } from '@/components/OrgTree.vue'
   import OrgTree from '@/components/OrgTree.vue'
+  import PageHeader from '@/components/PageHeader.vue'
   import { findDeptChangeProblem, findPersonProblem, PEOPLE_JSON_PATH } from '@/types/people'
   import {
     deleteDeptApproverOverride,
@@ -842,13 +846,13 @@
     loadWarehouses,
     resetResponsibilities,
     resetWarehouses,
+    RESP_SETUP_ERROR,
     saveDeptApprover,
     saveGroupApprover,
     saveResponsibilities,
     saveWarehouses,
     updateUserRole,
     type UserInfo,
-    RESP_SETUP_ERROR,
     WAREHOUSE_SETUP_ERROR,
   } from '@/utils/collection'
   import {
@@ -1302,7 +1306,7 @@
       await updatePersonDept(group, dept)
       // PATCH 完成 = 保存成功：提示与退出编辑立即做，不等 loadApprovers——
       // 覆盖值拉取偶尔拖十几秒，提示会被饿死；表格刷新放后台跑
-      //（updatePersonDept 已把内存表换成新数据，「部门审批人」列由后台合并刷新）
+      // （updatePersonDept 已把内存表换成新数据，「部门审批人」列由后台合并刷新）
       showHint(`团队「${group}」已移至「${dept}」`, 'success')
       deptEditGroup.value = ''
       void loadApprovers().catch(() => {})
@@ -1505,11 +1509,7 @@
         await saveWarehouses(list)
         showHint(`已删除「${target.parent} / ${target.name}」`, 'success')
       }
-      if (kind === 'reset' || kind === 'remove') {
-        await loadWarehouseList()
-      } else {
-        await loadRespList()
-      }
+      await (kind === 'reset' || kind === 'remove' ? loadWarehouseList() : loadRespList())
       closeConfirm()
     } catch (error) {
       console.error('[roleSetting] 清单写入失败:', error)
@@ -1612,7 +1612,7 @@
       reason: row.reason,
       category: row.category,
       ratios: Object.fromEntries(
-        RESPONSIBILITY_DEPTS.map(d => [d, row.ratios[d] != null ? String(row.ratios[d]) : '']),
+        RESPONSIBILITY_DEPTS.map(d => [d, row.ratios[d] == null ? '' : String(row.ratios[d])]),
       ),
     }
     respDialog.value = true
@@ -1652,9 +1652,9 @@
     }
 
     const editing = respEditing.value
-    const list = editing !== null
-      ? respRows.value.map((r, i) => (i === editing ? candidate : r))
-      : [...respRows.value, candidate]
+    const list = editing === null
+      ? [...respRows.value, candidate]
+      : respRows.value.map((r, i) => (i === editing ? candidate : r))
 
     respSaving.value = true
     try {
@@ -1700,19 +1700,23 @@
 </script>
 
 <style scoped>
+.ig-dim {
+  color: var(--ig-text-dim);
+}
+
 /* 可点选的角色卡片行 */
 .role-option {
   display: flex;
   align-items: center;
   padding: 8px 12px;
-  border: 1px solid rgba(28, 40, 72, 0.14);
+  border: 1px solid var(--ig-line);
   border-radius: 10px;
   cursor: pointer;
   transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
 }
 
 .role-option:hover {
-  background-color: rgba(28, 40, 72, 0.04);
+  background-color: rgba(var(--ig-line-rgb), 0.5);
 }
 
 .role-option-active {
@@ -1720,31 +1724,14 @@
   background-color: color-mix(in srgb, rgb(var(--v-theme-primary)) 7%, transparent);
 }
 
-.v-theme--dark .role-option {
-  border-color: rgba(255, 255, 255, 0.16);
-}
-
-.v-theme--dark .role-option:hover {
-  background-color: rgba(255, 255, 255, 0.05);
-}
-
-.v-theme--dark .role-option-active {
-  background-color: color-mix(in srgb, rgb(var(--v-theme-primary)) 18%, transparent);
-}
-
 /* 角色权限格子 */
 .perms-box {
   display: flex;
   flex-wrap: wrap;
   gap: 0 18px;
-  background-color: rgba(127, 140, 170, 0.08);
-  border: 1px solid rgba(127, 140, 170, 0.16);
+  background-color: rgba(var(--ig-line-rgb), 0.4);
+  border: 1px solid var(--ig-line);
   border-radius: 10px;
-}
-
-.v-theme--dark .perms-box {
-  background-color: rgba(255, 255, 255, 0.04);
-  border-color: rgba(255, 255, 255, 0.1);
 }
 
 .perms-checkbox {
@@ -1788,7 +1775,8 @@
   font-size: 12px;
 }
 
-/* 顶部提示 toast（替代 v-snackbar，见模板里的说明） */
+/* 顶部提示 toast（替代 v-snackbar，见模板里的说明）：
+   底色用主题语义色的 12% 混合、文字用语义色本体，深浅主题自动适配 */
 .hint-toast {
   position: fixed;
   top: 16px;
@@ -1802,20 +1790,20 @@
   border-radius: 12px;
   font-size: 13px;
   font-weight: 600;
-  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);
+  box-shadow: var(--ig-shadow);
   white-space: nowrap;
 }
 .hint-toast--success {
-  background: #e8f5e9;
-  color: #1b5e20;
+  background: color-mix(in srgb, rgb(var(--v-theme-success)) 12%, transparent);
+  color: rgb(var(--v-theme-success));
 }
 .hint-toast--error {
-  background: #fdecea;
-  color: #b71c1c;
+  background: color-mix(in srgb, rgb(var(--v-theme-error)) 12%, transparent);
+  color: rgb(var(--v-theme-error));
 }
 .hint-toast--warning {
-  background: #fff8e1;
-  color: #7a5b00;
+  background: color-mix(in srgb, rgb(var(--v-theme-warning)) 16%, transparent);
+  color: rgb(var(--v-theme-warning));
 }
 .hint-fade-enter-active,
 .hint-fade-leave-active {

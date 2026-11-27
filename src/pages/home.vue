@@ -1,166 +1,242 @@
 <template>
-  <v-tabs
-    v-model="tab"
-    align-tabs="center"
-    class="sticky top-8 z-10 tabs-shadow"
-    :class="{ 'tabs-scrolled': scrolled }"
-    color="primary"
-    fixed-tabs
-    style="background-color: rgb(var(--v-theme-surface))"
-  >
-    <v-tab prepend-icon="mdi-home" value="home">当前审批单</v-tab>
-    <v-tab prepend-icon="mdi-history" value="history">历史审批单</v-tab>
-  </v-tabs>
+  <!-- ig 网格背景容器（indigo-grid.scss）：网格与光晕只铺内容区，不穿透左侧导航 -->
+  <div ref="pageEl" class="ig-page">
+    <!-- 设计系统页头：渐变短线 + 眉标胶囊 + 主标题（规范见 indigo-grid-design-system.md §7） -->
+    <header class="ig-header">
+      <div class="ig-header-main">
+        <div class="ig-hero-line" />
+        <span class="ig-eyebrow"><span class="ig-pulse" />审批工作台</span>
+        <h1 class="ig-title">审批单<span class="ig-hl">速览</span></h1>
+        <p class="ig-sub">当前待办与已办结的审批单一览，点击行查看链路详情。</p>
 
-  <v-tabs-window v-model="tab">
-    <v-tabs-window-item value="home">
-      <v-container class="h-[calc(100vh-80px)] bg-app" fluid>
-        <v-sheet class="overflow-hidden mt-3 p-4 card-border" rounded="15">
-          <div class="d-flex align-center justify-space-between">
-            <div class="block-title">审批信息</div>
-            <!-- 清空**进行中**的单：确认框里要先输入「删除」，权限由服务端校验 -->
-            <v-btn v-if="canDelete" color="error" prepend-icon="mdi-delete-sweep-outline" size="small"
-              variant="text" @click="pendingClearDialog?.open()">
-              清空
-            </v-btn>
-          </div>
-          <!-- 当前审批单：同一个 `approver` 字段在在办单里是「当前审批人」（表格已不摆这一列，筛选仍可按它挑单） -->
-          <ApprovalFilterBar
-            :dirty="filtersDirty"
-            :filters="filters"
-            :options="filterOptionsMap"
-            :select-labels="{ approver: '当前审批人' }"
-            @apply="applyFilters"
-            @patch="patchFilters"
-            @reset="resetFilters"
-          />
-          <v-divider class="mt-3" />
-          <!-- 首屏 / 刷新时：一条细进度条（表格自带的 loading 遮罩只盖住表体，顶部这条更显眼） -->
-          <!-- <v-progress-linear v-if="loading" class="mt-2" color="primary" height="2" indeterminate /> -->
-          <v-data-table
-            v-model:page="page"
-            border
-            class="text-[12px]"
-            density="compact"
-            fixed-footer
-            fixed-header
-            :headers="pendingHeaders"
-            hover
-            :items="pendingList"
-            :loading="loading"
-            :items-per-page="itemsPerPage"
-            items-per-page-text="每页条数"
-            striped="odd"
-            @click:row="handleRowClick"
+        <div class="ig-meta-row">
+          <span class="ig-pill">在办 {{ pendingList.length }}</span>
+          <span class="ig-pill">已办结 {{ historyList.length }}</span>
+        </div>
+      </div>
+
+      <!--
+        圆弧按钮组页签（原 v-tabs 改造，样式 ig-seg 见 indigo-grid.scss）：置于页面最顶部。
+        页签定义收拢成 segTabs，与下方吸顶横条（ig-seg-dock）共用——加页签只改一处。
+      -->
+      <nav ref="segNav" aria-label="审批单切换" class="ig-seg" role="tablist">
+        <button
+          v-for="t in segTabs"
+          :key="t.value"
+          :aria-selected="tab === t.value"
+          class="ig-seg-btn"
+          :class="{ 'ig-seg-btn--on': tab === t.value }"
+          role="tab"
+          type="button"
+          @click="setSegTab(t.value)"
+        >
+          <v-icon :icon="t.icon" size="16" />
+          {{ t.label }}
+        </button>
+      </nav>
+    </header>
+
+    <!--
+      吸顶横条：「划到表格顶部」（页头胶囊被固定系统栏盖住）时出现的全宽切换条。
+      本体 fixed 定位，left/width/top 由 syncSegDock 按内容列精确写入（避开左侧固定导航）；
+      出现/收起由 IntersectionObserver 盯页头胶囊决定（不挂 scroll 监听）。
+      外壳负责裁剪（滑入滑出动画不越过系统栏），真正的横条样式在 .ig-seg-dock-bar。
+    -->
+    <div
+      ref="segBar"
+      class="ig-seg-dock"
+      :class="{ 'ig-seg-dock--show': segDocked }"
+    >
+      <div class="ig-seg-dock-bar">
+        <nav aria-label="审批单切换（吸顶横条）" class="ig-seg" role="tablist">
+          <button
+            v-for="t in segTabs"
+            :key="t.value"
+            :aria-selected="tab === t.value"
+            class="ig-seg-btn"
+            :class="{ 'ig-seg-btn--on': tab === t.value }"
+            role="tab"
+            type="button"
+            @click="setSegTab(t.value)"
           >
-            <template #item.order_no="{ item }">
-              <span class="d-inline-flex align-center ga-1">
-                <span class="font-bold">{{ item.order_no }}</span>
-                <!-- 来源标识：内部 / 外部流转（判定口径见 utils/approvalRuntime 的 flowScopeOf） -->
-                <FlowScopeChip :scope="item.flowScope" />
-              </span>
-            </template>
+            <v-icon :icon="t.icon" size="16" />
+            {{ t.label }}
+          </button>
+        </nav>
+      </div>
+    </div>
 
-            <template #bottom>
-              <div class="text-center pt-2">
-                <v-pagination v-model="page" :length="pageCount" />
+    <v-tabs-window v-model="tab">
+      <v-tabs-window-item value="home">
+        <v-container class="ig-page h-[calc(100vh-80px)]" fluid>
+          <v-sheet class="overflow-hidden mt-3 p-4 ig-card">
+            <div class="d-flex align-center justify-space-between">
+              <div class="ig-sec-head ig-sec-head--card">
+                <div class="ig-sec-num">01</div>
+                <div><h2>审批信息</h2></div>
               </div>
-            </template>
-
-            <template #item.status="{ item }">
-              <v-chip :color="item.statusColor" label size="x-small">{{ item.statusText }}</v-chip>
-            </template>
-
-            <template #item.created="{ value }">
-              {{ formatDate(value) }}
-            </template>
-
-            <template #item.actions="{ item }">
-              <v-btn color="primary" variant="text" @click.stop="goApproval(item)">
-                <span class="text-[13px]">审批</span>
+              <!-- 清空**进行中**的单：确认框里要先输入「删除」，权限由服务端校验 -->
+              <v-btn
+                v-if="canDelete"
+                color="error"
+                prepend-icon="mdi-delete-sweep-outline"
+                size="small"
+                variant="text"
+                @click="pendingClearDialog?.open()"
+              >
+                清空
               </v-btn>
+            </div>
+            <!-- 当前审批单：同一个 `approver` 字段在在办单里是「当前审批人」（表格已不摆这一列，筛选仍可按它挑单） -->
+            <ApprovalFilterBar
+              :dirty="filtersDirty"
+              :filters="filters"
+              :options="filterOptionsMap"
+              :select-labels="{ approver: '当前审批人' }"
+              @apply="applyFilters"
+              @patch="patchFilters"
+              @reset="resetFilters"
+            />
 
-              <!-- 删除审批单：按钮里自带权限判断（只有超级管理员看得见）与确认框 -->
-              <DeleteOrderButton :row="item" @deleted="onOrderDeleted" @error="onDeleteFailed" />
-            </template>
-          </v-data-table>
-        </v-sheet>
-      </v-container>
-    </v-tabs-window-item>
+            <v-divider class="mt-3" />
+            <!-- 首屏 / 刷新时：一条细进度条（表格自带的 loading 遮罩只盖住表体，顶部这条更显眼） -->
+            <!-- <v-progress-linear v-if="loading" class="mt-2" color="primary" height="2" indeterminate /> -->
+            <v-data-table
+              v-model:page="page"
+              border
+              class="text-app-body"
+              density="compact"
+              fixed-footer
+              fixed-header
+              :headers="pendingHeaders"
+              hover
+              :items="pendingList"
+              :items-per-page="itemsPerPage"
+              items-per-page-text="每页条数"
+              :loading="loading"
+              striped="odd"
+              @click:row="handleRowClick"
+            >
+              <template #item.order_no="{ item }">
+                <span class="d-inline-flex align-center ga-1">
+                  <span class="font-bold">{{ item.order_no }}</span>
+                  <!-- 来源标识：内部 / 外部流转（判定口径见 utils/approvalRuntime 的 flowScopeOf） -->
+                  <FlowScopeChip :scope="item.flowScope" />
+                </span>
+              </template>
 
-    <v-tabs-window-item value="history">
-      <v-container class="h-[calc(100vh-80px)] bg-app" fluid>
-        <v-sheet class="p-3 mt-3 card-border" rounded="15">
-          <div class="d-flex align-center justify-space-between">
-            <div class="block-title">历史审批单</div>
-            <!-- 清空**已办结**的单（通过 / 驳回）；进行中的单不在此列，见服务端的 HISTORY_FILTER -->
-            <v-btn v-if="canDelete" color="error" prepend-icon="mdi-delete-sweep-outline" size="small"
-              variant="text" @click="historyClearDialog?.open()">
-              清空
-            </v-btn>
-          </div>
+              <template #bottom>
+                <div class="text-center pt-2">
+                  <v-pagination v-model="page" :length="pageCount" />
+                </div>
+              </template>
 
-          <ApprovalFilterBar
-            :dirty="filtersDirty"
-            :filters="filters"
-            :options="filterOptionsMap"
-            :select-labels="{ approver: '最后办理人' }"
-            @apply="applyFilters"
-            @patch="patchFilters"
-            @reset="resetFilters"
-          />
+              <template #item.status="{ item }">
+                <v-chip :color="item.statusColor" label size="x-small">{{ item.statusText }}</v-chip>
+              </template>
 
-          <v-divider class="mt-3" />
-          <v-data-table
-            v-model:page="page"
-            border
-            class="text-[12px]"
-            density="compact"
-            fixed-footer
-            fixed-header
-            :headers="historyHeaders"
-            hover
-            :items="historyList"
-            :loading="loading"
-            :items-per-page="itemsPerPage"
-            :items-per-page-options="[20, 50, 100, 200]"
-            items-per-page-text="每页条数"
-            striped="odd"
-            @click:row="handleRowClick"
-          >
-            <template #bottom>
-              <div class="text-center pt-2">
-                <v-pagination v-model="page" :length="pageCount" />
+              <template #item.created="{ value }">
+                {{ formatDate(value) }}
+              </template>
+
+              <template #item.actions="{ item }">
+                <v-btn color="primary" variant="text" @click.stop="goApproval(item)">
+                  <span class="text-app-head">审批</span>
+                </v-btn>
+
+                <!-- 删除审批单：按钮里自带权限判断（只有超级管理员看得见）与确认框 -->
+                <DeleteOrderButton :row="item" @deleted="onOrderDeleted" @error="onDeleteFailed" />
+              </template>
+            </v-data-table>
+          </v-sheet>
+        </v-container>
+      </v-tabs-window-item>
+
+      <v-tabs-window-item value="history">
+        <v-container class="ig-page h-[calc(100vh-80px)]" fluid>
+          <v-sheet class="p-3 mt-3 ig-card">
+            <div class="d-flex align-center justify-space-between">
+              <div class="ig-sec-head ig-sec-head--card">
+                <div class="ig-sec-num">02</div>
+                <div><h2>历史审批单</h2></div>
               </div>
-            </template>
-            <template #item.order_no="{ item }">
-              <span class="d-inline-flex align-center ga-1">
-                <span class="font-bold">{{ item.order_no }}</span>
-                <!-- 来源标识：内部 / 外部流转（判定口径见 utils/approvalRuntime 的 flowScopeOf） -->
-                <FlowScopeChip :scope="item.flowScope" />
-              </span>
-            </template>
-            <!-- 与当前审批单 tab 用同一套状态映射（原来两个 tab 的驳回一个 warning 一个 error） -->
-            <template #item.status="{ item }">
-              <v-chip :color="item.statusColor" size="small">{{ item.statusText }}</v-chip>
-            </template>
+              <!-- 清空**已办结**的单（通过 / 驳回）；进行中的单不在此列，见服务端的 HISTORY_FILTER -->
+              <v-btn
+                v-if="canDelete"
+                color="error"
+                prepend-icon="mdi-delete-sweep-outline"
+                size="small"
+                variant="text"
+                @click="historyClearDialog?.open()"
+              >
+                清空
+              </v-btn>
+            </div>
 
-            <template #item.created="{ value }">
-              {{ formatDate(value) }}
-            </template>
-            <!-- 最后的审批结论：只有走完流程的单有内容；悬浮看办理人 / 意见 / 时间 -->
-            <template #item.conclusion="{ item }">
-              <span :title="item.conclusionDetail">{{ item.conclusion }}</span>
-            </template>
+            <ApprovalFilterBar
+              :dirty="filtersDirty"
+              :filters="filters"
+              :options="filterOptionsMap"
+              :select-labels="{ approver: '最后办理人' }"
+              @apply="applyFilters"
+              @patch="patchFilters"
+              @reset="resetFilters"
+            />
 
-            <template #item.actions="{ item }">
-              <DeleteOrderButton :row="item" @deleted="onOrderDeleted" @error="onDeleteFailed" />
-            </template>
-          </v-data-table>
-        </v-sheet>
-      </v-container>
-    </v-tabs-window-item>
-  </v-tabs-window>
+            <v-divider class="mt-3" />
+
+            <v-data-table
+              v-model:page="page"
+              border
+              class="text-app-body"
+              density="compact"
+              fixed-footer
+              fixed-header
+              :headers="historyHeaders"
+              hover
+              :items="historyList"
+              :items-per-page="itemsPerPage"
+              :items-per-page-options="[20, 50, 100, 200]"
+              items-per-page-text="每页条数"
+              :loading="loading"
+              striped="odd"
+              @click:row="handleRowClick"
+            >
+              <template #bottom>
+                <div class="text-center pt-2">
+                  <v-pagination v-model="page" :length="pageCount" />
+                </div>
+              </template>
+
+              <template #item.order_no="{ item }">
+                <span class="d-inline-flex align-center ga-1">
+                  <span class="font-bold">{{ item.order_no }}</span>
+                  <!-- 来源标识：内部 / 外部流转（判定口径见 utils/approvalRuntime 的 flowScopeOf） -->
+                  <FlowScopeChip :scope="item.flowScope" />
+                </span>
+              </template>
+              <!-- 与当前审批单 tab 用同一套状态映射（原来两个 tab 的驳回一个 warning 一个 error） -->
+              <template #item.status="{ item }">
+                <v-chip :color="item.statusColor" size="small">{{ item.statusText }}</v-chip>
+              </template>
+
+              <template #item.created="{ value }">
+                {{ formatDate(value) }}
+              </template>
+              <!-- 最后的审批结论：只有走完流程的单有内容；悬浮看办理人 / 意见 / 时间 -->
+              <template #item.conclusion="{ item }">
+                <span :title="item.conclusionDetail">{{ item.conclusion }}</span>
+              </template>
+
+              <template #item.actions="{ item }">
+                <DeleteOrderButton :row="item" @deleted="onOrderDeleted" @error="onDeleteFailed" />
+              </template>
+            </v-data-table>
+          </v-sheet>
+        </v-container>
+      </v-tabs-window-item>
+    </v-tabs-window>
+  </div>
 
   <v-navigation-drawer
     v-model="setOpen"
@@ -194,10 +270,19 @@
     两个「清空」确认框：同一个组件、只换 scope（清的是哪一类由服务端按 status 精确筛）。
     实例分开挂（而不是一个实例切 scope）：一起打开时状态不会互相串。
   -->
-  <DeleteAllOrdersDialog ref="pendingClearDialog" scope="pending" @deleted="onOrdersCleared"
-    @error="onDeleteFailed" />
-  <DeleteAllOrdersDialog ref="historyClearDialog" scope="history" @deleted="onOrdersCleared"
-    @error="onDeleteFailed" />
+  <DeleteAllOrdersDialog
+    ref="pendingClearDialog"
+    scope="pending"
+    @deleted="onOrdersCleared"
+    @error="onDeleteFailed"
+  />
+
+  <DeleteAllOrdersDialog
+    ref="historyClearDialog"
+    scope="history"
+    @deleted="onOrdersCleared"
+    @error="onDeleteFailed"
+  />
 
   <!-- 抽屉里提交办理后要有反馈（原先这个页面没有 snackbar，写库成功/失败都看不见） -->
   <v-snackbar
@@ -213,17 +298,15 @@
 
 <script setup lang="ts">
   import type { DeleteHistorySummary, DeleteOrderSummary } from '@/api/api'
+  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
   import type { ApprovalChainItem, NodeSubmitPayload } from '@/types/approval'
   // 与「我的审批单」右栏**共用同一个组件**：头部 / 单据信息 / 时间线 / 办理栏都在里面
   import ApprovalDetailView from '@/components/approval/ApprovalDetailView.vue'
-  import ApprovalFilterBar from '@/components/ApprovalFilterBar.vue'
   // 订单号旁的「内部 / 外部流转」标识（可见范围与判定口径见组件与 utils/approvalRuntime）
   import FlowScopeChip from '@/components/approval/FlowScopeChip.vue'
+  import ApprovalFilterBar from '@/components/ApprovalFilterBar.vue'
   // 批量清空确认框（同一个组件按 scope 清「进行中」或「历史」，见其文件头）
   import DeleteAllOrdersDialog from '@/components/DeleteAllOrdersDialog.vue'
-  // 权限判定（清空按钮只给能删的角色看；真正拦住人的是服务端）
-  import { useUserStore } from '@/stores/user'
-  import { canAct } from '@/utils/permissions'
   // 操作栏的「删除审批单」：按钮内置权限判断与确认框（两个页面共用同一个组件）
   import DeleteOrderButton from '@/components/DeleteOrderButton.vue'
   // 抄送 / 转办的落库逻辑，与审批页共用同一份
@@ -233,18 +316,80 @@
   import { drawerSet } from '@/composables/useEditorFullscreen'
   // 环节办理的落库逻辑与审批页共用同一份（原先这里只关弹窗+跳页，用户填的内容被丢弃）
   import { useIndependentSubmit, useNodeSubmit } from '@/composables/useNodeSubmit'
-  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
+  // 权限判定（清空按钮只给能删的角色看；真正拦住人的是服务端）
+  import { useUserStore } from '@/stores/user'
   import { APPROVAL_TABLE_HEADERS, type ApprovalRow, toApprovalRow } from '@/utils/approvalRows'
   // 重算链路：只为了把 chain / stepIds / currentStep 交给 useApprovalSelect（详情视图内部自己算展示）
   import { runtimeOf } from '@/utils/approvalRuntime'
+  import { canAct } from '@/utils/permissions'
   import { formatDate } from '@/utils/utils'
 
-  // 两个 tab 就是同一批数据的两个切面：当前 = 未结束，历史 = 已结束
+  // 两个 tab 就是同一批数据的两个切面：当前 = 未结束，历史 = 已结束。
+  // 切换入口是页头右上角的圆弧按钮组（ig-seg），v-tabs-window 仍由这个 ref 驱动。
   const tab = ref<'home' | 'history'>('home')
-  const scrolled = ref(false)
-  function onScroll () {
-    // 向上滚动（scrollTop > 0）时显示阴影
-    scrolled.value = (window.scrollY || document.documentElement.scrollTop) > 4
+
+  /*
+   * 页签入口统一（页头胶囊 + 吸顶横条共用）：定义收拢成 segTabs，切换走 setSegTab。
+   */
+  const segTabs = [
+    { icon: 'mdi-home', label: '当前审批单', value: 'home' },
+    { icon: 'mdi-history', label: '历史审批单', value: 'history' },
+  ] as const
+
+  function setSegTab (value: 'home' | 'history') {
+    tab.value = value
+  }
+
+  /*
+   * 吸顶横条（「划到表格顶部时变换为横条切换」）：
+   * 页头里的胶囊滚出视口顶（被固定系统栏盖住）时，页顶滑入一条全宽横条接管切换；
+   * 滚回顶部后横条滑出，交互回到页头胶囊。出现时机用 IntersectionObserver 盯着
+   * 页头胶囊本身（rootMargin 把视口顶收进系统栏高度），不挂 scroll 监听；
+   * 横条的 left/width/top 用 ResizeObserver 盯页面根元素校准——左侧导航开合、
+   * 窗口尺寸变化都会反映成 .ig-page 的矩形变化，横条跟着对齐内容列。
+   */
+  const segDocked = ref(false)
+  const pageEl = ref<HTMLElement | null>(null)
+  const segNav = ref<HTMLElement | null>(null)
+  const segBar = ref<HTMLElement | null>(null)
+  let segIO: IntersectionObserver | null = null
+  let segRO: ResizeObserver | null = null
+
+  /** 横条对齐内容列（.ig-page 的可视矩形），top 压在固定系统栏的下缘 */
+  function syncSegDock () {
+    const page = pageEl.value
+    const bar = segBar.value
+    if (!page || !bar)
+      return
+    const rect = page.getBoundingClientRect()
+    bar.style.left = `${rect.left}px`
+    bar.style.width = `${rect.width}px`
+    const titlebar = document.querySelector('.app-titlebar') as HTMLElement | null
+    bar.style.top = `${Math.max(0, Math.round(titlebar?.getBoundingClientRect().bottom ?? 0))}px`
+  }
+
+  function bindSegDock () {
+    // 顶部收 44px（系统栏 36px + 余量）：胶囊底边越过这条线就算「滚到表格顶部」
+    segIO = new IntersectionObserver(
+      entries => {
+        segDocked.value = !(entries[0]?.isIntersecting ?? true)
+      },
+      { rootMargin: '-44px 0px 0px 0px' },
+    )
+    if (segNav.value)
+      segIO.observe(segNav.value)
+
+    segRO = new ResizeObserver(syncSegDock)
+    if (pageEl.value)
+      segRO.observe(pageEl.value)
+    syncSegDock()
+  }
+
+  function unbindSegDock () {
+    segIO?.disconnect()
+    segIO = null
+    segRO?.disconnect()
+    segRO = null
   }
   const open = shallowRef(false)
   const router = useRouter()
@@ -485,23 +630,16 @@
   }
 
   onMounted(() => {
-    window.addEventListener('scroll', onScroll, { passive: true })
     // 一次全量拉取、本地分页与筛选（与 v-data-table 的客户端模式配套），见 useApprovalTable.load
     void load()
+    // 吸顶横条：观察器与定位校准都在挂载后绑定（元素 ref 已就绪）
+    bindSegDock()
   })
-  onUnmounted(() => window.removeEventListener('scroll', onScroll))
+
+  onUnmounted(unbindSegDock)
 </script>
 
 <style lang="scss" scoped>
-.tabs-shadow {
-  transition: box-shadow 0.2s ease;
-  box-shadow: 0 0 0 rgba(15, 23, 42, 0);
-}
-
-.tabs-shadow.tabs-scrolled {
-  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.15);
-}
-
 /*
  * 抽屉内容区：交给 ApprovalDetailView 自己排版（头部固定 / 内容滚 / 办理栏贴底），
  * 所以这里只让它吃满高度，并且**关掉抽屉自身的滚动** —— 否则会出现两条滚动条，

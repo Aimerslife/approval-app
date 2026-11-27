@@ -25,19 +25,19 @@ export interface WarehouseRow {
   /** 上级分类：本地仓 / 中转仓 / 海外仓 / 平台仓 */
   parent: string
   /** 仓库名：FBA仓 / 广州仓 / … */
-  name: string,
-  index:number
+  name: string
+  index: number
 }
 
 /** 默认清单（PB 里没维护过时用它）。改动这里即刻生效，无需迁移 */
 export const warehouse: WarehouseRow[] = [
-  { parent: '本地仓', name: '本地仓',index:1 },
-  { parent: '本地仓', name: '广州仓',index:2 },
-  { parent: '本地仓', name: '中山仓',index:3 },
-  { parent: '本地仓', name: '代发仓',index:4 },
-  { parent: '海外仓', name: '海外仓',index:5 },
-  { parent: '平台仓', name: 'FBA仓',index:6 },
-  { parent: '平台仓', name: 'FBT仓',index:7 },
+  { parent: '本地仓', name: '本地仓', index: 1 },
+  { parent: '本地仓', name: '广州仓', index: 2 },
+  { parent: '本地仓', name: '中山仓', index: 3 },
+  { parent: '本地仓', name: '代发仓', index: 4 },
+  { parent: '海外仓', name: '海外仓', index: 5 },
+  { parent: '平台仓', name: 'FBA仓', index: 6 },
+  { parent: '平台仓', name: 'FBT仓', index: 7 },
 ]
 
 /** 去掉所有空白再比：人工维护的名字里常带多余空格或全角空格 */
@@ -47,7 +47,7 @@ function squash (s: unknown): string {
 
 /** 干净的一行：两侧空白去掉（库里不该存「 FBA仓 」这种） */
 export function cleanWarehouse (row: WarehouseRow): WarehouseRow {
-  return { parent: String(row.parent ?? '').trim(), name: String(row.name ?? '').trim(),index:row.index }
+  return { parent: String(row.parent ?? '').trim(), name: String(row.name ?? '').trim(), index: row.index }
 }
 
 /**
@@ -224,10 +224,10 @@ export function appendWarehouseValue (c: BranchCondition, name: string): void {
   if (!list.some(v => sameWarehouseName(v, name))) {
     // 第一个还是空框就占位：空值不命中，留着会像"少填了一个"
     const emptyAt = list.findIndex(v => String(v ?? '').trim() === '')
-    if (emptyAt !== -1) {
-      list[emptyAt] = name
-    } else {
+    if (emptyAt === -1) {
       list.push(name)
+    } else {
+      list[emptyAt] = name
     }
   }
   c.op = 'contains'

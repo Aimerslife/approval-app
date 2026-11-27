@@ -14,14 +14,14 @@ import { APPROVAL_RESULTS, branchConditions, FIELD_REF_PREFIX, isConditionGroup,
 import { findBadProbe } from './approvalProbe'
 import { collectRotations, findBadRotation } from './approvalRotation'
 import { deriveFlowFields } from './biRowFields'
+// 「跳出循环 / 轮完走向」的候选类型（审批 / 提醒 / 引用模板 / 轮询）：与编辑器下拉**共用同一份**口径
+import { isExitTargetNode } from './exitTargets'
 /*
  * 卡片内部那张小画布 → 子流程（见 loopCardGraph 的说明）。
  * 这里与 loopCardGraph 是**互相 import** 的（它要调本文件的 graphToFlowFrom 转换内部图），
  * 但两处都只在函数体里调用，ESM 的循环依赖完全没问题（模块初始化时谁都不碰对方的值）。
  */
 import { cardGraphToSteps } from './loopCardGraph'
-// 「跳出循环 / 轮完走向」的候选类型（审批 / 提醒 / 引用模板 / 轮询）：与编辑器下拉**共用同一份**口径
-import { isExitTargetNode } from './exitTargets'
 // 团队表反查：「接收团队」的候选限定在本单所属部门内（纯数据模块，不参与成环）
 import { deptOfTeam } from './organazation'
 
@@ -116,7 +116,9 @@ function independentInnerSteps (
   const titleById = new Map<string, string>()
   for (const n of graph?.nodes ?? []) {
     const t = String(n?.data?.title ?? '').trim()
-    if (t) titleById.set(String(n.id), t)
+    if (t) {
+      titleById.set(String(n.id), t)
+    }
   }
   return {
     subSteps: inner.steps.map(s => {

@@ -18,7 +18,7 @@
         <v-rating active-color="#B6284E" empty-icon="mdi-heart-outline" half-icon="mdi-heart-half-full" hover
           :length="5" full-icon="mdi-heart" :model-value="4" :size="40" />
 
-        <v-sheet class="word-card" color="#3546C9" rounded="10">
+        <v-sheet class="word-card" color="primary" rounded="10">
           <div class="d-flex align-center gap-2">
             <v-avatar :image="title" size="35" />
             <div class="word-card__title">今日鸡汤</div>
@@ -33,11 +33,11 @@
 
       <div class="d-flex flex-col gap-3 mb-10">
         <strong class="text-[20px]">欢迎回来</strong>
-        <span class="text-[14px] text-[#8B8B8B]">登录你的账号后开启流程</span>
+        <span class="text-[14px] login-dim">登录你的账号后开启流程</span>
       </div>
 
       <v-form fast-fail @submit.prevent="submit">
-        <v-text-field v-model="email" class="mb-4" label="邮箱" placeholder="请输入邮箱" rounded="15px" :rules="emailRules"
+        <v-text-field v-model="email" class="mb-4" label="邮箱" placeholder="请输入邮箱" :rules="emailRules"
           variant="outlined">
           <template #prepend-inner>
             <v-icon size="20">mdi-email-outline</v-icon>
@@ -45,7 +45,7 @@
         </v-text-field>
 
         <v-text-field :append-inner-icon="visible ? 'mdi-eye-off' : 'mdi-eye'" label="密码" v-model="password"
-          placeholder="密码" rounded="15px" :rules="passwordRules" :type="visible ? 'text' : 'password'"
+          placeholder="密码" :rules="passwordRules" :type="visible ? 'text' : 'password'"
           variant="outlined" @click:append-inner="visible = !visible">
           <template #prepend-inner>
             <v-icon size="20">mdi-lock-outline</v-icon>
@@ -59,16 +59,16 @@
             @click="goResetPassword">忘记密码?</span>
         </div>
 
-        <v-btn block class="mt-2" color="#3378FF" rounded="30px" size="large" type="submit" variant="flat">登录</v-btn>
+        <v-btn block class="mt-2" color="primary" size="large" type="submit" variant="flat">登录</v-btn>
       </v-form>
 
       <div class="mt-10">
         <v-divider content-offset="0.5rem">
-          <span class="text-[13px] text-[#8B8B8B]">或者</span>
+          <span class="text-[13px] login-dim">或者</span>
         </v-divider>
       </div>
 
-      <div class="d-flex justify-center text-[13px] text-[#8B8B8B] mt-15 align-center">
+      <div class="d-flex justify-center text-[13px] login-dim mt-15 align-center">
         <v-btn class="mr-4" icon size="32" @click="loginWithLarks">
           <v-avatar :image="feishu" size="18" />
         </v-btn>
@@ -306,5 +306,10 @@ onMounted(async () => {
   /* 长文案在 max-width 处自然换行（不要 nowrap，否则会冲出容器） */
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* 次要文字走 ig 令牌（原为硬编码 #8B8B8B，暗色下过暗） */
+.login-dim {
+  color: var(--ig-text-dim);
 }
 </style>

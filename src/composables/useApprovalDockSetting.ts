@@ -12,7 +12,7 @@ import { ref, watch } from 'vue'
  */
 const STORAGE_KEY = 'approval.dock.autoOpen'
 
-function read(): boolean {
+function read (): boolean {
   try {
     return localStorage.getItem(STORAGE_KEY) !== '0'
   } catch {
@@ -41,6 +41,6 @@ watch(autoOpen, value => {
 })
 
 /** 页面 / 组件共用的同一份设置（响应式，改动会同步到所有使用方） */
-export function useApprovalDockSetting() {
+export function useApprovalDockSetting () {
   return { autoOpen }
 }

@@ -1,0 +1,1 @@
+import{Ct as e,Et as t}from"./lib-BaWaqwnJ-C8RLxquG.js";function n({defaultConfig:n,userConfig:r}){if(!Object.keys(r||{}).length)return n;let i=e({defaultConfig:n,userConfig:r});return t(i)}export{n as t};

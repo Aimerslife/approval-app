@@ -1,0 +1,1 @@
+import{Ct as e,F as t,ht as n,y as r}from"./vue.runtime.esm-bundler-ehAiHVja.js";t(),n();function i({config:t}){let n=r(()=>t.userOptions.showOnChartHover),i=r(()=>t.userOptions.keepStateOnChartLeave),a=e(!t.userOptions.showOnChartHover);function o(e=!1){n.value&&(a.value=e)}return{userOptionsVisible:a,keepUserOptionState:i,setUserOptionsVisibility:o}}export{i as t};

@@ -1,5 +1,5 @@
 <template>
-  <v-container class="pt-0 px-0" fluid>
+  <v-container class="ig-page pt-0 px-0" fluid>
     <v-sheet
       class="sticky top-8 z-10 mt-0 px-5 py-3 d-flex justify-between"
       :class="{ 'tabs-scrolled': scrolled }"
@@ -31,7 +31,7 @@
       </div>
 
       <div class="text-[13px] d-flex align-center gap-1">
-        <span>已耗时：<span class="text-[11px]  text-[#8B8B8B]">{{ formatTimeDiff(orderDatas?.created) }}</span></span>
+        <span>已耗时：<span class="text-[11px] ap-dim">{{ formatTimeDiff(orderDatas?.created) }}</span></span>
         <!-- 该审批人只有这一张在办单时不显示（两个箭头必然是灰的），见 showQueueNav -->
         <div v-if="showQueueNav" class="d-flex align-center">
           <v-btn
@@ -67,11 +67,6 @@
       <v-col ref="leftColRef" class="relative" cols="4">
         <!-- 底部留白跟固定办理面板的实测高度走（展开时面板变高，留白同步增加） -->
         <v-container class="pb-10" :style="{ paddingBottom: timelinePaddingBottom }">
-          <!--
-            审批结束后，在时间线**上方**给一张归档用的信息表（单号 / 发起人与时长 /
-            各团队接收数量与金额 / 剩余 / 结论），右上角可导出 PDF。
-            还在流转时不出现：那时这些数只是"到目前为止"，容易被人当成最终结果。
-          -->
           <ApprovalSummaryTable v-if="orderFinished" class="mb-3" :order="orderDatas" />
 
           <!-- 轮询各团队已接多少（只读；没有轮询环时组件自己不渲染） -->
@@ -103,7 +98,7 @@
               @submit-independent="onIndependentSubmit"
             />
 
-            <v-timeline-item v-if="receivers.length > 0" class="mb-6" dot-color="#1055C9" size="small">
+            <v-timeline-item v-if="receivers.length > 0" class="mb-6" dot-color="primary" size="small">
               <template #icon>
                 <v-icon color="white" size="14">mdi-inbox-arrow-down</v-icon>
               </template>
@@ -176,15 +171,15 @@
       </v-col>
 
       <v-col cols="8">
-        <!--
-          右栏产品卡：**卡片自己滚**（字段区内部滚动，滚动条在卡片左侧，见 ProductInfoCard），
-          整页滚动只发生在左栏时间线。
-
-          这一格只管「停在哪」：sticky 到页头下方（top 见 .product-pane）；
-          高度由卡片自己按视口算（ProductInfoCard 的 .product-card = 100vh − 上下留白）。
-        -->
-        <v-sheet class="pl-3 mt--11 product-pane">
-          <ProductInfoCard :headers="headers" :product="product" @send-img="handleImg" />
+        <!-- 损耗测算展示在产品卡顶部（基本信息上方，ProductInfoCard 内），与详情弹窗同一口径（快照优先、实时兜底） -->
+        <v-sheet class="product-pane pl-3 mt--11">
+          <ProductInfoCard
+            :calc-relation="calcRelation"
+            :headers="headers"
+            :loss-calc="calcCard"
+            :product="product"
+            @send-img="handleImg"
+          />
         </v-sheet>
       </v-col>
     </v-row>
@@ -216,14 +211,17 @@
 
 <script lang="ts" setup>
   import type { UserBrief } from '@/api/api'
+  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
   import type {
     ApprovalChainItem,
     ApprovalOrder,
+    LossCalcSnapshot,
     NodeSubmitPayload,
   } from '@/types/approval'
   // 以 headers（产品字段）为 key 生成一条产品信息用于展示，接入真实数据后替换
   import useClipboard from 'vue-clipboard3'
-  import { proxyAvatar, sendFeishuCard } from '@/api/api'
+  // 损耗测算实时兜底：拉产品行 / 同 SKU 库存（与详情弹窗同一口径）
+  import { fetchAllBiRows, fetchBiRowById, proxyAvatar, sendFeishuCard } from '@/api/api'
   // 办结后时间线上方的「审批信息表」（含导出 PDF）：口径见 utils/approvalSummary
   import ApprovalSummaryTable from '@/components/approval/ApprovalSummaryTable.vue'
   // 订单号旁的「内部 / 外部流转」标识（可见范围与判定口径见组件与 utils/approvalRuntime）
@@ -239,7 +237,6 @@
   import SelectNode from '@/components/streamNodes/SelectNode.vue'
   // 环节办理的落库逻辑（首页抽屉共用同一份，见 composables/useNodeSubmit.ts）
   import { useIndependentSubmit, useNodeSubmit } from '@/composables/useNodeSubmit'
-  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
   // 组织目录：链路成员瘦身后（见 types/approval 的 slimFlowMembers），email / 部门按 open_id 现查
   import { useAvatarDirectory } from '@/stores/avatarDirectory'
   // 登录用户：右上角「上一个 / 下一个」按他锚定队列（见 queueAnchor，需求口径是"自己名下的单"）
@@ -271,6 +268,8 @@
   // 产品的「总库存数量」等字段：PB 记录 → 界面用的中文 key 对象（唯一入口，别自己读 record.data）
   import { toProductView } from '@/utils/biRowFields'
   import { getApprovalOrder, getApprovalOrderByNo, updateApprovalOrder } from '@/utils/collection'
+  // 损耗测算核心：与 /lossCalc 测算页、详情弹窗同一份公式（实时兜底口径）
+  import { buildLiveLossCalcSnapshot, strOf } from '@/utils/lossCalcCore'
   import { generateMockData, PRODUCT_HEADERS } from '@/utils/mockProduct'
   // 权限判定表：管理员及以上不受"我名下"限制（见 canManageAllOrders / utils/permissions）
   import { canAct } from '@/utils/permissions'
@@ -744,6 +743,45 @@
     void loadApproverQueue()
   }
 
+  // ---------- 损耗测算（展示在产品卡顶部「基本信息」上方，与详情弹窗同一口径） ----------
+  // 单上已有回写快照（/lossCalc 点「回写审批单」）直接用（业务确认过的结论）；
+  // 没有则按 relation 现算一份（默认参数与测算页一致），
+  // 让审批人在办理列表里不用点开详情就看到这张单的最佳测算结论。
+  // 拉不到产品行就不显示，不拦办理。
+  const liveCalc = ref<LossCalcSnapshot | null>(null)
+  let calcToken = 0
+
+  /** 展示口径：回写快照优先，没有才用实时测算（传给 ProductInfoCard 画成测算条） */
+  const calcCard = computed<LossCalcSnapshot | null>(() => orderDatas.value?.loss_calc ?? liveCalc.value)
+
+  /** 「去测算」跳转参数：单据 relation（BI 行 id），测算页（/lossCalc）按 query.id 取数 */
+  const calcRelation = computed(() => String(orderDatas.value?.relation ?? '').trim())
+
+  async function loadLiveCalc () {
+    const rel = String(orderDatas.value?.relation ?? '').trim()
+    const token = ++calcToken
+    liveCalc.value = null
+    if (!rel) return
+    try {
+      const row = await fetchBiRowById(rel)
+      if (token !== calcToken) return // 单据已切换，丢弃过期结果
+      if (!row) return
+      // 同 SKU 全部库存行合计口径与测算页一致（失败回落入口行本身）
+      const sku = strOf(row['SKU'])
+      const componentId = String(row.component_id ?? '').trim()
+      const stock = componentId && sku
+        ? await fetchAllBiRows({ componentId, equals: { sku } }).catch(() => [] as Record<string, unknown>[])
+        : []
+      if (token !== calcToken) return
+      liveCalc.value = buildLiveLossCalcSnapshot(row, stock)
+    } catch {
+      // 拉取异常（网络/PB）→ 保持隐藏
+    }
+  }
+  watch(() => orderDatas.value?.relation, () => {
+    void loadLiveCalc()
+  }, { immediate: true })
+
   /**
    * URL 上的单号变了就换单：点「上一个 / 下一个」走的就是这条路径
    * （gotoOrder 只改 query），浏览器前进 / 后退也跟着生效。
@@ -921,8 +959,12 @@
 </script>
 
 <style scoped lang="scss">
+.ap-dim {
+  color: var(--ig-text-dim);
+}
+
 .tabs-scrolled {
-  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.15);
+  box-shadow: var(--ig-shadow);
 }
 
 /* 面板本体的样式（圆角 / 限高 / 内部滚动）在 HandleDock 里，这里只管固定定位与阴影 */

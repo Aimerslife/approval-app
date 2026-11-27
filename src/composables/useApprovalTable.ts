@@ -1,18 +1,18 @@
 import type { ApprovalOrder } from '@/types/approval'
-import { APPROVAL_STATUS } from '@/types/approval'
 import { computed, markRaw, reactive, ref, shallowRef } from 'vue'
+import { APPROVAL_STATUS } from '@/types/approval'
 import {
   applyApprovalFilters,
   applyFilterPatch,
   createApprovalFilters,
   filterOptions,
+  type FilterPatch,
   filtersEqual,
   resetApprovalFilters,
   SELECT_FILTERS,
-  type FilterPatch,
   type SelectFilterKey,
 } from '@/utils/approvalFilters'
-import { toApprovalRow, type ApprovalRow } from '@/utils/approvalRows'
+import { type ApprovalRow, toApprovalRow } from '@/utils/approvalRows'
 import { getApprovalOrder } from '@/utils/collection'
 
 /**

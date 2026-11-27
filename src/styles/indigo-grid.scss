@@ -1,0 +1,742 @@
+/* ============================================================
+ * 网格科技感设计系统（Blue Grid Design System / indigo-grid）
+ * ============================================================
+ * 来源规范：indigo-grid-design-system.md（用户设计手册）。
+ * 全部类名 ig- 前缀、视觉参数集中在 :root 变量，换肤只覆盖变量（手册 §8）。
+ *
+ * 首期试点 home 页，实现核心族；图表/表格/矩阵族（ig-table/ig-bars/ig-m-*）
+ * 等迁移相应页面时再补，避免铺开大量无人使用的死样式。
+ * ============================================================ */
+
+:root {
+  /* ---- 表面与中性色（手册 §3.1） ---- */
+  --ig-bg: #f7f8fc;
+  --ig-surface: #ffffff;
+  --ig-surface-2: #f8f9fd;
+  --ig-line: #e4e7f1;
+  /* 网格线/表格分隔线/进度槽（手册 §3.1 的 --ig-grid-line） */
+  --ig-grid-line: #e8eaf3;
+  --ig-text: #1a2233;
+  --ig-text-dim: #586079;
+  --ig-text-faint: #8b93ac;
+
+  /* ---- 品牌色（手册 §3.2；与 Vuetify light primary #1055C9 同源） ---- */
+  --ig-primary: #1055c9;
+  --ig-primary-dark: #0a3e96;
+  --ig-primary-soft: rgba(16, 85, 201, 0.1);
+  --ig-accent: #0891b2;
+  /* 主色发光（渐变短线/呼吸点；半透明值按手册 §8 属硬编码 RGB 族） */
+  --ig-primary-glow: rgba(16, 85, 201, 0.45);
+
+  /* rgb 三元组（必须逗号分隔）：消费方全部是 rgba(var(--ig-…-rgb), α) /
+   * rgba(var(--v-border-color), α) 逗号式形态；空格分隔（228 231 241）会让
+   * rgba() 解析失败、整条声明被浏览器丢弃，线色回退 currentColor 表现为黑线 */
+  --ig-line-rgb: 228, 231, 241;
+  --ig-primary-rgb: 16, 85, 201;
+
+  /* ---- 背景合成（网格线与光晕各留一个变量，暗色主题覆盖用） ---- */
+  --ig-grid-color: rgba(16, 85, 201, 0.045);
+  --ig-glow-1: rgba(16, 85, 201, 0.1);
+  --ig-glow-2: rgba(8, 145, 178, 0.08);
+
+  /* ---- 数据系列色（手册 §3.3：跨页语义色，不随主题/换肤改动） ---- */
+  --ig-series-1: #6366f1;
+  --ig-series-2: #0891b2;
+  --ig-series-3: #db2777;
+  --ig-series-4: #059669;
+  --ig-series-5: #d97706;
+
+  /* ---- 语义色（手册 §3.4） ---- */
+  --ig-success: #059669;
+  --ig-warning: #d97706;
+  --ig-danger: #dc2626;
+  --ig-danger-soft: rgba(220, 38, 38, 0.06);
+  --ig-danger-text: #e0607a;
+
+  /* ---- 几何与效果（手册 §3.5） ---- */
+  --ig-radius-sm: 9px;
+  --ig-radius: 14px;
+  --ig-radius-lg: 18px;
+  --ig-shadow: 0 14px 34px -20px rgba(26, 34, 51, 0.2);
+  --ig-shadow-nav: 0 8px 24px -16px rgba(26, 34, 51, 0.25);
+  --ig-grid-size: 46px;
+  --ig-grid-alpha: 0.045;
+  --ig-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+}
+
+/* ---- 暗色主题：跟随 Vuetify 的 .v-theme--dark（与 tokens.scss 同一模式） ---- */
+.v-theme--dark {
+  --ig-bg: #10131b;
+  --ig-surface: #161a24;
+  --ig-surface-2: #1b202c;
+  --ig-line: #262d3d;
+  --ig-grid-line: #232a3a;
+  --ig-text: #e8eaf2;
+  --ig-text-dim: #a7adc4;
+  --ig-text-faint: #6d7488;
+
+  --ig-primary: #4c84ff; /* 与 Vuetify 暗色 primary 对齐 */
+  --ig-primary-dark: #2f5fd6;
+  --ig-primary-soft: rgba(76, 132, 255, 0.14);
+  --ig-primary-glow: rgba(76, 132, 255, 0.45);
+  --ig-line-rgb: 38, 45, 61;
+  --ig-primary-rgb: 76, 132, 255;
+
+  --ig-grid-color: rgba(76, 132, 255, 0.05);
+  --ig-glow-1: rgba(76, 132, 255, 0.08);
+  --ig-glow-2: rgba(8, 145, 178, 0.07);
+
+  --ig-shadow: 0 14px 34px -20px rgba(0, 0, 0, 0.6);
+  --ig-shadow-nav: 0 8px 24px -16px rgba(0, 0, 0, 0.65);
+}
+
+/* ============================================================
+ * 网格与背景（手册 §5）
+ * ============================================================
+ * 三种接入方式共用同一组背景：
+ *   · .ig-grid-bg       方式 A：挂在 body（或应用外壳）上，全屏固定网格；
+ *   · .ig-grid-overlay  方式 B：独立网格层，fixed + 不吃指针事件；
+ *   · .ig-page          容器级变体：铺在页面组件根上（本项目侧边导航布局
+ *                       用它，网格只铺内容区、不穿透左侧导航）。
+ * ============================================================ */
+.ig-grid-bg,
+.ig-grid-overlay,
+.ig-page {
+  background-color: var(--ig-bg);
+  background-image:
+    radial-gradient(560px 300px at 8% -60px, var(--ig-glow-1), transparent 70%),
+    radial-gradient(620px 340px at 96% 0, var(--ig-glow-2), transparent 70%),
+    repeating-linear-gradient(0deg, var(--ig-grid-color) 0 1px, transparent 1px var(--ig-grid-size)),
+    repeating-linear-gradient(90deg, var(--ig-grid-color) 0 1px, transparent 1px var(--ig-grid-size));
+}
+
+body.ig-grid-bg {
+  background-attachment: fixed;
+}
+
+.ig-grid-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* 容器级变体：固定背景随滚动保持不动（等效手册的 fixed 网格层） */
+.ig-page {
+  position: relative;
+  z-index: 0;
+  min-height: 100%;
+  font-family: var(--ig-font);
+  color: var(--ig-text);
+  background-attachment: fixed;
+}
+
+/* ============================================================
+ * 页头与导航（手册 §6 页头族）
+ * ============================================================
+ * .ig-header 左右两栏：左侧 .ig-header-main（标题块），右侧 .ig-seg
+ * （圆弧按钮组页签——home 页把原 v-tabs 改成了它、置于页面最顶部）。
+ * 滚动到表格顶部时由 .ig-seg-dock（吸顶横条，见下方）接管切换。
+ */
+.ig-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 16px 4px;
+}
+
+.ig-header-main {
+  min-width: 0;
+}
+
+/*
+ * 紧凑页头档（.ig-header--dense）：给三栏工作台页（mine 等内容区不滚、
+ * 高度按 100vh 锁死的页面）用 —— 标题降到 --sm、收窄眉标与标题的顶距，
+ * 页头垂直占用压到最小，把高度还给下方的工作区。
+ */
+.ig-header--dense {
+  padding: 12px 16px 8px;
+}
+
+.ig-header--dense .ig-eyebrow {
+  margin-top: 8px;
+}
+
+.ig-header--dense .ig-title {
+  margin-top: 6px;
+}
+
+/* 圆弧按钮组页签：外壳是胶囊容器，选中项为品牌渐变圆弧 */
+.ig-seg {
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 4px;
+  border: 1px solid var(--ig-line);
+  border-radius: 999px;
+  background: var(--ig-surface);
+  box-shadow: var(--ig-shadow-nav);
+}
+
+.ig-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ig-text-dim);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    box-shadow 0.15s ease;
+
+  &:hover {
+    background: var(--ig-primary-soft);
+    color: var(--ig-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--ig-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* 选中态：品牌渐变胶囊 + 主色光晕 */
+.ig-seg-btn--on {
+  background: linear-gradient(120deg, var(--ig-primary), var(--ig-primary-dark));
+  color: #fff;
+  box-shadow: 0 6px 16px -6px var(--ig-primary-glow);
+
+  &:hover {
+    background: linear-gradient(120deg, var(--ig-primary), var(--ig-primary-dark));
+    color: #fff;
+  }
+}
+
+/* ---- 吸顶横条（home 页：页头胶囊滚出视口后的「横条切换」形态） ----
+ * 结构：.ig-seg-dock（fixed 外壳，负责定位与裁剪）
+ *       └ .ig-seg-dock-bar（真正的横条，滑入/滑出动画在这里做）
+ * 外壳的 left/width/top 由 home.vue 的 syncSegDock 按内容列精确写入；
+ * 显示/隐藏由 .ig-seg-dock--show 控制（IntersectionObserver 盯页头胶囊决定）。
+ * overflow:hidden + 从 -110% 滑入：动画被裁在外壳内，不会越过固定系统栏。
+ */
+.ig-seg-dock {
+  position: fixed;
+  top: 36px; /* 兜底值；实际由 JS 按固定系统栏的下缘写入 */
+  left: 0;
+  width: 100%;
+  z-index: 60;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  /* 收起时先等滑出动画（0.22s）走完再整块隐藏，避免动画被腰斩 */
+  transition: visibility 0s linear 0.25s;
+
+  &--show {
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0s;
+
+    .ig-seg-dock-bar {
+      transform: translateY(0);
+    }
+  }
+}
+
+.ig-seg-dock-bar {
+  display: flex;
+  justify-content: center;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--ig-line);
+  background: color-mix(in srgb, var(--ig-surface) 88%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: var(--ig-shadow-nav);
+  transform: translateY(-110%);
+  transition: transform 0.22s ease;
+}
+
+/* 横条内的胶囊：去掉页头场景下的顶距 */
+.ig-seg-dock .ig-seg {
+  margin-top: 0;
+}
+
+/* 左上角渐变短线 */
+.ig-hero-line {
+  width: 56px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ig-primary), var(--ig-accent));
+  box-shadow: 0 0 12px var(--ig-primary-glow);
+}
+
+/* 眉标胶囊 */
+.ig-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 5px 14px;
+  border: 1px solid var(--ig-line);
+  border-radius: 999px;
+  background: var(--ig-surface);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ig-text-dim);
+}
+
+/* 呼吸圆点 */
+.ig-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ig-primary);
+  animation: ig-pulse 2.2s ease-in-out infinite;
+}
+
+@keyframes ig-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--ig-primary-glow);
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 0 6px transparent;
+    opacity: 0.72;
+  }
+}
+
+/* 主标题：40px/800/-0.02em；--sm 为工作台密集页的紧凑档 */
+.ig-title {
+  margin: 10px 0 0;
+  font-size: 40px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--ig-text);
+}
+
+.ig-title--sm {
+  font-size: 28px;
+}
+
+/* 渐变强调文字（配 .ig-title 使用） */
+.ig-hl {
+  background: linear-gradient(120deg, var(--ig-primary), var(--ig-accent));
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+}
+
+/* 副标题 / 元信息胶囊行 */
+.ig-sub {
+  margin: 8px 0 0;
+  max-width: 720px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ig-text-dim);
+}
+
+.ig-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* 药丸标签（浅底强调） */
+.ig-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ig-primary-soft);
+  color: var(--ig-primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* 小标签（次级区块底） */
+.ig-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--ig-line);
+  border-radius: 6px;
+  background: var(--ig-surface-2);
+  color: var(--ig-text-faint);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ============================================================
+ * 章节族（手册 §6 内容容器）
+ * ============================================================ */
+.ig-section {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px 28px;
+}
+
+.ig-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+
+  h2 {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.01em;
+    color: var(--ig-text);
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--ig-text-faint);
+  }
+}
+
+/* 序号徽章 */
+.ig-sec-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ig-radius-sm);
+  background: var(--ig-primary-soft);
+  color: var(--ig-primary);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+/* 卡片内紧凑档：工作台页面在 ig-card 里开小节时用（不占下方空隙，由外层布局管） */
+.ig-sec-head--card {
+  gap: 10px;
+  margin-bottom: 0;
+
+  .ig-sec-num {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    font-size: 12px;
+  }
+
+  h2 {
+    font-size: 15.5px;
+  }
+
+  p {
+    font-size: 12px;
+  }
+}
+
+/* ============================================================
+ * 卡片与按钮（手册 §6 内容容器）
+ * ============================================================ */
+.ig-card {
+  background: var(--ig-surface);
+  border: 1px solid var(--ig-line);
+  border-radius: var(--ig-radius-lg);
+  box-shadow: var(--ig-shadow);
+}
+
+/* 次级按钮 */
+.ig-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 1px solid var(--ig-line);
+  border-radius: var(--ig-radius-sm);
+  background: var(--ig-surface);
+  color: var(--ig-text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ig-btn:hover {
+  border-color: var(--ig-primary);
+  background: var(--ig-primary-soft);
+}
+
+/* 主按钮（渐变底） */
+.ig-btn-primary {
+  border-color: transparent;
+  background: linear-gradient(120deg, var(--ig-primary), var(--ig-primary-dark));
+  color: #fff;
+}
+
+.ig-btn-primary:hover {
+  border-color: transparent;
+  background: linear-gradient(120deg, var(--ig-primary), var(--ig-primary-dark));
+  filter: brightness(1.08);
+}
+
+/* ============================================================
+ * 响应式断点（手册 §9）
+ * ============================================================ */
+@media (max-width: 900px) {
+  /* 窄屏：页头改上下堆叠，页签换到标题块下方 */
+  .ig-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .ig-seg {
+    align-self: flex-start;
+    margin-top: 0;
+  }
+
+  .ig-title {
+    font-size: 30px;
+  }
+
+  .ig-title--sm {
+    font-size: 22px;
+  }
+
+  .ig-sec-head h2 {
+    font-size: 20px;
+  }
+}
+
+@media (max-width: 580px) {
+  .ig-title {
+    font-size: 26px;
+  }
+
+  .ig-title--sm {
+    font-size: 20px;
+  }
+
+  .ig-header,
+  .ig-section {
+    padding-inline: 16px;
+  }
+
+  /* 手机档：页签拉通整行，两个按钮均分 */
+  .ig-seg {
+    width: 100%;
+  }
+
+  .ig-seg-btn {
+    flex: 1;
+  }
+}
+
+/* ============================================================
+ * §10 Vuetify 组件覆盖族（手册 §8「组件接管」）
+ * ============================================================
+ * 全站按钮 / 输入框 / 下拉 / 弹窗 / snackbar / 表格等基础件统一
+ * ig 视觉。只动圆角、边框、阴影、颜色，不动布局尺寸（padding/
+ * 高度/字号），避免破坏既有页面排版。
+ *
+ * 原理：Vuetify 4 的组件样式包在 @layer vuetify-components 里，
+ * 本文件是无 layer 样式，同特异性下必然生效；页面里显式的
+ * rounded="xx" 也生成在 layer 内，同样会被这里的统一值接管。
+ * 图标圆钮（.v-btn--icon / .v-icon-btn）在段内单独保回圆形。
+ * ============================================================ */
+
+/* ---- 按钮 ---- */
+.v-btn {
+  border-radius: var(--ig-radius-sm);
+  font-weight: 600;
+  text-transform: none;
+}
+
+.v-btn--variant-elevated {
+  box-shadow: 0 6px 18px -10px var(--ig-primary-glow);
+}
+
+.v-btn--variant-elevated:hover,
+.v-btn--variant-flat:hover {
+  box-shadow: 0 10px 26px -12px var(--ig-primary-glow);
+}
+
+/* 图标圆钮保持圆形（50% 圆角原在 layer 内，无 layer 重申保住） */
+.v-btn--icon,
+.v-icon-btn {
+  border-radius: 50%;
+}
+
+/* ---- 输入框 / 选择器外壳 ---- */
+.v-field {
+  border-radius: var(--ig-radius-sm);
+  /* 背景不接管：保持 Vuetify 主题默认 surface */
+}
+
+/* 输入框边框：Vuetify 4 的 outline 是 currentColor + --v-field-border-opacity
+ * 机制（VField.css），不消费 --v-border-color/--v-border-opacity（死变量已清理）；
+ * 淡灰基调由 main.scss 的 --v-field-border-opacity: 0.2 调出，勿在此重复。 */
+
+.v-field--variant-outlined.v-field--focused .v-field__outline {
+  border-width: 1.5px;
+}
+
+.v-field--variant-solo {
+  box-shadow: var(--ig-shadow);
+  border: 1px solid var(--ig-line);
+}
+
+/* ---- 卡片 ---- */
+.v-card {
+  border-radius: var(--ig-radius);
+  border-color: var(--ig-line);
+}
+
+.v-card--variant-elevated {
+  box-shadow: var(--ig-shadow);
+}
+
+/* ---- 弹窗（dialog 内容卡） ---- */
+.v-dialog > .v-overlay__content > .v-card,
+.v-dialog > .v-overlay__content > .v-sheet {
+  border-radius: var(--ig-radius-lg);
+  border: 1px solid var(--ig-line);
+  box-shadow: var(--ig-shadow);
+}
+
+/* ---- 菜单 / 下拉浮层（v-menu、v-select、v-autocomplete、v-combobox 共用） ---- */
+.v-menu > .v-overlay__content > .v-list,
+.v-menu > .v-overlay__content > .v-card,
+.v-menu > .v-overlay__content > .v-sheet {
+  border-radius: 12px;
+  border: 1px solid var(--ig-line);
+  box-shadow: var(--ig-shadow);
+  /* 背景不接管：保持 Vuetify 主题默认 surface */
+  overflow: hidden;
+}
+
+/* ---- Snackbar 提示 ---- */
+.v-snackbar__wrapper {
+  border-radius: 12px;
+  border: 1px solid var(--ig-line);
+  box-shadow: var(--ig-shadow);
+}
+
+/* ---- Tooltip ---- */
+.v-tooltip > .v-overlay__content {
+  border-radius: 8px;
+}
+
+/* ---- Alert 提示条 ---- */
+.v-alert {
+  border-radius: var(--ig-radius);
+}
+
+/* ---- 数据表 / 普通表：边框线与表头统一 ---- */
+.v-table,
+.v-data-table {
+  --v-border-color: var(--ig-line-rgb);
+}
+
+/*
+ * 行分割线：Vuetify 4 的数据表行默认没有横向边框（只有 fixed 列有竖线），
+ * 行一密就糊成一片。给每行 td 补浅色底线（--ig-line 以 0.55 不透明度混合，
+ * 浅/暗主题都够浅但可见）；普通表（.v-table）自带 thin 底线，无需处理。
+ * 加载/空态是自定义插槽的整行 td（TableEmptyState 骨架/图标），去线防骨架行
+ * 之间叠出横纹；最后一行保留底线 —— 分页 footer 无自带边框，这条线恰好充当
+ * 表体与分页栏的分隔。
+ */
+.v-data-table tbody tr > td {
+  border-bottom: 1px solid rgba(var(--ig-line-rgb), 0.55);
+}
+
+.v-data-table-rows-loading > td,
+.v-data-table-rows-no-data > td {
+  border-bottom: none;
+}
+
+.v-table thead th,
+.v-data-table thead th {
+  /* 表头浅灰底（surface-2：浅色 #f8f9fd / 暗色 #1b202c，自动跟随主题），
+   * 与白色表体拉开层次；与 ig-tag、侧栏 footer 同一令牌 */
+  background: var(--ig-surface-2);
+  color: var(--ig-text-dim);
+  font-weight: 600;
+}
+
+/* 行悬停：淡主色底（视觉等效 --ig-primary-soft 的「白面叠 10% 主色」）。
+ * ⚠️ 必须用不透明 color-mix、不能用 rgba 半透明：任务状态/测算等 fixed:'end'
+ * 固定列是 position:sticky，半透明背景会让横向滚动时固定列覆盖到下层普通列、
+ * 透出下面的文字（表现为两列字体重叠）。Vuetify 默认仅 hoverable 表格才有
+ * 悬停且极淡，这里对全站表格统一加强；暗色档透明度对应 --ig-primary-soft 的 14%。 */
+.v-table tbody tr:hover > td,
+.v-data-table tbody tr:hover > td {
+  background: color-mix(in srgb, var(--ig-primary) 10%, var(--ig-surface));
+}
+
+.v-theme--dark .v-table tbody tr:hover > td,
+.v-theme--dark .v-data-table tbody tr:hover > td {
+  background: color-mix(in srgb, var(--ig-primary) 14%, var(--ig-surface));
+}
+
+/* ---- 分隔线 ----
+ * Vuetify 4 的 .v-divider 是 currentColor + 整体 opacity 机制（VDivider.css：
+ * border-color 未显式声明 → 继承文字色，靠 opacity: var(--v-border-opacity) 调淡），
+ * 不消费 --v-border-color。直接给淡灰线色 + opacity 1（线色本身已淡，
+ * 不再靠透明度变淡）；带文字的 divider 其文字颜色不受影响（color 未接管）。 */
+.v-divider {
+  border-color: var(--ig-line);
+  --v-border-opacity: 1;
+}
+
+/* ---- Chip：label 形态圆角统一（胶囊 pill 形态保持原生） ---- */
+.v-chip--label {
+  border-radius: var(--ig-radius-sm);
+}
+
+/* ---- 全局滚动条细化（ig 窄滚动条） ---- */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ig-line);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ig-text-faint);
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ---- 通用卡片描边（main.scss 的 .card-border，B 组设置页大量复用） ----
+   边框与圆角统一走 ig 令牌；双类选择器压过 main.scss 同名规则与
+   Vuetify 的 rounded="N" 单类 utility，页面里带不带 rounded 都收敛到 --ig-radius。 */
+.card-border.card-border {
+  border: 1px solid var(--ig-line);
+  border-radius: var(--ig-radius);
+}
+

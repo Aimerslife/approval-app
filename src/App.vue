@@ -1,7 +1,7 @@
 <template>
   <v-app>
     <template v-if="!isPublic">
-      <v-system-bar v-show="!isEditorFullscreen" class="!fixed top-0 left-0 app-titlebar px-2" color="#1055C9" window>
+      <v-system-bar v-show="!isEditorFullscreen" class="!fixed top-0 left-0 app-titlebar px-2" window>
         <!-- 左侧：菜单 + 品牌 -->
         <div class="d-flex align-center ga-1">
           <v-icon-btn size="24" title="切换侧边栏" variant="text" @click="setDrawer">
@@ -12,7 +12,7 @@
           <div v-if="canOpenPbAdmin" class="brand-name font-bold cursor-pointer" title="打开 PocketBase 后台（Collection）"
             @click="openPbAdmin">
             Collection
-            <v-icon color="#ffffff" size="18">mdi-database-outline</v-icon>
+            <v-icon size="18">mdi-database-outline</v-icon>
           </div>
         </div>
 
@@ -52,7 +52,7 @@
         </div>
       </v-system-bar>
 
-      <v-navigation-drawer v-show="!isEditorFullscreen" v-model="drawer" class="!fixed top-24" width="240">
+      <v-navigation-drawer v-show="!isEditorFullscreen" v-model="drawer" class="!fixed top-24 ig-drawer" width="240">
         <v-sheet class="pa-4">
           <div class="relative">
             <!-- v-menu 必须由 #activator 提供锚点元素，否则 location / offset 全部失效，菜单会飘在默认位置。
@@ -76,7 +76,7 @@
 
                         <div class="d-flex items-center gap-1">
                           <span class="text-[12px]">广州延迅科技有限公司</span>
-                          <v-icon color="#1055C9" size="15">mdi-check-decagram</v-icon>
+                          <v-icon color="primary" size="15">mdi-check-decagram</v-icon>
                         </div>
                       </div>
                     </template>
@@ -89,21 +89,21 @@
 
                 <v-list>
                   <v-list-item>
-                    <div class="d-flex items-center gap-2 hover:bg-[#F2F2F2] rounded-[5px] p-2 cursor-pointer">
+                    <div class="menu-row">
                       <v-icon size="18">mdi-account</v-icon>
                       <span class="text-[12px]">个人信息</span>
                     </div>
                   </v-list-item>
 
                   <v-list-item>
-                    <div class="d-flex items-center gap-2 hover:bg-[#F2F2F2] rounded-[5px] p-2 cursor-pointer">
+                    <div class="menu-row">
                       <v-icon size="18">mdi-bell</v-icon>
                       <span class="text-[12px]">我的任务</span>
                     </div>
                   </v-list-item>
 
                   <v-list-item @click="handleLogout">
-                    <div class="d-flex items-center gap-2 hover:bg-[#F2F2F2] rounded-[5px] p-2 cursor-pointer">
+                    <div class="menu-row">
                       <v-icon size="18">mdi-logout</v-icon>
                       <span class="text-[12px]">退出登录</span>
                     </div>
@@ -119,20 +119,25 @@
 
           <div class="text-[14px] ml-2 d-flex flex-column">
             <div v-if="userStore.isLoggedIn">
-              <span class="text-[#4F4F4F] text-[12px] font-bold">{{ userStore.displayName }}</span>
-              <span class="text-[#8B8B8B] text-[12px]">{{ userStore.user?.email }}</span>
+              <span class="text-[12px] font-bold">{{ userStore.displayName }}</span>
+              <span class="text-medium-emphasis text-[12px]">{{ userStore.user?.email }}</span>
             </div>
           </div>
         </v-sheet>
         <v-divider />
         <v-list nav>
-          <v-list-item v-for="(item, index) in links" :key="item.icon" active-class="text-[#3378FF]" link rounded="15px"
+          <v-list-item v-for="(item, index) in links" :key="item.icon" active-class="ig-nav-active" link rounded="9px"
             :to="item.to">
             <template #prepend>
               <v-icon :icon="item.icon" size="20" />
               <v-badge v-if="item.to === '/mine' && pending.count > 0" bordered color="error"
                 :content="pending.count > 99 ? '99+' : String(pending.count)" location="top right" :offset-x="-100"
                 :offset-y="-10" />
+              <!-- 责任审批：轮到我办 / 可代批的独立审批环数。判定埋在 chain JSON 里没法 COUNT，
+                   登录时算一次 + 责任审批页 load 后回写（见 stores/pending.refreshSj） -->
+              <v-badge v-else-if="item.to === '/singleJudge' && pending.sjCount > 0" bordered color="error"
+                :content="pending.sjCount > 99 ? '99+' : String(pending.sjCount)" location="top right"
+                :offset-x="-100" :offset-y="-10" />
             </template>
 
             <v-list-item-title class="text-[12px]" v-text="item.text" />
@@ -141,12 +146,12 @@
 
         <template #append>
           <div class="pa-2">
-            <v-footer class="d-flex flex-column" color="teal" rounded="lg">
+            <v-footer class="d-flex flex-column ig-foot" rounded="lg">
               <div class="d-flex ga-2 ms-auto w-100 justify-center">
                 <v-btn v-for="icon in icons" :key="icon" :icon="icon" size="small" variant="plain" />
               </div>
 
-              <div class="text-center w-100 rounded-lg text-[11px] text-[#999]">
+              <div class="text-center w-100 rounded-lg text-[11px] ig-dim">
                 <span>© 2026 审批系统 v.1.0.0</span>
               </div>
             </v-footer>
@@ -193,12 +198,14 @@ const allLinks = [
   { icon: 'mdi-view-list', text: '所有审批单', to: '/home' },
   { icon: 'mdi-arrange-send-backward', text: '我的审批单', to: '/mine' },
   // 独立审批：表格视图逐条办理，只摆分配给我的环（提交后回写主审批单）
-  { icon: 'mdi-check-decagram', text: '独立审批', to: '/singleJudge' },
+  { icon: 'mdi-check-decagram', text: '责任审批', to: '/singleJudge' },
   { icon: 'mdi-chart-areaspline', text: '分析', to: '/analyze' },
   { icon: 'mdi-creation', text: '任务', to: '/workStream' },
   { icon: 'mdi-file-table-box', text: '数据', to: '/setDatas' },
   { icon: 'mdi-tag-check', text: '审批模板', to: '/approvalModel' },
   { icon: 'mdi-flask-outline', text: '模拟运行', to: '/mockRun' },
+  // 费用设置：亚马逊 FBA 美国站配送费率参考表
+  { icon: 'mdi-currency-usd', text: '费用设置', to: '/feeSettings' },
   { icon: 'mdi-account-group-outline', text: '角色设置', to: '/roleSetting' },
 ]
 /**
@@ -242,6 +249,13 @@ const pending = usePendingStore()
 watch(() => userStore.isLoggedIn, logged => {
   if (logged) {
     void pending.refresh()
+    // 责任审批角标：判定在前端派生（拉全量单），只在登录时算一次，
+    // 之后由责任审批页 load() 回写 —— 不进下面 60s 轮询
+    void pending.refreshSj({
+      me: userStore.member,
+      canSeeAll: canAct(userStore.appRole, 'approval:manageAll'),
+      adminCanOverride: canAct(userStore.appRole, 'approval:independent'),
+    })
     pending.start()
   } else {
     pending.stop()
@@ -270,29 +284,72 @@ function routerGo(path: string) {
 </script>
 
 <style lang="scss" scoped>
+/* 品牌蓝顶栏：还原 ig 化前的 primary 蓝底（#1055C9）。
+ * 深浅主题恒用同一深蓝（暗色下沉稳、白字对比度 9:1+），配套文字/品牌标/
+ * 分隔线切到白色系；侧边栏保持 surface 平面，形成「蓝条 + 白栏」层级。 */
 .app-titlebar {
-  /* 让顶栏高 36px，给图标按钮更舒服的点击区 */
   min-height: 36px;
+  background: #1055c9;
+  color: #fff;
 }
 
 .app-titlebar :deep(.v-system-bar__content) {
   padding-inline: 8px;
 }
 
-/* 品牌标题：方块字加字距，避免挤成一团 */
+/* 品牌标题：白字 + 半透明白底 pill（蓝底上的 frost 形态） */
 .brand-name {
   letter-spacing: 2px;
-  opacity: 0.95;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
   padding-inline: 6px;
   padding-block: 2px;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 8%);
 }
 
-/* 工具区与窗口控制之间的细分隔 */
+/* 工具区与窗口控制之间的细分隔（蓝底上用半透明白，勿用 --ig-line 浅灰） */
 .win-divider {
   height: 18px;
-  opacity: 0.5;
-  border-color: rgb(255 255 255 / 45%);
+  border-color: rgba(255, 255, 255, 0.35);
+  opacity: 1;
+}
+
+/* ig 侧边栏：surface 底 + 右细边（网格背景只在页面内容区铺，侧边栏保持干净平面） */
+.ig-drawer {
+  background: var(--ig-surface);
+  border-right: 1px solid var(--ig-line);
+}
+
+/* 导航激活态：主色文字 + 主色软底（压掉 Vuetify 的 currentColor overlay，避免双底色叠加） */
+.ig-drawer :deep(.v-list-item--active) {
+  background: var(--ig-primary-soft);
+  color: var(--ig-primary);
+}
+
+.ig-drawer :deep(.v-list-item--active .v-list-item__overlay) {
+  opacity: 0;
+}
+
+/* 侧边栏 footer：surface-2 底 + 顶细边，弱化存在感（原为 teal 色块） */
+.ig-foot {
+  background: var(--ig-surface-2);
+  color: var(--ig-text-dim);
+  border-top: 1px solid var(--ig-line);
+}
+
+/* 用户菜单行：悬停底色走令牌（--app-hover-bg），
+ * 原来是 hover:bg-[#F2F2F2] —— 死灰在暗色主题下不变色，令牌会跟随主题切换 */
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: var(--app-radius-sm);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.menu-row:hover {
+  background: var(--app-hover-bg);
 }
 </style>

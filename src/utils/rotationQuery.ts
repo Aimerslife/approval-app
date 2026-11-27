@@ -42,7 +42,7 @@ const PARAM_RE = /\{:\s*([^}]+?)\s*\}/g
  * 但不能包含运算符（= ! > < ~ & | : ?）与引号，否则会把它们吞进来。
  */
 /** 注意：列名也可能以**数字**开头（如「3个月内[0-90]（金额）」），所以首字符集要含 0-9 */
-const IDENT_RE = /^[A-Za-z0-9_\u4e00-\u9fa5][\w\u4e00-\u9fa5（）()[\].-]*/
+const IDENT_RE = /^[\w\u4E00-\u9FA5][\w\u4E00-\u9FA5（）()[\].-]*/
 
 /** filter 语法里的字面量关键字，不是列名 */
 const FILTER_KEYWORDS = new Set(['true', 'false', 'null'])

@@ -1,8 +1,9 @@
-import type { ApprovalOrder } from '@/types/approval'
-import { APPROVAL_STATUS } from '@/types/approval'
-import { APPROVAL_STAGE_META, approvalStageOf, toCellText, type ApprovalStage, type FilterableRow } from '@/utils/approvalFilters'
+import type { ApprovalChain, ApprovalChainItem, ApprovalOrder } from '@/types/approval'
+import { useUserStore } from '@/stores/user'
+import { APPROVAL_STATUS, receivedQuantities } from '@/types/approval'
+import { APPROVAL_STAGE_META, type ApprovalStage, approvalStageOf, type FilterableRow, toCellText } from '@/utils/approvalFilters'
 import { flowContextOfOrder } from '@/utils/approvalFlow'
-import { flowScopeOf, lastHandledOf, mainOf, runtimeOf, type FlowScope } from '@/utils/approvalRuntime'
+import { type FlowScope, flowScopeOf, lastHandledOf, mainOf, runtimeOf } from '@/utils/approvalRuntime'
 // PB 的 bi_rows 记录（含 data 快照）→ 界面用的中文 key 产品对象
 import { toProductView } from '@/utils/biRowFields'
 import { formatDate, formatTimeDiff, trimTextDecimals } from '@/utils/utils'
@@ -27,7 +28,16 @@ export interface ApprovalRow extends FilterableRow {
   id: string
   /** 当前待办环节的审批人；流程已走完则显示最后一个环节的审批人 */
   approver: string
+  /** 建单人姓名。展开不到 creator 且不是登录者自己发起的单 → '—'
+   *  （users.viewRule 限制，见 toApprovalRow 里 creatorName 的解析说明） */
+  creatorName: string
   duration: string
+  /** 环节进度文案：办结 = 「第 N/N 环」；流转中只给「第 X 环」（总环数取决于分支走向，静态数不出来） */
+  progress: string
+  /** 办结 = 最后一次办理的绝对时间；流转中 = 从最近办理（没人办过则从建单）到现在的闲置时长 */
+  idle: string
+  /** 剩余接收数量（快照缺「总库存数量」时为 '—'，口径见 receivedQuantities） */
+  remainingQty: string
   /** 展示状态**取值** 0..6（未审批/审批中/待定/通过/驳回/已接收/异常，见 utils/approvalFilters 的 APPROVAL_STAGE） */
   statusStage: ApprovalStage
   /** 展示状态的 chip 颜色（文案见 FilterableRow.statusText） */
@@ -47,20 +57,106 @@ export interface ApprovalRow extends FilterableRow {
   flowScope?: FlowScope | null
 }
 
-/** 表格列定义：加一列只改这里，两个页面同时生效 */
+/** 表格列定义：加一列只改这里（home.vue 两个 tab 共用；mine.vue 用的是自己更精简的一份列） */
 export const APPROVAL_TABLE_HEADERS = [
-  { title: '审批单号', key: 'order_no', align: 'start' },
-  { title: 'SKU', key: 'sku' },
-  { title: '主MODEL', key: '主MODEL' },
-  { title: '部门', key: '部门' },
-  { title: '当前审批人', key: 'approver' },
-  { title: '状态', key: 'status', align: 'center' },
+  // 14 列远超卡片宽度，必须「定宽 + 不换行 + 横向滚动」：不定宽时 HTML table 会把每列
+  // 压到内容能收缩的极限 —— 中文可逐字断行，结果整表挤压成竖排文字（表头 108px 三行高、
+  // 时间戳折三行），页面结构直接破坏。nowrap 让 th/td 都 white-space:nowrap，总宽超出容器
+  // 后由 .v-table__wrapper 天然横向滚动；单号（行标识）钉左、操作钉右，滚动时始终可见。
+  { title: '审批单号', key: 'order_no', align: 'start', width: 140, nowrap: true, fixed: 'start' },
+  { title: 'SKU', key: 'sku', width: 160, nowrap: true },
+  { title: '主MODEL', key: '主MODEL', width: 130, nowrap: true },
+  { title: '部门', key: '部门', width: 80, nowrap: true },
+  // 业务快照字段：建单时认定的平台（有筛选下拉、没列，这次把列补上）
+  { title: '平台', key: '平台', width: 80, nowrap: true },
+  // 建单人姓名（旧单 creator 为空 / 普通角色看别人发起的单 → '—'，见 toApprovalRow）
+  { title: '发起人', key: 'creatorName', width: 80, nowrap: true },
+  // 环节进度：办结显示 第N/N环；流转中只显示当前是第几环（见 toApprovalRow）
+  { title: '环节进度', key: 'progress', width: 84, nowrap: true },
+  { title: '当前审批人', key: 'approver', width: 96, nowrap: true },
+  { title: '状态', key: 'status', align: 'center', width: 84, nowrap: true },
   // 最后的审批结论：只有走完流程的单才有内容（见 toApprovalRow）
-  { title: '审批结论', key: 'conclusion' },
-  { title: '创建时间', key: 'created' },
-  { title: '审批时长', key: 'duration' },
-  { title: '操作', key: 'actions', align: 'center', sortable: false },
+  { title: '审批结论', key: 'conclusion', width: 120, nowrap: true },
+  // 剩余接收数量：与审批页数量台账同口径；快照无「总库存数量」时 '—'
+  { title: '剩余接收数量', key: 'remainingQty', width: 110, nowrap: true },
+  { title: '创建时间', key: 'created', width: 170, nowrap: true },
+  { title: '审批时长', key: 'duration', width: 100, nowrap: true },
+  // 办结 = 最后办理时间；流转中 = 闲置时长（见 toApprovalRow）
+  { title: '最近办理 / 闲置', key: 'idle', width: 150, nowrap: true },
+  { title: '操作', key: 'actions', align: 'center', sortable: false, width: 96, nowrap: true, fixed: 'end' },
 ] as const
+
+/*
+ * 行组装的各个「口径」拆成下面这些小函数 —— toApprovalRow 只负责取数与拼装。
+ * （单函数复杂度有 lint 上限，口径继续往里堆迟早爆表；拆开还能各自看住自己的注释。）
+ */
+
+/** 「当前审批人」姓名：在办取**当前待办环节**的负责人，已办结取**最后一条已办**的人。
+ *  为什么已办结不能取"链尾那一环"：链尾往往不是人 —— 可能是单据中途收尾后**从没办过**的环节，
+ *  也可能是收尾的「飞书提醒」节点（实测一张单的链尾是「回收通知」）。口径与其它页面保持一致。 */
+function approverNameOf (currentStep: number, chain: ApprovalChain): string | undefined {
+  const picked = currentStep >= 0 ? mainOf(chain[currentStep]) : lastHandledOf(chain)
+  return picked?.name
+}
+
+/** 「发起人」姓名：优先用建单时展开的 users 记录姓名（getApprovalOrder 带 expand creator）。
+ *  展开拿不到时只有一种情况能兜底 —— 这张单是**登录者自己**发起的。users.viewRule 只放行
+ *  superAdmin 与本人，approval 角色展开别人发起的单时 PB 会直接省略 expand.creator；
+ *  组织目录按 open_id / email 索引，对不上 users 记录 id，没法兜底 —— 宁可返回 ''（调用方
+ *  显示 '—'）也不能猜一个名字上去。历史单（加 creator 字段之前建的）同样返回 ''。 */
+function creatorNameOf (order: ApprovalOrder): string {
+  const userStore = useUserStore()
+  return order.expand?.creator?.name
+    || (order.creator && order.creator === userStore.user?.id ? userStore.user?.name ?? '' : '')
+}
+
+/** 办结时间 = 链上最后一个有办理时间的环节；还没办结 → undefined（调用方算到当下） */
+function finishedAtOf (chain: ApprovalChain): string | undefined {
+  let finishedAt: string | undefined
+  for (const step of chain) {
+    const m = mainOf(step)
+    if (m?.handled_at) {
+      finishedAt = m.handled_at
+    }
+  }
+  return finishedAt
+}
+
+/** 「环节进度」：办结的单链路已完整展开（rebuildChain 按 decisions 走完实际路径），totalSteps
+ *  就是实际总环数 → 第 N/N 环；还在流转的单链路**只展开到当前待办环节**（分支流程的总环数
+ *  取决于走向，静态数不出来），只诚实显示当前是第几环。旧单没有 flow 快照（currentStep = -1
+ *  且没办结）→ '—'。 */
+function progressTextOf (finished: boolean, currentStep: number, totalSteps: number): string {
+  if (finished && totalSteps > 0) {
+    return `第 ${totalSteps}/${totalSteps} 环`
+  }
+  if (currentStep >= 0) {
+    return `第 ${currentStep + 1} 环`
+  }
+  return '—'
+}
+
+/** 「最近办理 / 闲置」：办结显示最后一次办理的绝对时间；流转中的单显示从最近一次办理
+ *  （还没人办过则从建单 startedAt 起算）到现在的闲置时长 —— 挂了多久一目了然。 */
+function idleTextOf (finished: boolean, lastHandledAt: string | undefined, startedAt?: string): string {
+  if (!finished) {
+    return formatTimeDiff(lastHandledAt ?? startedAt, null)
+  }
+  return lastHandledAt ? formatDate(lastHandledAt) : '—'
+}
+
+/** 结论详情（办理人 · 结论 · 意见 · 时间），给单元格做悬浮提示；没有已办记录 → '' */
+function conclusionDetailOf (last: ApprovalChainItem | undefined, conclusion: string): string {
+  if (!last) {
+    return ''
+  }
+  return [
+    last.name || '',
+    conclusion,
+    last.opinion ? `意见：${last.opinion}` : '',
+    last.handled_at ? formatDate(last.handled_at) : '',
+  ].filter(Boolean).join(' · ')
+}
 
 /** 单据 → 表格行 */
 export function toApprovalRow (order: ApprovalOrder): ApprovalRow {
@@ -72,20 +168,11 @@ export function toApprovalRow (order: ApprovalOrder): ApprovalRow {
    * 没有快照的旧单会得到 '—'，被筛选选项排除掉（不会误导成"这单没有平台"）。
    */
   const ctx = flowContextOfOrder(order)
-  /*
-   * 「审批人」这一列：在办取**当前待办环节**的负责人，已办结取**最后一条已办**的人。
-   *
-   * 为什么已办结不能取"链尾那一环"：链尾往往不是人 —— 可能是单据中途收尾后**从没办过**的环节，
-   * 也可能是收尾的「飞书提醒」节点（实测一张单的链尾是「回收通知」，显示的"最后办理人"就成了
-   * 一个环节名，按它筛选当然筛不到那张单）。口径与其它页面（mine.vue 的 toRow、审批页）保持一致。
-   */
-  const approverName = (rt.currentStep >= 0 ? mainOf(rt.chain[rt.currentStep]) : lastHandledOf(rt.chain))?.name
-  // 办结时间 = 最后一个有办理时间的环节；还没办结就算到当下
-  let finishedAt: string | undefined
-  for (const step of rt.chain) {
-    const m = mainOf(step)
-    if (m?.handled_at) finishedAt = m.handled_at
-  }
+  // 「审批人」口径见 approverNameOf
+  const approverName = approverNameOf(rt.currentStep, rt.chain)
+  // 「发起人」口径见 creatorNameOf
+  const creatorName = creatorNameOf(order)
+  const finishedAt = finishedAtOf(rt.chain)
 
   /*
    * 展示状态：7 档取值（0 未审批 / 1 审批中 / 2 待定 / 3 通过 / 4 驳回 / 5 已接收 / 6 异常），
@@ -109,14 +196,14 @@ export function toApprovalRow (order: ApprovalOrder): ApprovalRow {
    * 表格的「审批结论」列是归档给人看的，不能留着浮点尾巴。
    */
   const conclusion = last ? trimTextDecimals(last.result_label || last.result || '—') : '—'
-  const conclusionDetail = last
-    ? [
-      last.name || '',
-      conclusion,
-      last.opinion ? `意见：${last.opinion}` : '',
-      last.handled_at ? formatDate(last.handled_at) : '',
-    ].filter(Boolean).join(' · ')
-    : ''
+
+  const progress = progressTextOf(finished, rt.currentStep, rt.chain.length)
+  const idle = idleTextOf(finished, last?.handled_at, order.created)
+  /*
+   * 「剩余接收数量」：与审批页 qtyLedger 同一算法（receivedQuantities，扣接收量与净分配量）。
+   * 快照里没有「总库存数量」时不给 remaining —— 未知不当成成立，显示 '—'。
+   */
+  const ledger = receivedQuantities(order.chain?.decisions ?? [], ctx)
 
   return {
     id: order.id,
@@ -129,10 +216,14 @@ export function toApprovalRow (order: ApprovalOrder): ApprovalRow {
     主MODEL: String(p['主MODEL'] ?? '—'),
     部门: String(p['部门'] ?? '—'),
     approver: approverName ?? '—',
+    creatorName: creatorName || '—',
+    progress,
+    idle,
+    remainingQty: ledger.remaining === undefined ? '—' : String(ledger.remaining),
     duration: formatTimeDiff(order.created, finishedAt ?? null),
     created: order.created ?? '',
     conclusion,
-    conclusionDetail,
+    conclusionDetail: conclusionDetailOf(last, conclusion),
     // 流转范围（内部 / 外部流转）：复用本行已重算的链路，不重复跑 runtimeOf
     flowScope: flowScopeOf(order, rt),
     平台: toCellText(ctx['平台']),

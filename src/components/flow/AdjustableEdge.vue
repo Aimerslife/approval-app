@@ -3,15 +3,15 @@
   <BaseEdge
     :id="id"
     :label="label"
+    :label-bg-padding="labelBgPadding"
+    :label-bg-style="labelBgStyle"
+    :label-bg-border-radius="labelBgBorderRadius"
+    :label-show-bg="labelShowBg"
+    :label-style="labelStyle"
     :label-x="labelX"
     :label-y="labelY"
     :marker-end="markerEnd"
     :path="path"
-    :label-style="labelStyle"
-    :label-show-bg="labelShowBg"
-    :label-bg-style="labelBgStyle"
-    :label-bg-padding="labelBgPadding"
-    :label-bg-border-radius="labelBgBorderRadius"
   />
 
   <!-- 拖拽弯点：只在编辑器中渲染；双击复位（恢复自动曲线）。

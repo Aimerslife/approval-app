@@ -1,16 +1,15 @@
 <template>
-  <v-container class="h-[calc(100vh-32px)] mock-page d-flex" fluid>
-    <v-sheet class="mock-sheet d-flex flex-column" rounded="16">
+  <v-container class="ig-page h-[calc(100vh-32px)] bg-app d-flex" fluid>
+    <v-sheet class="mock-sheet card-border d-flex flex-column">
       <!-- ============ 配置态：选模板 + 填业务上下文 ============ -->
       <template v-if="phase === 'setup'">
-        <div class="mock-kicker mock-mono">Mock Run · 只读演练 · 不入库 · 不发通知</div>
+        <PageHeader
+          description="只读演练 · 不入库 · 不发通知"
+          icon="mdi-flask-outline"
+          title="模拟运行"
+        />
 
-        <div class="d-flex align-center ga-2 mt-2">
-          <v-icon class="mock-icon-accent" icon="mdi-flask-outline" size="20" />
-          <h2 class="mock-title">模拟运行<span class="mock-title-line" /></h2>
-        </div>
-
-        <p class="mock-sub">
+        <p class="mock-sub text-[12px] text-medium-emphasis">
           按真实建单口径读审批模板与审批类型（展开引用/数据查询、解析动态审批人、空跑校验），
           在内存里造一张 <span class="mock-no mock-mono">MOCK-*</span> 假单；办理界面与主页审批一致，
           但结论选项由<b>审批类型清单自动匹配</b>（启用的全部类型，不再按模板逐环节配置），
@@ -71,7 +70,7 @@
               <v-spacer />
 
               <v-btn
-                class="text-none mock-start-btn"
+                class="text-none"
                 color="primary"
                 :disabled="!templateId || starting"
                 :loading="starting"
@@ -137,11 +136,10 @@
 
       <!-- ============ 运行态：主页同款详情视图 + 模拟侧栏 ============ -->
       <template v-else>
-        <div class="mock-kicker mock-mono flex-grow-0">Mock Run · 模拟数据 · 不入库 · 不发通知</div>
-
-        <div class="d-flex align-center ga-2 mt-2 flex-grow-0 flex-wrap">
-          <v-icon class="mock-icon-accent" icon="mdi-flask-outline" size="20" />
-          <h2 class="mock-title">模拟运行<span class="mock-title-line" /></h2>
+        <div class="d-flex align-center ga-2 flex-grow-0 flex-wrap">
+          <v-icon color="primary" icon="mdi-flask-outline" size="20" />
+          <h2 class="ig-header ig-header--dense">模拟运行</h2>
+          <span class="text-[12px] text-medium-emphasis">模拟数据 · 不入库 · 不发通知</span>
 
           <span class="mock-no mock-mono font-weight-medium">{{ mockOrder?.order_no }}</span>
           <span class="mock-tpl">模板：{{ pickedTemplate?.name }}</span>
@@ -171,15 +169,19 @@
 
         <div class="mock-run-grid">
           <!-- 主办面：与主页审批抽屉同一份组件（头部/信息/时间线/办理栏一体）；办理选项统一由快照里的审批类型全集下发 -->
-          <v-sheet class="mock-card mock-detail" rounded="12">
-            <ApprovalDetailView :order="mockOrder!" @select="onMockSelect" @submit="onMockSubmit"
-          @submit-independent="onMockIndependentSubmit" />
+          <v-sheet class="mock-card mock-detail">
+            <ApprovalDetailView
+              :order="mockOrder!"
+              @select="onMockSelect"
+              @submit="onMockSubmit"
+              @submit-independent="onMockIndependentSubmit"
+            />
           </v-sheet>
 
           <!-- 模拟侧栏：上下文值 + 通知预演 -->
           <aside class="mock-card mock-side d-flex flex-column">
             <div class="d-flex align-center ga-2 px-3 pt-3">
-              <v-icon class="mock-icon-cyan" icon="mdi-bell-ring-outline" size="16" />
+              <v-icon color="info" icon="mdi-bell-ring-outline" size="16" />
               <span class="mock-card-tag mock-mono">Notify · 通知预演</span>
               <v-spacer />
               <span class="mock-mono mock-count">{{ notifyLogs.length }} 次推进</span>
@@ -201,8 +203,8 @@
 
               <div v-for="(log, i) in notifyLogs" :key="log.at + i" class="mb-3">
                 <div class="d-flex align-center ga-1 mb-1">
-                  <v-icon class="mock-icon-accent" icon="mdi-arrow-right-bold-box-outline" size="14" />
-                  <span class="text-[12px] font-weight-bold mock-ink">第 {{ notifyLogs.length - i }} 次提交：{{ log.label }}</span>
+                  <v-icon color="primary" icon="mdi-arrow-right-bold-box-outline" size="14" />
+                  <span class="text-[12px] font-weight-bold">第 {{ notifyLogs.length - i }} 次提交：{{ log.label }}</span>
                 </div>
 
                 <div v-if="log.items.length === 0" class="text-[11px] text-medium-emphasis pl-4">
@@ -212,12 +214,12 @@
                 <div v-for="(item, j) in log.items" :key="j" class="mock-notify">
                   <div class="d-flex align-center ga-1">
                     <v-icon
-                      :class="item.skip ? 'mock-icon-amber' : 'mock-icon-green'"
+                      :color="item.skip ? 'warning' : 'success'"
                       :icon="item.skip ? 'mdi-skip-next' : 'mdi-email-check-outline'"
                       size="13"
                     />
 
-                    <span class="text-[12px] mock-ink">{{ item.title }}</span>
+                    <span class="text-[12px]">{{ item.title }}</span>
 
                     <v-chip
                       v-if="item.skip"
@@ -245,12 +247,17 @@
 </template>
 
 <script lang="ts" setup>
+  // 独立审批模拟提交的载荷类型（emit submit-independent 用）
+  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
   import { computed, onMounted, ref } from 'vue'
   import { useRoute } from 'vue-router'
   // ============ 数据（只读） ============
   import { fetchOrgTreeCache, type OrgTreeData } from '@/api/api'
   // ============ 展示（主页审批抽屉同一份组件） ============
   import ApprovalDetailView from '@/components/approval/ApprovalDetailView.vue'
+  import PageHeader from '@/components/PageHeader.vue'
+  // 登录人：独立审批流水按姓名（by）对号回填，模拟与真实提交同一来源
+  import { useUserStore } from '@/stores/user'
   // ============ 引擎（全部纯函数，不写库） ============
   import {
     APPROVAL_STATUS, type ApprovalFlow, type ApprovalModal, type ApprovalOrder,
@@ -259,12 +266,6 @@
     PICK_MEMBERS_RESULT, PICK_TEAM_RESULT, rebuildChain, renameBranchTerminalKeys, slimFlowMembers,
     subApprovalStateOf,
   } from '@/types/approval'
-  // 独立审批模拟提交的载荷类型（emit submit-independent 用）
-  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
-  // 登录人：独立审批流水按姓名（by）对号回填，模拟与真实提交同一来源
-  import { useUserStore } from '@/stores/user'
-
-  const userStore = useUserStore()
   // 动态审批人（角色）解析：只读
   import { flowHasRoles, resolveFlowRoles } from '@/utils/approvalRoles'
   import { nextStepSameApprover } from '@/utils/approvalRuntime'
@@ -278,6 +279,8 @@
   import { buildOrgDirectory, memberOpenId } from '@/utils/orgDirectory'
   // 正本/副本口径（与审批模板页一致：模拟只用正本）
   import { isTemplateCopy } from '@/utils/templateCopy'
+
+  const userStore = useUserStore()
 
   /** 页面两阶段：配置（选模板/填上下文） → 运行（模拟办理） */
   const phase = ref<'setup' | 'run'>('setup')
@@ -598,8 +601,7 @@
     }
     // 与 useIndependentSubmit 同一口径：子流程模式下没解锁的环节不收结论（防越环）
     const states = subApprovalStateOf(flow, snapshot.decisions ?? [], new Set(), snapshot.context)
-    const stepState = states.find(s => s.steps?.some(st => st.id === payload.nodeId))?.steps
-      ?.find(st => st.id === payload.nodeId)
+    const stepState = states.find(s => s.steps?.some(st => st.id === payload.nodeId))?.steps?.find(st => st.id === payload.nodeId)
     if (stepState && !stepState.unlocked) {
       payload.done(false)
       return
@@ -641,275 +643,21 @@
 
 <style lang="scss" scoped>
 /*
- * 风格参照「竞品雷达情报面板」：
- * 光晕底 + 网格纹理、渐变卡 + 四角装饰线、mono 序号标签、kicker 胶囊、
- * 标题渐变延伸线、行卡 hover 微动效。全部页面级 scoped，不动全局主题。
- * 颜色统一走 --mp-* 变量：浅色默认值定义在 .mock-page 上，
- * 暗黑档（顶栏按钮翻 theme.global.name，祖先挂 .v-theme--dark）在下方整体覆盖。
+ * 风格走 Indigo Grid (ig) 体系：ig-page 网格底 + card-border 卡片 + ig-header 标题，
+ * 颜色全部走 ig 令牌 / Vuetify 主题变量（rgb(var(--v-theme-*))），深浅色自动切换，
+ * 不再维护页面私有配色变量。
  */
-.mock-page {
-  --mp-page-bg: linear-gradient(180deg, #f7f9ff, #edf0fa);
-  --mp-grid-line: rgba(16, 23, 54, 0.055);
-  --mp-sheet-bg: linear-gradient(158deg, #ffffff, #ffffff);
-  --mp-sheet-border: rgba(16, 23, 54, 0.08);
-  --mp-sheet-shadow: 0 2px 6px rgba(16, 23, 54, 0.04), 0 18px 44px -18px rgba(49, 46, 129, 0.22);
-  --mp-corner: rgba(79, 70, 229, 0.4);
-  --mp-ink: #101736;
-  --mp-body: #46507c;
-  --mp-muted: #7e87a9;
-  --mp-accent: #4f46e5;
-  --mp-cyan: #0891b2;
-  --mp-cyan-border: rgba(8, 145, 178, 0.32);
-  --mp-cyan-bg: rgba(8, 145, 178, 0.05);
-  --mp-pulse: rgba(8, 145, 178, 0.35);
-  --mp-green: #059669;
-  --mp-amber: #b45309;
-  --mp-title-line: linear-gradient(90deg, rgba(79, 70, 229, 0.55), rgba(8, 145, 178, 0.22), transparent);
-  --mp-tag-line: linear-gradient(90deg, #4f46e5, #0891b2);
-  --mp-no-bg: rgba(79, 70, 229, 0.07);
-  --mp-no-border: rgba(79, 70, 229, 0.22);
-  --mp-no-ink: #4f46e5;
-  --mp-card-bg: #ffffff;
-  --mp-card-border: rgba(16, 23, 54, 0.08);
-  --mp-card-shadow: 0 1px 3px rgba(16, 23, 54, 0.03), 0 10px 26px -16px rgba(49, 46, 129, 0.16);
-  --mp-row-bg: #ffffff;
-  --mp-row-border-hover: rgba(79, 70, 229, 0.32);
-  --mp-row-hover-bg: #ffffff;
-  --mp-row-hover-shadow: 0 6px 16px -10px rgba(49, 46, 129, 0.3);
-  --mp-json-bg: rgba(16, 23, 54, 0.035);
-  --mp-json-border: rgba(16, 23, 54, 0.06);
-  --mp-verdict-bg: linear-gradient(90deg, rgba(79, 70, 229, 0.06), transparent 72%);
-  --mp-verdict-border: rgba(79, 70, 229, 0.45);
-  --mp-verdict-ink: #46507c;
-  --mp-start-grad: linear-gradient(135deg, #4f46e5, #4338ca);
-  --mp-start-shadow: 0 6px 16px -6px rgba(79, 70, 229, 0.5);
 
-  position: relative;
-  background: var(--mp-page-bg);
-}
-
-/* 光晕 + 网格纹理（径向 mask 从页头向下渐隐） */
-.mock-page::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    radial-gradient(620px 320px at 12% 0%, rgba(99, 102, 241, 0.18), transparent 62%),
-    radial-gradient(520px 340px at 88% 6%, rgba(8, 145, 178, 0.13), transparent 62%),
-    linear-gradient(var(--mp-grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--mp-grid-line) 1px, transparent 1px);
-  background-size: auto, auto, 52px 52px, 52px 52px;
-  mask-image: radial-gradient(ellipse 95% 82% at 50% 0%, #000 22%, transparent 78%);
-  -webkit-mask-image: radial-gradient(ellipse 95% 82% at 50% 0%, #000 22%, transparent 78%);
-}
-
-/* ======== 暗黑档：参照 dark 版雷达面板的 token 整体覆盖 ======== */
-.v-theme--dark .mock-page {
-  --mp-page-bg: linear-gradient(180deg, #060a1e, #070b22 46%, #05081a);
-  --mp-grid-line: rgba(99, 102, 241, 0.075);
-  --mp-sheet-bg: linear-gradient(158deg, rgba(21, 27, 62, 0.86), rgba(8, 12, 32, 0.9));
-  --mp-sheet-border: rgba(99, 102, 241, 0.18);
-  --mp-sheet-shadow: 0 10px 40px rgba(2, 5, 20, 0.6);
-  --mp-corner: rgba(129, 140, 248, 0.6);
-  --mp-ink: #e9ecff;
-  --mp-body: #b7bde8;
-  --mp-muted: #7d86bd;
-  --mp-accent: #818cf8;
-  --mp-cyan: #22d3ee;
-  --mp-cyan-border: rgba(34, 211, 238, 0.3);
-  --mp-cyan-bg: rgba(34, 211, 238, 0.06);
-  --mp-pulse: rgba(34, 211, 238, 0.4);
-  --mp-green: #34d399;
-  --mp-amber: #fbbf24;
-  --mp-title-line: linear-gradient(90deg, rgba(99, 102, 241, 0.45), rgba(34, 211, 238, 0.25), transparent);
-  --mp-tag-line: linear-gradient(90deg, #6366f1, #22d3ee);
-  --mp-no-bg: rgba(129, 140, 248, 0.12);
-  --mp-no-border: rgba(129, 140, 248, 0.45);
-  --mp-no-ink: #c7cdff;
-  --mp-card-bg: linear-gradient(158deg, rgba(21, 27, 62, 0.86), rgba(8, 12, 32, 0.9));
-  --mp-card-border: rgba(99, 102, 241, 0.18);
-  --mp-card-shadow: 0 2px 12px rgba(2, 5, 20, 0.45);
-  --mp-row-bg: rgba(255, 255, 255, 0.018);
-  --mp-row-border-hover: rgba(129, 140, 248, 0.42);
-  --mp-row-hover-bg: rgba(99, 102, 241, 0.13);
-  --mp-row-hover-shadow: 0 6px 18px -8px rgba(2, 5, 20, 0.7);
-  --mp-json-bg: rgba(99, 102, 241, 0.08);
-  --mp-json-border: rgba(99, 102, 241, 0.14);
-  --mp-verdict-bg: rgba(99, 102, 241, 0.1);
-  --mp-verdict-border: #818cf8;
-  --mp-verdict-ink: #d6daff;
-  --mp-start-grad: linear-gradient(135deg, #6366f1, #4f46e5);
-  --mp-start-shadow: 0 6px 18px -6px rgba(99, 102, 241, 0.55);
-}
-
-/* 暗黑光晕：右上 indigo / 左侧 cyan / 底部 violet 三组光斑 + indigo 网格，mask 中心下移 */
-.v-theme--dark .mock-page::before {
-  background-image:
-    radial-gradient(950px 520px at 78% -8%, rgba(99, 102, 241, 0.2), transparent 62%),
-    radial-gradient(760px 460px at 6% 22%, rgba(34, 211, 238, 0.1), transparent 60%),
-    radial-gradient(900px 620px at 50% 108%, rgba(167, 139, 250, 0.14), transparent 62%),
-    linear-gradient(rgba(99, 102, 241, 0.075) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(99, 102, 241, 0.075) 1px, transparent 1px);
-  background-size: auto, auto, auto, 52px 52px, 52px 52px;
-  mask-image: radial-gradient(ellipse 92% 82% at 50% 18%, #000 22%, transparent 82%);
-  -webkit-mask-image: radial-gradient(ellipse 92% 82% at 50% 18%, #000 22%, transparent 82%);
-}
-
-.mock-sheet {
-  position: relative;
-  z-index: 1;
-  flex: 1 1 auto;
-  margin: 0 auto;
-  padding: 22px 24px;
-  overflow: hidden;
-  border: 1px solid var(--mp-sheet-border);
-  background: var(--mp-sheet-bg);
-  box-shadow: var(--mp-sheet-shadow);
-}
-
-/* 主卡四角装饰线（右上/左下） */
-.mock-sheet::before,
-.mock-sheet::after {
-  content: '';
-  position: absolute;
-  width: 13px;
-  height: 13px;
-  pointer-events: none;
-  border-color: var(--mp-corner);
-}
-
-.mock-sheet::before {
-  top: -1px;
-  right: -1px;
-  border-top: 1.5px solid;
-  border-right: 1.5px solid;
-  border-top-right-radius: 16px;
-}
-
-.mock-sheet::after {
-  bottom: -1px;
-  left: -1px;
-  border-bottom: 1.5px solid;
-  border-left: 1.5px solid;
-  border-bottom-left-radius: 16px;
-}
-
+/* mono 字体只保留给 JSON / 单号这类等宽场景（功能性，不涉及配色） */
 .mock-mono {
   font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
 }
 
-.mock-ink {
-  color: var(--mp-ink);
-}
-
-/* 图标配色走变量（模板里不用 color prop 硬编码，两种主题各自取色） */
-.mock-icon-accent {
-  color: var(--mp-accent);
-}
-
-.mock-icon-cyan {
-  color: var(--mp-cyan);
-}
-
-.mock-icon-green {
-  color: var(--mp-green);
-}
-
-.mock-icon-amber {
-  color: var(--mp-amber);
-}
-
-/* kicker：脉冲点 + mono 大写间距胶囊 */
-.mock-kicker {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 3px 12px;
-  border: 1px solid var(--mp-cyan-border);
-  border-radius: 99px;
-  background: var(--mp-cyan-bg);
-  color: var(--mp-cyan);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  flex: 0 0 auto;
-  align-self: flex-start;
-}
-
-.mock-kicker::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--mp-cyan);
-  animation: mock-pulse 2.4s ease-out infinite;
-}
-
-@keyframes mock-pulse {
-  0% {
-    box-shadow: 0 0 0 0 var(--mp-pulse);
-  }
-
-  70% {
-    box-shadow: 0 0 0 6px transparent;
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
-/* 页面标题 + 渐变延伸线（暗黑档标题换参照的四段渐变文字） */
-.mock-title {
-  position: relative;
-  margin: 0;
-  color: var(--mp-ink);
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
-}
-
-.v-theme--dark .mock-title {
-  background: linear-gradient(100deg, #c7cdff, #818cf8 42%, #22d3ee 78%, #a78bfa);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.mock-title-line {
-  display: inline-block;
-  width: min(190px, 24vw);
-  height: 2px;
-  margin-left: 10px;
-  vertical-align: middle;
-  background: var(--mp-title-line);
-}
-
-.mock-sub {
-  max-width: 860px;
-  margin: 6px 0 0;
-  color: var(--mp-body);
-  font-size: 12px;
-  line-height: 1.75;
-}
-
-.mock-tpl {
-  color: var(--mp-muted);
-  font-size: 12px;
-}
-
-/* 单号徽标：mono + 主色淡底描边 */
-.mock-no {
-  padding: 1px 7px;
-  border: 1px solid var(--mp-no-border);
-  border-radius: 6px;
-  background: var(--mp-no-bg);
-  color: var(--mp-no-ink);
-  font-size: 11px;
-  letter-spacing: 0.02em;
+.mock-sheet {
+  flex: 1 1 auto;
+  margin: 0 auto;
+  padding: 22px 24px;
+  overflow: hidden;
 }
 
 /* 配置态双卡 grid */
@@ -927,48 +675,42 @@
   }
 }
 
-/* 内容卡：渐变底 + 近远双层阴影 + 四角装饰 */
+.mock-sub {
+  max-width: 860px;
+  margin: 6px 0 0;
+  line-height: 1.75;
+}
+
+.mock-tpl {
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 12px;
+}
+
+/* 单号徽标：mono + primary 淡底描边 */
+.mock-no {
+  padding: 1px 7px;
+  border: 1px solid rgba(var(--v-theme-primary), 0.28);
+  border-radius: 6px;
+  background: rgba(var(--v-theme-primary), 0.07);
+  color: rgb(var(--v-theme-primary));
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+/* 内容卡：ig 卡面（--ig-line 细边 + surface 底 + 统一圆角） */
 .mock-card {
-  position: relative;
   padding: 16px 18px;
-  border: 1px solid var(--mp-card-border);
-  border-radius: 12px;
-  background: var(--mp-card-bg);
-  box-shadow: var(--mp-card-shadow);
+  border: 1px solid var(--ig-line);
+  border-radius: var(--ig-radius);
+  background: var(--ig-surface);
 }
 
-.mock-card::before,
-.mock-card::after {
-  content: '';
-  position: absolute;
-  width: 11px;
-  height: 11px;
-  pointer-events: none;
-  border-color: var(--mp-corner);
-}
-
-.mock-card::before {
-  top: -1px;
-  left: -1px;
-  border-top: 1.5px solid;
-  border-left: 1.5px solid;
-  border-top-left-radius: 12px;
-}
-
-.mock-card::after {
-  right: -1px;
-  bottom: -1px;
-  border-right: 1.5px solid;
-  border-bottom: 1.5px solid;
-  border-bottom-right-radius: 12px;
-}
-
-/* 卡内 mono 标签（前置渐变短横线） */
+/* 卡内 mono 标签（前置主题色短横线） */
 .mock-card-tag {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: var(--mp-muted);
+  color: rgb(var(--v-theme-on-surface-variant));
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.18em;
@@ -979,7 +721,7 @@
   content: '';
   width: 14px;
   height: 1.5px;
-  background: var(--mp-tag-line);
+  background: rgb(var(--v-theme-primary));
 }
 
 .mock-card-tag--sm {
@@ -987,26 +729,20 @@
 }
 
 .mock-card-hint {
-  color: var(--mp-muted);
+  color: rgb(var(--v-theme-on-surface-variant));
   font-size: 11px;
   line-height: 1.6;
 }
 
-/* 开启模拟：主色渐变按钮 */
-.mock-start-btn {
-  background: var(--mp-start-grad);
-  box-shadow: var(--mp-start-shadow);
-}
-
-/* verdict：左竖线引用块 */
+/* verdict：左竖线引用块（primary 淡底） */
 .mock-verdict {
   flex: 0 0 auto;
   margin-top: 12px;
   padding: 9px 14px;
-  border-left: 2px solid var(--mp-verdict-border);
+  border-left: 2px solid rgb(var(--v-theme-primary));
   border-radius: 0 10px 10px 0;
-  background: var(--mp-verdict-bg);
-  color: var(--mp-verdict-ink);
+  background: rgba(var(--v-theme-primary), 0.05);
+  color: rgb(var(--v-theme-on-surface-variant));
   font-size: 12px;
   line-height: 1.7;
 }
@@ -1044,7 +780,7 @@
 }
 
 .mock-count {
-  color: var(--mp-muted);
+  color: rgb(var(--v-theme-on-surface-variant));
   font-size: 10.5px;
   letter-spacing: 0.08em;
 }
@@ -1056,23 +792,23 @@
 
 .mock-json {
   padding: 7px 9px;
-  border: 1px solid var(--mp-json-border);
+  border: 1px solid var(--ig-line);
   border-radius: 8px;
-  background: var(--mp-json-bg);
-  color: var(--mp-body);
+  background: rgba(var(--ig-line-rgb), 0.35);
+  color: rgb(var(--v-theme-on-surface-variant));
   font-family: ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace;
   font-size: 11px;
   white-space: pre-wrap;
   word-break: break-all;
 }
 
-/* 通知条目：行卡（hover 右移 + 边框变色 + 阴影） */
+/* 通知条目：行卡（hover 边框转 primary，去掉位移与阴影动效） */
 .mock-notify {
   padding: 8px 10px;
-  border: 1px solid var(--mp-card-border);
+  border: 1px solid var(--ig-line);
   border-radius: 10px;
-  background: var(--mp-row-bg);
-  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  background: var(--ig-surface);
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .mock-notify + .mock-notify {
@@ -1080,10 +816,8 @@
 }
 
 .mock-notify:hover {
-  border-color: var(--mp-row-border-hover);
-  background: var(--mp-row-hover-bg);
-  transform: translateX(2px);
-  box-shadow: var(--mp-row-hover-shadow);
+  border-color: rgba(var(--ig-primary-rgb), 0.4);
+  background: var(--ig-primary-soft);
 }
 
 /*

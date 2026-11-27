@@ -72,6 +72,8 @@
       // 侧边栏「我的审批单」的角标是另一份 COUNT 缓存，顺手刷一次，
       // 否则删完还挂着旧数字（要等一分钟的定时刷新才对）
       void pendingStore.refresh()
+      // 「责任审批」角标同理：被删单上的独立审批环待办一并消失，不补刷会残留旧数
+      void pendingStore.refreshSjMe()
       emit('deleted', summary)
     } catch (error) {
       emit('error', error instanceof Error ? error.message : String(error))

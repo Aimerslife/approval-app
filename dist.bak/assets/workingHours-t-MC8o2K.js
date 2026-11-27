@@ -1,0 +1,1 @@
+function e(e,t){if(!(t.getTime()>e.getTime()))return 0;let n=0,r=e.getTime(),i=0;for(;r<t.getTime()&&i++<5e3;){let e=new Date(r),i=new Date(r);i.setHours(24,0,0,0);let a=Math.min(i.getTime(),t.getTime()),o=e.getDay();o!==0&&o!==6&&(n+=a-r),r=a}return n/36e5}export{e as t};

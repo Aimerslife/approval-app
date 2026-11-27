@@ -1,0 +1,1 @@
+function e(e){return[`reject`,`discard`,`scrap`,`dispose`].includes(e)?`error`:[`pass`,`receive`,`receive_qty`,`enter_approval`].includes(e)?`success`:`primary`}export{e as t};

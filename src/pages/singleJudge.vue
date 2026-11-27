@@ -1,157 +1,265 @@
 <template>
-  <v-container class="bg-app h-[calc(100vh-32px)]" fluid>
-    <v-sheet class="overflow-hidden mt-3 p-4 card-border" rounded="15">
-      <!-- 标题行：与 home / mine 同款（block-title + 右侧计数与刷新） -->
-      <div class="d-flex align-center justify-space-between">
-        <div class="block-title">独立审批</div>
-
-        <div class="d-flex align-center">
-          <span class="text-[12px] text-medium-emphasis mr-2">共 {{ filteredRows.length }} 条</span>
-
-          <v-icon-btn size="x-small" title="刷新列表" variant="text" @click="load">
-            <v-icon size="16">mdi-refresh</v-icon>
-          </v-icon-btn>
+  <!-- ig 网格背景容器（indigo-grid.scss 的 .ig-page）：网格只铺内容区，不穿透左侧导航 -->
+  <div class="ig-page d-flex flex-column h-[calc(100vh-32px)]">
+    <!-- 设计系统页头（紧凑档）：渐变短线 + 眉标胶囊 + 主标题；右侧 = 计数元信息 + 三档筛选胶囊页签 -->
+    <header class="ig-header ig-header--dense">
+      <div class="ig-header-main">
+        <div class="ig-hero-line" />
+        <div class="d-flex gap-3 align-center">
+          <h1 class="ig-title ig-title--sm">责任<span class="ig-hl">审批</span></h1>
+          <span class="ig-eyebrow"><span class="ig-pulse" />独立审批</span>
         </div>
       </div>
 
-      <div class="text-[12px] text-medium-emphasis mt-1">
-        分配给你的独立审批任务在这里逐条办理。提交结论后直接回写到对应的主审批单（办理流水追加进主单的
-        decisions），主流程的走向与状态不受影响。管理员以上权限可以看到所有独立审批环。
+      <div class="d-flex align-center flex-wrap ga-3">
+        <!-- 元信息：侧边栏同源的待办数（强调药丸）+ 当前列表条数；刷新就近放（loading 自动换 spinner） -->
+        <div class="ig-meta-row">
+          <span class="ig-pill">待办 {{ pending.sjCount }}</span>
+          <span class="ig-tag">共 {{ filteredRows.length }} 条</span>
+
+          <!-- loading 态自动换 spinner：点了有反应（icon-btn 没有 loading 能力） -->
+          <v-btn
+            icon="mdi-refresh"
+            :loading="loading"
+            size="x-small"
+            title="刷新列表"
+            variant="text"
+            @click="load"
+          />
+        </div>
+
+        <!-- 状态筛选（原 v-tabs 升级为设计系统胶囊页签）：待我办理（默认）/ 已审批 / 全部 -->
+        <nav class="ig-seg" role="tablist">
+          <button
+            v-for="f in filterTabs"
+            :key="f.value"
+            :aria-selected="filter === f.value"
+            class="ig-seg-btn"
+            :class="{ 'ig-seg-btn--on': filter === f.value }"
+            role="tab"
+            type="button"
+            @click="filter = f.value"
+          >
+            {{ f.label }}
+          </button>
+        </nav>
       </div>
+    </header>
 
-      <!-- 状态筛选：待我办理（默认）/ 已审批（只摆办完的环）/ 全部（管理员看所有人的环） -->
-      <v-tabs v-model="filter" class="mt-2" color="primary" density="compact">
-        <v-tab value="todo">待我办理</v-tab>
-        <v-tab value="done">已审批</v-tab>
-        <v-tab value="all">全部</v-tab>
-      </v-tabs>
-
-      <v-divider />
-
-      <v-data-table
-        v-model:page="page"
-        border
-        class="text-[12px]"
-        density="compact"
-        fixed-footer
-        fixed-header
-        :headers="headers"
-        hover
-        :items="filteredRows"
-        :items-per-page="perPage"
-        :loading="loading"
-        no-data-text="当前筛选下没有独立审批任务"
-        :page-count="pageCount"
-        striped="odd"
-      >
-        <!-- 单号列：单号 + 建单时间 -->
-        <template #item.orderNo="{ item }">
-          <div class="font-bold">{{ item.orderNo }}</div>
-          <div class="text-[11px] text-medium-emphasis">{{ item.createdText }}</div>
-        </template>
-
-        <!-- 独立审批列：卡片名；子流程模式附当前环名 -->
-        <template #item.title="{ item }">
-          <div>{{ item.title }}</div>
-          <div v-if="item.stepLabel" class="text-[11px] text-medium-emphasis">{{ item.stepLabel }}</div>
-        </template>
+    <!-- 表格面板：ig 卡片表面（表面色/描边/圆角/投影走 --ig-* 令牌，暗色自适应） -->
+    <div class="sj-body px-4 pb-3">
+      <v-sheet class="sj-panel p-4">
 
         <!--
+       * 行展开（折叠）：v-model:expanded + item-key，展开按钮由 data-table-expand 列自动渲染；
+       * 展开行内容见 #expanded-row 插槽（主审批单关联的产品数据，默认全部展开）。
+       * striped 移除 → 斑马纹改由 row-props 按 index 加 class（见 rowStripeProps）：
+       * striped 是 CSS nth-child 实现，展开行插在数据行之间会平移奇偶、全表条纹错乱。
+      -->
+        <v-data-table
+          v-model:expanded="expanded"
+          v-model:page="page"
+          border
+          class="sj-table text-[12px]"
+          density="compact"
+          fixed-footer
+          fixed-header
+          :headers="headers"
+          hover
+          item-key="key"
+          :items="filteredRows"
+          :items-per-page="perPage"
+          :loading="loading"
+          :page-count="pageCount"
+          :row-props="rowStripeProps"
+        >
+          <!-- 单号列：可点击跳到主审批单办理页（approvalPage 按 ?order_no 深链）+ 建单时间 -->
+          <template #item.orderNo="{ item }">
+            <div
+              class="sj-order-link font-bold"
+              role="button"
+              tabindex="0"
+              @click="goOrder(item)"
+              @keydown.enter="goOrder(item)"
+            >
+              {{ item.orderNo }}
+            </div>
+
+            <div class="text-[11px] text-medium-emphasis">{{ item.createdText }}</div>
+          </template>
+
+          <!-- 独立审批列：卡片名；子流程模式附当前环名 -->
+          <template #item.title="{ item }">
+            <div>{{ item.title }}</div>
+            <div v-if="item.stepLabel" class="text-[11px] text-medium-emphasis">{{ item.stepLabel }}</div>
+          </template>
+
+          <!--
          * 审批结论列：只摆**最后一环**的结论摘要（环名 + 逐人紧凑一行，不含意见），
          * 完整历史（全部环节 + 意见）点一下弹详情看 —— 行高稳定，不被多环结论撑爆。
         -->
-        <template #item.history="{ item }">
-          <div
-            v-if="item.history.length"
-            class="sj-conclusion"
-            role="button"
-            tabindex="0"
-            title="点击查看全部结论"
-            @click="openHistory(item)"
-            @keydown.enter="openHistory(item)"
-          >
-            <div class="text-[11px] font-weight-medium text-medium-emphasis mb-0.5">{{ lastGroupOf(item).step }}</div>
+          <template #item.history="{ item }">
+            <div
+              v-if="item.history.length > 0"
+              class="sj-conclusion"
+              role="button"
+              tabindex="0"
+              @click="openHistory(item)"
+              @keydown.enter="openHistory(item)"
+              @keydown.space.prevent="openHistory(item)"
+            >
+              <!-- v-tooltip 替代原生 title：与全站气泡样式/延迟统一 -->
+              <v-tooltip activator="parent" location="bottom">点击查看全部结论</v-tooltip>
 
-            <div class="sj-conclusion-main">
-              <template v-for="(e, i) in lastGroupOf(item).entries" :key="`${e.name}-${i}`">
-                <span v-if="i > 0" class="text-medium-emphasis">、</span>
-                <span class="d-inline-flex align-center ga-1">
-                  <span class="result-dot" :style="{ background: `rgb(var(--v-theme-${radioColorOf(e.result)}))` }" />
-                  <span>{{ e.name }} <span class="font-weight-medium">{{ e.label }}</span></span>
-                </span>
-              </template>
+              <div class="text-[11px] font-weight-medium text-medium-emphasis mb-0.5">{{ item.lastGroup.step }}</div>
+
+              <div class="sj-conclusion-main">
+                <template v-for="(e, i) in item.lastGroup.entries" :key="`${e.name}-${i}`">
+                  <span v-if="i > 0" class="text-medium-emphasis">、</span>
+
+                  <span class="d-inline-flex align-center ga-1">
+                    <span class="result-dot" :style="{ background: `rgb(var(--v-theme-${approvalResultColor(e.result)}))` }" />
+                    <span>{{ e.name }} <span class="font-weight-medium">{{ e.label }}</span></span>
+                  </span>
+                </template>
+              </div>
+
+              <div class="sj-conclusion-hint text-[11px]">
+                <v-icon size="12">mdi-eye-outline</v-icon>
+                <span>全部结论</span>
+              </div>
             </div>
 
-            <div class="sj-conclusion-hint text-[11px]">
-              <v-icon size="12">mdi-eye-outline</v-icon>
-              <span>全部结论</span>
+            <span v-else class="text-[11px] text-medium-emphasis">{{ item.prevEmptyText }}</span>
+          </template>
+
+          <template #item.progress="{ item }">
+            <div class="d-flex flex-column align-center ga-1">
+              <!-- 4px 细进度条：会签进度扫一眼见深浅（model-value 0~100） -->
+              <v-progress-linear
+                color="primary"
+                :height="4"
+                :model-value="item.progressRatio"
+                rounded
+                style="width: 56px"
+              />
+
+              <span class="text-[11px] text-medium-emphasis">已提交 {{ item.progress }}</span>
             </div>
-          </div>
-          <span v-else class="text-[11px] text-medium-emphasis">{{ item.prevEmptyText }}</span>
-        </template>
+          </template>
 
-        <template #item.progress="{ item }">
-          <span class="text-medium-emphasis">已提交 {{ item.progress }}</span>
-        </template>
+          <!-- 状态：chip（管理员看所有环时同样成立）+ 我提交过的结论小字 -->
+          <template #item.statusChip="{ item }">
+            <v-chip :color="item.statusColor" label size="x-small">
+              {{ item.statusText }}
+            </v-chip>
 
-        <!-- 状态：chip（管理员看所有环时同样成立）+ 我提交过的结论小字 -->
-        <template #item.statusChip="{ item }">
-          <v-chip :color="item.statusColor" label size="x-small">
-            {{ item.statusText }}
-          </v-chip>
+            <div v-if="item.myResultText" class="text-[11px] text-medium-emphasis mt-1">{{ item.myResultText }}</div>
+          </template>
 
-          <div v-if="item.myResultText" class="text-[11px] text-medium-emphasis mt-1">{{ item.myResultText }}</div>
-        </template>
+          <template #item.action="{ item }">
+            <!-- 主行动 tonal + 图标：这页的核心动作就是办理，text 变体在表格里太弱、扫读易漏 -->
+            <v-btn
+              v-if="item.canHandle"
+              color="primary"
+              size="small"
+              variant="tonal"
+              @click="openDialog(item)"
+            >
+              <v-icon class="mr-1" size="14">mdi-pencil-outline</v-icon>
+              <span class="text-[11px]">填写结论</span>
+            </v-btn>
 
-        <template #item.action="{ item }">
-          <v-btn v-if="item.canHandle" color="primary" variant="text" @click="openDialog(item)">
-            <span class="text-[13px]">填写结论</span>
-          </v-btn>
+            <!-- 超管代批：不是成员（或已提交过）但环里还有人没交，可以代他们提交整环结论 -->
+            <!-- warning 与「待我办理」状态色同源（statusColor），替代孤立的 orange -->
+            <v-btn
+              v-else-if="item.canOverride"
+              color="warning"
+              size="small"
+              variant="tonal"
+              @click="openDialog(item)"
+            >
+              <!-- 代批不是「替人填表」：悬停说清语义（替谁、怎么留痕），防误点 -->
+              <v-tooltip activator="parent" location="bottom">代未提交成员提交整环结论（意见留痕标注代批人）</v-tooltip>
+              <span class="text-[11px]">代批</span>
+            </v-btn>
 
-          <!-- 超管代批：不是成员（或已提交过）但环里还有人没交，可以代他们提交整环结论 -->
-          <v-btn v-else-if="item.canOverride" color="orange" variant="text" @click="openDialog(item)">
-            <span class="text-[13px]">代批</span>
-          </v-btn>
+            <span v-else class="text-[11px] text-medium-emphasis">—</span>
+          </template>
 
-          <span v-else class="text-[11px] text-medium-emphasis">—</span>
-        </template>
+          <!--
+         * 展开行：主审批单关联的产品数据（order.expand.relation —— getApprovalOrder 带 expand:'relation'）。
+         * 复用审批抽屉同款 GoodsInfo（同一份字段设置/高亮偏好），layout="multi" 每字段一行纵排
+         * （展开单元格窄，横排几十列要来回横向滚）；没关联到产品时走它的空态文案。
+        -->
+          <template #expanded-row="{ columns, item }">
+            <tr class="sj-expand-row">
+              <td :colspan="columns.length">
+                <GoodsInfo class="sj-expand-goods" layout="multi" :product="item.product" />
+              </td>
+            </tr>
+          </template>
 
-        <!-- 页脚只留一条紧凑分页（与 mine 表格同款） -->
-        <template #bottom>
-          <div class="d-flex justify-center">
-            <v-pagination v-model="page" :length="pageCount" size="small" :total-visible="7" />
-          </div>
-        </template>
-      </v-data-table>
-    </v-sheet>
+          <!-- 空状态：加载失败（可重试）与「确实没有任务」分开摆，别把故障伪装成无事可做 -->
+          <template #no-data>
+            <div v-if="loadError" class="d-flex flex-column align-center py-8 text-medium-emphasis">
+              <v-icon class="mb-2" size="36">mdi-alert-circle-outline</v-icon>
+              <div class="text-[13px] mb-2">加载失败，请检查网络后重试</div>
+              <v-btn color="primary" size="small" variant="tonal" @click="load">重试</v-btn>
+            </div>
 
-    <!--
-     * 办理弹窗：与全站办理弹窗同一形态 ——
-     *   · 标题条 = HandleDock dialog 同款（图标 + 标题 + tonal chip + 分隔线）；
-     *   · 表单栅格 = ApprovalHandleForm 同款（88px label 列、outlined compact 输入、结论语义色）。
-     * 只动视觉，提交逻辑（submit → useIndependentSubmit）完全不变。
-     -->
-    <v-dialog v-model="dialog" max-width="440">
-      <v-card v-if="activeRow">
+            <div v-else class="d-flex flex-column align-center py-8 text-medium-emphasis">
+              <v-icon class="mb-2" size="36">mdi-check-all</v-icon>
+              <div class="text-[13px]">当前筛选下没有独立审批任务</div>
+            </div>
+          </template>
+
+          <!-- 页脚只留一条紧凑分页（与 mine 表格同款） -->
+          <template #bottom>
+            <div class="d-flex justify-center">
+              <v-pagination v-model="page" :length="pageCount" size="small" :total-visible="7" />
+            </div>
+          </template>
+        </v-data-table>
+      </v-sheet>
+    </div>
+
+    <!-- 办理弹窗 / 结论详情弹窗 / 全局提示：挂在 ig-page 根下，不参与表格滚动区的 flex 高度分配 -->
+    <v-dialog v-model="dialog" max-width="440" :persistent="submitting">
+      <!-- scrollable：与详情弹窗同款骨架 —— 责任划分 + 历史 + 表单叠起来，小屏会顶出视口 -->
+      <v-card v-if="activeRow" scrollable>
         <v-card-title class="d-flex align-center ga-2 text-[15px] py-3">
           <v-icon color="primary" size="18">mdi-check-decagram</v-icon>
-          <span>独立审批办理</span>
+          <span>办理</span>
 
           <v-chip color="primary" label size="x-small" variant="tonal">
             {{ activeRow.stepLabel || activeRow.title }}
+          </v-chip>
+
+          <!-- 单号推到右侧，点击直达主审批单办理页（多单并行时对回表格行/查全链路都靠它） -->
+          <v-chip
+            class="ml-auto"
+            color="primary"
+            label
+            link
+            size="x-small"
+            variant="tonal"
+            @click="goOrder(activeRow)"
+          >
+            {{ activeRow.orderNo }}
           </v-chip>
         </v-card-title>
 
         <v-divider />
 
-        <div class="px-4 py-3 text-[13px]">
+        <v-card-text class="px-4 py-3 text-[13px]">
           <!-- 责任划分：本单原因对应的各部门承担比率（开始审批即显示在开头；查不到规则/还没选原因时整块隐藏） -->
           <div v-if="activeResp" class="resp-block mb-3">
             <div class="text-[12px] text-medium-emphasis mb-1">责任划分（{{ activeResp.reason }}）</div>
 
             <div class="d-flex flex-wrap ga-1">
               <v-chip
-                v-for="(ratio, dept) in activeResp.ratios"
+                v-for="[dept, ratio] in sortedRespEntries"
                 :key="dept"
                 color="primary"
                 label
@@ -162,28 +270,13 @@
               </v-chip>
             </div>
           </div>
-          <!-- 已提交结论：引用块，渲染全部环节（环名分组 + 结论色点）；无结论时给占位说明 -->
-          <div v-if="activeRow.history.length" class="prev-block mb-3">
+          <!-- 已提交结论：引用块，渲染全部环节（版式收编在 ApprovalHistoryList）；无结论时给占位说明 -->
+          <div v-if="activeRow.history.length > 0" class="prev-block mb-3">
             <div class="text-[12px] text-medium-emphasis mb-1">已提交的审批结论</div>
 
-            <div v-for="g in activeRow.history" :key="g.step" class="mb-2 last:mb-0">
-              <div class="text-[12px] font-weight-medium mb-1">{{ g.step }}</div>
-
-              <div class="sj-group-rows d-flex flex-column ga-1">
-                <div
-                  v-for="(e, i) in g.entries"
-                  :key="`${e.name}-${i}`"
-                  class="d-flex align-center ga-2"
-                >
-                  <span class="result-dot" :style="{ background: `rgb(var(--v-theme-${radioColorOf(e.result)}))` }" />
-                  <span>
-                    {{ e.name }}：<span class="font-weight-medium">{{ e.label }}</span>
-                    <template v-if="e.opinion"><span class="text-medium-emphasis">（{{ e.opinion }}）</span></template>
-                  </span>
-                </div>
-              </div>
-            </div>
+            <SjHistoryList :history="activeRow.history" />
           </div>
+
           <div v-else class="text-[12px] text-medium-emphasis mb-3">{{ activeRow.prevEmptyText }}</div>
 
           <!-- 超管代批提示：结论记到未提交成员名下，意见里会标注真正的办理人 -->
@@ -197,17 +290,27 @@
             超级管理员代批：结论将记到 {{ activeRow.pendingMembers.length }} 位未提交成员名下（意见里会标注代批人）
           </v-alert>
 
-          <div class="d-flex align-start ga-3">
-            <div class="field-label pt-2">审批结论</div>
+          <div class="d-flex align-start ga-3 my-2">
+            <div class="field-label mt-1">审批结论</div>
 
-            <v-radio-group v-model="form.result" class="flex-1-1 mt-0" density="compact" hide-details>
+            <v-radio-group
+              v-model="form.result"
+              class="flex-1-1 text-[14px]"
+              density="compact"
+              hide-details
+              inline
+            >
               <v-radio
                 v-for="opt in activeRow.options"
                 :key="opt"
-                :color="radioColorOf(opt)"
-                :label="optionLabel(opt)"
+                :color="approvalResultColor(opt)"
+                :label="approvalResultLabel(opt)"
                 :value="opt"
-              />
+              >
+                <template #label="{ label }">
+                  <span class="text-[13px] pr-2">{{ label }}</span>
+                </template>
+              </v-radio>
             </v-radio-group>
           </div>
 
@@ -217,7 +320,7 @@
             <v-textarea
               v-model="form.opinion"
               auto-grow
-              class="flex-1-1"
+              class="flex-1-1 sj-opinion-area"
               density="compact"
               hide-details
               placeholder="选填"
@@ -225,20 +328,21 @@
               variant="outlined"
             />
           </div>
-        </div>
+        </v-card-text>
 
         <v-card-actions class="px-4 pb-4">
           <v-spacer />
-          <v-btn :disabled="submitting" variant="text" @click="dialog = false">取消</v-btn>
+          <v-btn :disabled="submitting" size="small" variant="text" @click="dialog = false">取消</v-btn>
 
           <v-btn
             color="primary"
             :disabled="!form.result"
             :loading="submitting"
+            size="small"
             variant="flat"
             @click="submit"
           >
-            提交结论
+            提交
           </v-btn>
         </v-card-actions>
       </v-card>
@@ -250,72 +354,66 @@
      * 与办理弹窗的「已提交的审批结论」块同一版式；多环时最新一环带（最新）标记。
     -->
     <v-dialog v-model="historyDialog" max-width="440">
-      <v-card v-if="historyRow">
+      <!-- scrollable：多环 + 长意见时内容区自己滚（标题条与关闭按钮固定），卡片不会被撑出视口 -->
+      <v-card v-if="historyRow" scrollable>
         <v-card-title class="d-flex align-center ga-2 text-[15px] py-3">
           <v-icon color="primary" size="18">mdi-check-decagram</v-icon>
           <span>审批结论详情</span>
 
-          <v-chip color="primary" label size="x-small" variant="tonal">
+          <!-- 点击直达主审批单办理页：独立审批只摆上一环结论，全链路去主单看 -->
+          <v-chip
+            color="primary"
+            label
+            link
+            size="x-small"
+            variant="tonal"
+            @click="goOrder(historyRow)"
+          >
             {{ historyRow.orderNo }}
           </v-chip>
+
+          <!-- 只读弹窗：右上角关闭（惯例位置），底部不再摆关闭按钮 -->
+          <v-spacer />
+
+          <v-icon-btn size="x-small" title="关闭" @click="historyDialog = false">
+            <v-icon size="16">mdi-close</v-icon>
+          </v-icon-btn>
         </v-card-title>
 
         <v-divider />
 
-        <div class="px-4 py-3 text-[13px]">
+        <v-card-text class="px-4 py-3 text-[13px]">
           <div class="text-[12px] text-medium-emphasis mb-2">
             {{ historyRow.title }}<template v-if="historyRow.stepLabel"> · {{ historyRow.stepLabel }}</template>
           </div>
 
-          <div v-for="(g, gi) in historyRow.history" :key="g.step" class="mb-2 last:mb-0">
-            <div class="text-[12px] font-weight-medium mb-1">
-              {{ g.step }}
-              <span
-                v-if="gi === historyRow.history.length - 1 && historyRow.history.length > 1"
-                class="text-[11px] text-medium-emphasis"
-              >（最新）</span>
-            </div>
-
-            <div class="sj-group-rows d-flex flex-column ga-1">
-              <div
-                v-for="(e, i) in g.entries"
-                :key="`${e.name}-${i}`"
-                class="d-flex align-center ga-2"
-              >
-                <span class="result-dot" :style="{ background: `rgb(var(--v-theme-${radioColorOf(e.result)}))` }" />
-                <span>
-                  {{ e.name }}：<span class="font-weight-medium">{{ e.label }}</span>
-                  <template v-if="e.opinion"><span class="text-medium-emphasis">（{{ e.opinion }}）</span></template>
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <v-card-actions class="px-4 pb-4">
-          <v-spacer />
-          <v-btn variant="text" @click="historyDialog = false">关闭</v-btn>
-        </v-card-actions>
+          <!-- 完整历史（版式收编在 ApprovalHistoryList；多环时最后一组带（最新）标记） -->
+          <SjHistoryList :history="historyRow.history" show-latest />
+        </v-card-text>
       </v-card>
     </v-dialog>
 
     <v-snackbar v-model="tip.show" :color="tip.color" location="top" timeout="3000">
       {{ tip.text }}
     </v-snackbar>
-  </v-container>
+  </div>
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref } from 'vue'
+  import { computed, onMounted, reactive, ref, watch } from 'vue'
+  // 已提交结论列表（环名分组 + 色点 + 意见）：办理弹窗与详情弹窗共用同一份版式
+  import SjHistoryList, { type HistoryEntry } from '@/components/approval/ApprovalHistoryList.vue'
+  // 展开行复用审批抽屉同款产品数据表格（同一份字段设置/高亮偏好，用户在两处看到的字段口径一致）
+  import GoodsInfo from '@/components/GoodsInfo.vue'
   import { useIndependentSubmit } from '@/composables/useNodeSubmit'
+  import { usePendingStore } from '@/stores/pending'
   import { useUserStore } from '@/stores/user'
   import {
-    APPROVAL_RESULTS,
     type ApprovalChainItem,
     type ApprovalOrder,
+    approvalResultLabel,
     branchTerminalMapOf,
     INDEPENDENT_DEFAULT_OPTIONS,
-    RECEIVE_QTY_RESULT,
     rebuildChain,
     sameApprover,
     type SubApprovalState,
@@ -323,7 +421,11 @@
   } from '@/types/approval'
   // 订单业务上下文：子链分支要承接主链前面卡片的结论，必须与展示/提交侧完全一致
   import { flowContextOfOrder } from '@/utils/approvalFlow'
+  // 审批结论语义色：全站唯一实现在 utils/approvalResultColor（与办理表单、时间线同口径）
+  import { approvalResultColor } from '@/utils/approvalResultColor'
   import { getApprovalOrder, loadResponsibilities } from '@/utils/collection'
+  // 侧边栏「责任审批」角标的计数（与页面 todo 档同口径的只数版）
+  import { countIndependentTodo } from '@/utils/independentTodo'
   // 动作权限：管理员以上（approval:manageAll）看所有独立审批环
   import { canAct } from '@/utils/permissions'
   // 责任划分：办理弹窗开头按本单原因显示各部门承担比率（规则维护入口在角色设置页）
@@ -347,14 +449,6 @@
    * flow / decisions 全在主单快照里，这里只读不写（写只发生在提交那一刻）。
    */
 
-  /** 一条已提交结论（结构化：姓名 / 结论码 / 文案 / 意见，渲染侧自己组版式与着色） */
-  interface HistoryEntry {
-    name: string
-    result: string
-    label: string
-    opinion: string
-  }
-
   /** 表格行：一个"我参与且已发起"的独立审批环 */
   interface JudgeRow {
     /** 行 key：单号 + 环 stepId（跨单唯一） */
@@ -362,6 +456,8 @@
     orderId: string
     orderNo: string
     createdText: string
+    /** 主审批单关联的产品数据（order.expand.relation，BI 行快照）；没关联为 null（展开行走空态） */
+    product: Record<string, unknown> | null
     /** 独立审批名（画布卡片标题） */
     title: string
     /** 子流程模式的环名（简单模式为空） */
@@ -372,10 +468,14 @@
     options: string[]
     /** 全部已提交结论（按环节分组）：子流程=前面每一环+当前环；单环节=同环一个组 */
     history: Array<{ step: string, entries: HistoryEntry[] }>
+    /** history 最后一组（摘要列直读，省去模板里对同一行的重复求值）；空 history 时 entries 为空数组 */
+    lastGroup: { step: string, entries: HistoryEntry[] }
     /** 没有任何已提交结论时的占位文案 */
     prevEmptyText: string
     /** 进度文案（已提交人数） */
     progress: string
+    /** 已提交占比 0~100（进度条用；成员为空时兜底 0 防除零） */
+    progressRatio: number
     statusText: string
     statusColor: string
     /** 我提交过的结论（小字，空 = 还没提交） */
@@ -391,7 +491,17 @@
   }
 
   const userStore = useUserStore()
+  // 侧边栏「责任审批」角标：load() 后回写最新的待办数（登录时 App.vue 已算过一次）
+  const pending = usePendingStore()
+  /** 跳主审批单办理页：?order_no= 与 home/mine、飞书深链同一 query 口径 */
+  const router = useRouter()
+  function goOrder (row: JudgeRow | null | undefined) {
+    if (!row?.orderNo) return
+    router.push({ path: '/approvalPage', query: { order_no: row.orderNo } })
+  }
   const loading = ref(false)
+  /** 加载失败标记：空态据此区分「加载失败可重试」与「确实没有任务」，别把故障伪装成无事可做 */
+  const loadError = ref(false)
   const rows = ref<JudgeRow[]>([])
   /** 单号 → 整单（提交时喂给 useIndependentSubmit 的 order ref） */
   const ordersById = new Map<string, ApprovalOrder>()
@@ -402,6 +512,14 @@
    * 之前这一档返回全部行，未审批的混在里面，用户分不清哪些还没办。
    */
   const filter = ref<'todo' | 'done' | 'all'>('todo')
+
+  /** 页签清单：与 filter 三态一一对应，页头的设计系统胶囊页签按它循环渲染（as const 锁字面量给 filter 赋值用） */
+  const filterTabs = [
+    { value: 'todo', label: '待我办理' },
+    { value: 'done', label: '已审批' },
+    { value: 'all', label: '全部' },
+  ] as const
+
   const filteredRows = computed(() => {
     const list = rows.value
     // 「待我办理」= 我自己的活 + 超管可代批的环（不然超管在待办档里永远一条都翻不到）
@@ -429,7 +547,32 @@
   const perPage = 10
   const pageCount = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / perPage)))
 
+  // 切档回到第一页：各档行数不同，沿用旧页码会落在越界的空页上（表格一片空白）
+  watch(filter, () => {
+    page.value = 1
+  })
+
+  /*
+   * 行展开（产品数据）：默认全部展开 —— rows 每次重建（进页 / 提交后 reload）都重置全开，
+   * 数据没变时用户手动收起的行保持原状（watch 只在 rows 引用变化时触发）。
+   */
+  const expanded = ref<string[]>([])
+  watch(rows, list => {
+    expanded.value = list.map(r => r.key)
+  })
+
+  /*
+   * 斑马纹接管（原 striped="odd" 是 CSS nth-child 实现，展开行插在数据行之间会平移奇偶、
+   * 全表条纹错乱）—— 改为按行 index 加 class：index 是页内数据行序，不受展开行影响。
+   * class 色值与 Vuetify $table-stripe-color 一致（见样式区 .sj-stripe）。
+   */
+  function rowStripeProps ({ index }: { index: number }): { class?: string } {
+    return { class: index % 2 === 0 ? 'sj-stripe' : undefined }
+  }
+
   const headers = [
+    // 展开按钮列（Vuetify 认 data-table-expand 这个 key，自动渲染展开/收起按钮；放首列便于扫读）
+    { title: '', key: 'data-table-expand', sortable: false },
     { title: '单号', key: 'orderNo', sortable: false },
     { title: '独立审批', key: 'title', sortable: false },
     { title: '审批结论', key: 'history', sortable: false },
@@ -438,26 +581,9 @@
     { title: '操作', key: 'action', sortable: false, align: 'center' as const },
   ]
 
-  /** 结论码 → 文案（自定义码原样显示，与时间线同一口径） */
-  function optionLabel (code: string): string {
-    return APPROVAL_RESULTS.find(r => r.value === code)?.label ?? code
-  }
-
-  /**
-   * 结论语义色：与 ApprovalHandleForm.radioColorOf 完全同口径 ——
-   * 驳回/处置类 = error、推进类（通过 / 接收 / 收量 / 进入审批）= success、其余 = primary。
-   * 那边是私有函数抽不出来，这里按同一份清单复制；改口径要两处一起改。
-   */
-  function radioColorOf (result: string): string {
-    if (['reject', 'discard', 'scrap', 'dispose'].includes(result)) return 'error'
-    return ['pass', 'receive', RECEIVE_QTY_RESULT, 'enter_approval'].includes(result)
-      ? 'success'
-      : 'primary'
-  }
-
   /** 一条已提交结论的展示文案：「张三：通过（同意）」 */
   function conclusionText (h: { name?: string, result?: string, resultLabel?: string, opinion?: string }): string {
-    const label = h.resultLabel || (h.result ? optionLabel(h.result) : '')
+    const label = h.resultLabel || (h.result ? approvalResultLabel(h.result) : '')
     const head = `${h.name ?? '—'}：${label || '—'}`
     return h.opinion?.trim() ? `${head}（${h.opinion.trim()}）` : head
   }
@@ -521,31 +647,31 @@
         const toEntry = (h: { name?: string, result?: string, resultLabel?: string, opinion?: string }): HistoryEntry => ({
           name: h.name ?? '—',
           result: h.result ?? '',
-          label: h.resultLabel || (h.result ? optionLabel(h.result) : '—'),
+          label: h.resultLabel || (h.result ? approvalResultLabel(h.result) : '—'),
           opinion: h.opinion?.trim() ?? '',
         })
         const history: Array<{ step: string, entries: HistoryEntry[] }> = []
+        // 这一环在环序列里的位置（前面环节的全员结论要进 history；空结论占位文案也按它分叉）
+        const stepIdx = step ? (state.steps?.findIndex(st => st.id === step.id) ?? -1) : -1
 
         if (step) {
-          const idx = state.steps?.findIndex(st => st.id === step.id) ?? -1
           // 前面每一环的全员结论（会签口径，unlocked 就是按它判的）
-          for (const st of state.steps?.slice(0, idx) ?? []) {
-            const entries = st.handled.filter(h => h.result).map(toEntry)
-            if (entries.length) history.push({ step: st.name, entries })
+          for (const st of state.steps?.slice(0, stepIdx) ?? []) {
+            const entries = st.handled.filter(h => h.result).map(h => toEntry(h))
+            if (entries.length > 0) history.push({ step: st.name, entries })
           }
         }
 
         // 当前环已提交的（单环节模式这里就是同环全员；子流程是本环已交的成员）
-        const currentEntries = handled.filter(h => h.result).map(toEntry)
-        if (currentEntries.length) history.push({ step: step?.name ?? state.name, entries: currentEntries })
+        const currentEntries = handled.filter(h => h.result).map(h => toEntry(h))
+        if (currentEntries.length > 0) history.push({ step: step?.name ?? state.name, entries: currentEntries })
 
         let prevEmptyText = ''
-        if (!history.length) {
-          if (!step) {
-            prevEmptyText = '还没有成员提交结论'
+        if (history.length === 0) {
+          if (step) {
+            prevEmptyText = stepIdx > 0 ? '前面的环节还没有人提交' : '这是第一环，还没有结论'
           } else {
-            const idx = state.steps?.findIndex(st => st.id === step.id) ?? -1
-            prevEmptyText = idx > 0 ? '前面的环节还没有人提交' : '这是第一环，还没有结论'
+            prevEmptyText = '还没有成员提交结论'
           }
         }
 
@@ -579,21 +705,24 @@
         }
 
         const myLabel = myEntry ? conclusionText(myEntry).replace(`${meName}：`, '') : ''
+        // 结论选项：环节级优先、容器级兜底（没配则回落内置 通过/驳回）
+        const stepOptions = step?.options ?? state.options
 
         next.push({
           key: `${order.id}::${step?.id ?? state.nodeId}`,
           orderId: order.id,
           orderNo: order.order_no ?? '',
           createdText: formatDate(order.created),
+          product: order.expand?.relation ?? null,
           title: state.name,
           stepLabel: step ? `${state.name} · ${step.name}` : '',
           stepId: step?.id ?? state.nodeId,
-          options: (step?.options ?? state.options)?.length
-            ? (step?.options ?? state.options)
-            : [...INDEPENDENT_DEFAULT_OPTIONS],
+          options: stepOptions?.length ? stepOptions : [...INDEPENDENT_DEFAULT_OPTIONS],
           prevEmptyText,
           history,
+          lastGroup: history.at(-1) ?? { step: '', entries: [] },
           progress: `${doneCount}/${total}`,
+          progressRatio: total > 0 ? Math.round((doneCount / total) * 100) : 0,
           statusText,
           statusColor,
           myResultText: myLabel,
@@ -626,6 +755,7 @@
     loading.value = true
     try {
       const orders = await getApprovalOrder()
+      loadError.value = false
       ordersById.clear()
       const next: JudgeRow[] = []
 
@@ -648,10 +778,20 @@
         ...next.filter(r => r.canHandle || r.canOverride),
         ...next.filter(r => !r.canHandle && !r.canOverride),
       ]
-      // 责任划分清单与行加载并行：失败只影响弹窗开头那块（读不到就不显示），不拦办理
-      void loadRespRows()
+
+      /*
+       * 侧边栏「责任审批」角标跟随本次真实待办数：与表格 todo 档同一口径
+       * （countIndependentTodo 就是 canHandle||canOverride 判定的只数版），
+       * 顺手用本次已拉到的 orders，不额外发请求。提交结论后 reload 也会走到这里。
+       */
+      pending.sjCount = countIndependentTodo(orders, {
+        me: userStore.member,
+        canSeeAll: canSeeAll.value,
+        adminCanOverride: adminCanOverride.value,
+      })
     } catch (error) {
       console.error('[singleJudge] 加载独立审批失败:', error)
+      loadError.value = true
       tip.text = '加载失败，请稍后重试'
       tip.color = 'error'
       tip.show = true
@@ -696,6 +836,15 @@
     return null
   })
 
+  /**
+   * 责任划分 chips 的展示顺序：按承担比率降序摆（ratios 值 0~1），
+   * 「谁承担大头」不用逐个读数字。
+   */
+  const sortedRespEntries = computed(() =>
+    // eslint-disable-next-line unicorn/no-array-sort -- TS lib 未到 ES2023（无 toSorted）；Object.entries 每次返回新数组，原地排序不碰外部状态
+    Object.entries(activeResp.value?.ratios ?? {}).sort((a, b) => b[1] - a[1]),
+  )
+
   const tip = reactive({ show: false, text: '', color: 'success' })
   function showToast (text: string, color: string) {
     tip.text = text
@@ -725,15 +874,6 @@
   const historyDialog = ref(false)
   const historyRow = ref<JudgeRow | null>(null)
 
-  /**
-   * 最后一环 = 摘要列只显示的结论（history 派生时按环节顺序 push，末位即最新一环；
-   * 单环节模式只有一个组，同样是它）。调用方保证 history 非空（模板 v-if 已挡），
-   * 这里兜底空组防索引越界。
-   */
-  function lastGroupOf (row: JudgeRow) {
-    return row.history[row.history.length - 1] ?? { step: '', entries: [] as HistoryEntry[] }
-  }
-
   function openHistory (row: JudgeRow) {
     historyRow.value = row
     historyDialog.value = true
@@ -746,7 +886,7 @@
       // nodeId = decisions.stepId（简单模式是节点 id、子流程是组合 id，派生时已对齐）
       nodeId: row.stepId,
       result: form.result,
-      resultLabel: optionLabel(form.result),
+      resultLabel: approvalResultLabel(form.result),
       opinion: form.opinion,
       // 超管代批（走的不是成员入口）：结论逐人记到未提交成员名下；成员本人提交不带这个字段
       ...((row.canOverride && !row.canHandle) ? { onBehalfOf: row.pendingMembers } : {}),
@@ -763,6 +903,8 @@
 
   onMounted(() => {
     void load()
+    // 责任划分规则很少变，进场拉一次即可（不再随每次 load()/提交重拉）；失败只影响弹窗开头那块，不拦办理
+    void loadRespRows()
   })
 </script>
 
@@ -772,6 +914,60 @@
  *   · prev-block  = 上一审批人结论引用块（on-surface 低透明度底 + 主题色左竖条，随深浅色主题走）。
 -->
 <style scoped lang="scss">
+/*
+ * 内容行：吃掉页头剩下的高度，表格在里面滚（整页高度锁死、页面本身不滚）。
+ */
+.sj-body {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/*
+ * ig 卡片表面（indigo-grid 设计系统）：表面色 / 描边 / 圆角 / 投影全走 --ig-* 令牌，
+ * 暗色主题自动适配。scoped 的属性选择器抬一级特异性，稳压 v-sheet 自带的主题底色。
+ */
+.sj-panel {
+  background: var(--ig-surface);
+  border: 1px solid var(--ig-line);
+  border-radius: var(--ig-radius-lg);
+  box-shadow: var(--ig-shadow);
+}
+
+/*
+ * 表格高度约束：fixed-header / fixed-footer 需要滚动区有界才生效 ——
+ * 不限高时表头照样随行滚走、分页沉到整页底部。预留量 = ig 页头 + 面板内边距 +
+ * 表头行 + 分页条的合计高度（原筛选 tabs 升级进页头，高度与页头大致相抵，预留量不变）。
+ */
+.sj-table {
+  /* ig 描边：border 属性默认走 --v-border-color，外框统一压到设计系统线色 */
+  border-color: var(--ig-line);
+
+  :deep(> .v-table__wrapper) {
+    max-height: calc(100vh - 300px);
+  }
+}
+
+/*
+ * 单号链接（表格列）：主题色 + hover 下划线，宽随内容（不让整格变点击区，避免误触）。
+ * 键盘可达：role=button + tabindex，Enter 触发（与结论块 role=button 先例一致）。
+ */
+.sj-order-link {
+  width: fit-content;
+  color: rgb(var(--v-theme-primary));
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+/* 办理意见 placeholder 字号：Vuetify 默认继承输入字号，缩到 13px 与提示性文字拉开层级 */
+.sj-opinion-area {
+  :deep(textarea::placeholder) {
+    font-size: 13px;
+  }
+}
+
 .field-label {
   flex: none;
   min-width: 88px;
@@ -787,19 +983,13 @@
   border-left: 3px solid rgba(var(--v-theme-primary), 0.45);
 }
 
-/* 结论语义色点：通过=success / 驳回=error / 其它=primary（颜色值走 radioColorOf 内联 style） */
+/* 结论语义色点：通过=success / 驳回=error / 其它=primary（颜色值走 approvalResultColor 内联 style；
+   弹窗内的分组竖线版式收编在 ApprovalHistoryList 组件里，这里只留表格摘要用的色点） */
 .result-dot {
   flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
-}
-
-/* 环节分组行：挂一条主色细竖线，「环名 → 成员结论行」的归属与时间线 ind-members 同款 */
-.sj-group-rows {
-  margin-left: 5px;
-  padding-left: 9px;
-  border-left: 2px solid rgba(var(--v-theme-primary), 0.25);
 }
 
 /* 结论列摘要块：整块可点击（hover 高亮 + 键盘可达），点开只读详情弹窗 */
@@ -818,17 +1008,52 @@
   }
 }
 
-/* 摘要主体：多人会签时逐人「、」拼接，允许自然换行 */
+/* 摘要主体：多人会签时逐人「、」拼接；超过 3 行截断（完整内容在详情弹窗里看，行高不被撑爆） */
 .sj-conclusion-main {
   line-height: 1.6;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  /* 标准属性（兼容性提示）：现代 Chromium/Firefox 支持，webkit 前缀保旧内核 */
+  line-clamp: 3;
+  overflow: hidden;
 }
 
-/* 「全部结论」小字提示：主色弱化，暗示可点击 */
+/* 「全部结论」小字提示：默认降透明度保持安静，悬停整块时提到全主色强化反馈 */
 .sj-conclusion-hint {
   display: inline-flex;
   align-items: center;
   gap: 2px;
   margin-top: 2px;
-  color: rgba(var(--v-theme-primary), 0.75);
+  color: rgba(var(--v-theme-primary), 0.5);
+  transition: color 0.15s;
+}
+
+.sj-conclusion:hover .sj-conclusion-hint {
+  color: rgba(var(--v-theme-primary), 0.9);
+}
+
+/*
+ * 斑马纹（接管 striped="odd"，色值 = Vuetify $table-stripe-color）：
+ * 用 background-image 而非 background-color —— 行 hover 的底色（background-color）不被盖掉，
+ * 与原生 striped 行为一致。
+ */
+.sj-stripe > td {
+  background-image: linear-gradient(0deg, rgba(var(--v-border-color), var(--v-hover-opacity)), rgba(var(--v-border-color), var(--v-hover-opacity)));
+}
+
+/*
+ * 展开行（产品数据）：左侧缩进避开展开按钮列、浅底弱化为「从属行」；
+ * GoodsInfo 传 layout="multi" 渲染成多行表格（每字段一行），宽度 100% 占满单元格。
+ */
+.sj-expand-row > td {
+  padding: 0 12px 12px 48px;
+  background: rgba(var(--v-theme-on-surface), 0.02);
+  border-bottom: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+/* 压掉 GoodsInfo 根的 mb-8（弹窗场景的底部留白）——行内展开已有 td 的 padding-bottom */
+.sj-expand-goods {
+  margin-bottom: 0;
 }
 </style>

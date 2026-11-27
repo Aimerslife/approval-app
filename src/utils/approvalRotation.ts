@@ -196,7 +196,7 @@ const RUNTIME_ONLY_FIELDS = new Set([
  */
 const GROUP_ALIAS_FIELDS = new Set(['销量', '命中行数'])
 
-/** 可以当作行条件占位符的字段：65 个数据列 + 两个派生指标 */
+/** 可以当作行条件占位符的字段：70 个数据列 + 两个派生指标 */
 const BINDABLE_FIELDS = new Set<string>([
   ...Object.keys(BI_ROW_FIELD_BY_KEY),
   DERIVED_KEYS.grossMargin,
@@ -659,14 +659,14 @@ export function expandRotations (
       }
       firstOf[s.id] = `${s.id}#1`
       const list = groups[s.id] ?? []
-      parts.forEach((members, i) => {
+      for (const [i, members] of parts.entries()) {
         out.push({
           ...s,
           id: `${s.id}#${i + 1}`,
           name: nameWithGroup(s.name, list[i]),
           members,
         })
-      })
+      }
     }
     return out
   }
@@ -722,7 +722,7 @@ export function expandRotations (
         continue
       }
       firstOf[node.id] = `${node.id}#1`
-      parts.forEach((members, i) => {
+      for (const [i, members] of parts.entries()) {
         /*
          * 顶层审批节点**没有环节名**（见 ApprovalFlowApprovalNode），所以"哪个组、多少销量"
          * 只能靠成员体现：展开出来的成员是「该组负责人 + role.dept = 组名」，
@@ -735,7 +735,7 @@ export function expandRotations (
           // 环节级选项树跟着复制：树里存的是**结论码**（不是节点 id），换环号不受影响
           ...(node.optionGroups?.length ? { optionGroups: node.optionGroups } : {}),
         })
-      })
+      }
       continue
     }
     /*

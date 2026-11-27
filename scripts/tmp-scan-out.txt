@@ -1,0 +1,159 @@
+=== logic.vue | total 90 lines | style 6 | v-container:true ig-page:false v-dialog:false ===
+<template>
+  <div
+    class="sticky top-[30px] z-1000 p-5 h-[50px] d-flex justify-between w-full align-center gap-2"
+    :class="{ 'tabs-scrolled': scrolled }"
+    style="background-color: rgb(var(--v-theme-surface))"
+  >
+    <div>
+      <v-icon-btn size="20" @click="$router.back()">
+
+=== createStream.vue | total 3711 lines | style 768 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container :class="{ 'screen-full': fullSceen }" fluid>
+    <BackNode title="审批模板">
+      <span v-if="streamName.trim()" class="text-[13px] font-weight-medium text-medium-emphasis ml-1">
+        / {{ streamName }}
+      </span>
+
+      <span v-else class="text-[13px] text-disabled ml-1">/ 未命名模板</span>
+
+=== editRule.vue | total 295 lines | style 0 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container class="p-8" fluid>
+    <div class="d-flex align-center gap-1 mb-3 justify-between">
+      <BackNode :title="id ? '修改文档' : '新增文档'"/>
+
+      <div class="d-flex align-center ga-2">
+        <!--
+          暗色开关。翻的是**全局**主题（theme.global.name），与 App.vue 顶栏那个按钮
+
+=== approvalModel.vue | total 1365 lines | style 268 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container class="h-[calc(100vh-32px)] bg-app d-flex" fluid>
+    <v-sheet class="model-sheet card-border p-4" rounded="15">
+      <div class="d-flex align-center justify-space-between flex-wrap ga-2">
+        <v-tabs v-model="topTab" class="top-tabs" density="compact" :hide-slider="true">
+          <v-tab class="text-none" value="template">
+            <v-icon class="mr-2" size="16">mdi-file-document-multiple-outline</v-icon>
+            <span class="text-[13px]">审批模板</span>
+
+=== mockRun.vue | total 850 lines | style 210 | v-container:true ig-page:false v-dialog:false ===
+<template>
+  <v-container class="h-[calc(100vh-32px)] bg-app d-flex" fluid>
+    <v-sheet class="mock-sheet card-border d-flex flex-column" rounded="16">
+      <!-- ============ 配置态：选模板 + 填业务上下文 ============ -->
+      <template v-if="phase === 'setup'">
+        <PageHeader
+          title="模拟运行"
+          icon="mdi-flask-outline"
+
+=== feeSettings.vue | total 336 lines | style 62 | v-container:true ig-page:false v-dialog:false ===
+<template>
+  <v-container class="h-[calc(100vh-32px)] bg-app d-flex" fluid>
+    <v-sheet class="fee-sheet card-border d-flex flex-column" rounded="16">
+      <!-- 页头：PageHeader 统一三段式（图标/标题/描述） -->
+      <PageHeader
+        class="mt-1"
+        title="费用设置"
+        icon="mdi-currency-usd"
+
+=== approvalDetail.vue | total 170 lines | style 2 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container class="page-bg" fluid>
+    <v-sheet class=" border-dashed border-accent p-3">
+      <div class="block-title">审批单号</div>
+      <v-divider class="my-3" />
+
+      <v-data-table class="text-body-small" density="compact" :headers="headers" hide-default-footer item-value="name"
+        hover :items="chians">
+
+=== approvalPage.vue | total 992 lines | style 39 | v-container:true ig-page:false v-dialog:false ===
+<template>
+  <v-container class="pt-0 px-0" fluid>
+    <v-sheet
+      class="sticky top-8 z-10 mt-0 px-5 py-3 d-flex justify-between"
+      :class="{ 'tabs-scrolled': scrolled }"
+      :style="{ width: barWidth + 'px', left: barLeft + 'px' }"
+    >
+      <div class="d-flex align-center gap-2">
+
+=== roleSetting.vue | total 1854 lines | style 149 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container class="page-bg px-30 pb-6" fluid>
+    <!-- 页头：PageHeader 统一三段式 -->
+    <PageHeader
+      class="mt-3 mb-5"
+      title="角色设置"
+      icon="mdi-account-group-outline"
+      description="管理成员所属角色与权限"
+
+=== userSetting.vue | total 330 lines | style 79 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container class="page-bg min-h-screen px-6 py-10" fluid>
+    <div class="mx-auto" style="max-width: 920px">
+      <!-- 基本设置 -->
+      <div class="d-flex align-center justify-space-between mb-3">
+        <div class="block-title">基本设置</div>
+        <v-chip color="primary" label size="small" variant="tonal">账号信息</v-chip>
+      </div>
+
+=== lossCalc.vue | total 1803 lines | style 694 | v-container:true ig-page:false v-dialog:false ===
+<template>
+  <v-container fluid>
+    <div class="calc-toolbar mb-2">
+      <BackNode title="返回任务列表" />
+      <div class="d-flex align-center ga-2 ml-auto">
+        <span v-if="writeBackMsg" class="wb-msg" :class="{ 'wb-msg--warn': writeBackWarn }">{{ writeBackMsg }}</span>
+        <v-btn
+          color="primary" variant="tonal" size="small" prepend-icon="mdi-cloud-upload-outline"
+
+=== alarmSetting.vue | total 883 lines | style 144 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container class="page-bg px-30 pb-6 pt-10" fluid>
+    <!-- 页头：PageHeader 统一三段式，右侧状态 chip 走 #actions -->
+    <PageHeader
+      class="mb-4"
+      title="提醒设置"
+      icon="mdi-alarm-check"
+      description="配置飞书推送规则：超时阈值、推送时间与间隔、推送人员与白名单。保存后由超时跑批执行"
+
+=== approvalTypeSetting.vue | total 986 lines | style 162 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container class="page-bg pt-10" fluid>
+    <!-- 页头：作用域（默认 / 某张审批模板）+ 是否已自定义 -->
+    <div class="d-flex align-start justify-space-between flex-wrap ga-3 mb-4 px-1">
+      <div>
+        <BackNode title="审批类型" />
+        <div class="text-[12px] text-medium-emphasis mt-1">
+          每种审批结论"**选中之后要填什么**"在这里配：控件（下拉 / 单选 / 数量 / 文本…）、字段、必填与校验。
+
+=== knowledge.vue | total 155 lines | style 0 | v-container:true ig-page:false v-dialog:true ===
+<template>
+  <v-container fluid>
+    <div class="mb-4 mt-3">
+      <div class="block-title">文档列表</div>
+      <div class="m-2 text-[12px] text-[#8D8D8D]">本页面包含</div>
+    </div>
+
+    <div class="d-flex align-center gap-2 flex-wrap">
+
+=== index.vue | total 114 lines | style 51 | v-container:true ig-page:false v-dialog:false ===
+<template>
+  <v-container class="quick-nav fill-height d-flex flex-column justify-center" max-width="1040">
+    <div class="w-100">
+      <!-- 顶部品牌区：限宽居中，避免 logo 随容器被拉满整行 -->
+      <v-img alt="logo" class="mx-auto mb-3" height="96" max-width="240" src="@/assets/logo.png" />
+
+      <div class="mb-10 text-center">
+        <div class="text-[26px] font-weight-bold">快速导航</div>
+
+=== login.vue | total 311 lines | style 90 | v-container:true ig-page:false v-dialog:false ===
+<template>
+  <!--
+    登录页铺满整个视口，四周不留白。
+
+    · 根节点用 position: fixed 是**故意的**：v-main 有 --v-layout-* 的 padding、
+      v-container 自带 16px padding，只要中间还有一层 padding，四边就会露出白底、
+      背景图也到不了边。fixed 相对**视口**定位，绕开所有祖先的 padding 与 margin
+      （与其它页 screen-full 的思路一致）。

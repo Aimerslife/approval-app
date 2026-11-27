@@ -8,20 +8,20 @@
     <!-- 不设 open-all：树默认收起，点击部门再展开，减少 DOM 数量 -->
     <v-treeview
       v-else-if="treeItems.length > 0"
-      density="compact"
-      :hide-actions="true"
+      v-model:activated="activated"
       activatable
+      active-class="tree-active-item"
+      color="#E8F0FE"
+      density="compact"
+      :filter-keys="['title', 'subtitle']"
+      :hide-actions="true"
       indent-lines
       indent-lines-opacity="0.2"
-      color="#E8F0FE"
       item-value="id"
-      active-class="tree-active-item"
       :items="treeItems"
-      v-model:activated="activated"
+      :open-all="searching"
       open-on-click
       :search="keyword"
-      :open-all="searching"
-      :filter-keys="['title', 'subtitle']"
       @update:activated="onActivated"
     >
       <template #title="{ item }">
@@ -75,8 +75,8 @@
 </template>
 
 <script setup lang="ts">
+  import type { OrgTreeNode, UserBrief } from '@/api/api'
   import { computed, onMounted, ref } from 'vue'
-  import { type OrgTreeNode, type UserBrief } from '@/api/api'
   // 组织树的会话级缓存与请求去重（选人弹窗预热也走它），不再直接调 api
   import { fetchOrgTreeOnce, orgTreeCache } from '@/utils/orgPickerCache'
 

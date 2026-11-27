@@ -82,6 +82,54 @@
           </div>
         </div>
 
+        <!--
+          损耗测算：优先展示 /lossCalc 测算页「回写审批单」落下的快照（loss_calc，
+          json 字段，见 pb_migrations/1795760000）；从未回写的单用 lossCalcCore 按
+          relation 实时测算兜底（打开即显示最佳结果，带「实时」徽标），金额统一 USD；
+          无 relation / 费表拉取失败时整块隐藏。摆在责任划分之前（审批人最先看测算结论）。
+        -->
+        <!-- 内核 = LossCalcResult 共用组件（一行最佳方案 + 方案对比 + 去测算）；
+             外壳维持详情弹窗原样：loss-calc-block 边框块 + 头部（标题 + 快照日期 + 「实时」徽标）
+             + 「当前分布总净损益」行 -->
+        <div v-if="calcCard || liveCalcLoading" class="loss-calc-block mt-2">
+          <div class="d-flex align-center ga-2 mb-1">
+            <v-icon color="primary" size="15">mdi-calculator-variant-outline</v-icon>
+            <span class="text-[13px] text-primary">损耗测算</span>
+            <v-spacer />
+            <span v-if="calcCard?.at" class="text-[11px] text-disabled">{{ calcCard.at.slice(0, 10) }}</span>
+            <v-chip v-if="calcIsLive" color="info" label size="x-small" variant="tonal">实时</v-chip>
+          </div>
+          <LossCalcResult :card="calcCard" :loading="liveCalcLoading" :relation="calcRelation" />
+          <div v-if="calcCard" class="d-flex align-center ga-2 mt-1">
+            <span class="text-grey-darken-1 text-[12px]">当前分布总净损益：</span>
+            <span class="text-[13px] font-weight-medium" :class="calcPnlCls(calcCard.totalPnl)">
+              {{ lcUsd(calcCard.totalPnl) }}
+            </span>
+          </div>
+        </div>
+
+        <!--
+          责任划分：本单最新一次「原因」决策对应的各部门承担比率（规则维护在角色设置页，
+          数据与维护页同源 loadResponsibilities）。摆在审批内容（产品信息）之前，
+          办理前先看责任归属；本单还没选原因 / 规则表里没配这条原因时整块隐藏。
+        -->
+        <div v-if="activeResp" class="resp-block mt-2">
+          <div class="text-[12px] text-medium-emphasis mb-1">责任划分（{{ activeResp.reason }}）</div>
+
+          <div class="d-flex flex-wrap ga-1">
+            <v-chip
+              v-for="[dept, ratio] in sortedRespEntries"
+              :key="dept"
+              color="primary"
+              label
+              size="x-small"
+              variant="tonal"
+            >
+              {{ dept }} {{ formatRatio(ratio) }}
+            </v-chip>
+          </div>
+        </div>
+
         <GoodsInfo :product="order.expand?.relation" />
 
         <!--
@@ -161,13 +209,19 @@
 </template>
 
 <script setup lang="ts">
-  import type { UserBrief } from '@/api/api'
+  import { fetchAllBiRows, fetchBiRowById, type UserBrief } from '@/api/api'
   import type { ApprovalChainItem, ApprovalOrder, NodeSubmitPayload } from '@/types/approval'
+  import type { LossCalcSnapshot } from '@/types/approval'
+  // 损耗测算核心：与 /lossCalc 测算页同一份公式（打开即测的实时口径）。
+  // 费用明细表（分项 + Excel 导出）已迁到测算页 /lossCalc，详情页只保留方案条。
+  import { buildLiveLossCalcSnapshot, lcUsd, strOf } from '@/utils/lossCalcCore'
   // 独立审批办理的收集载荷类型（emit submitIndependent 用，落库在调用方的 useIndependentSubmit）
   import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
   import { useRouter } from 'vue-router'
   // 办结后的「审批信息表」（含导出 PDF）：与审批页同一个组件、同一份数据
   import ApprovalSummaryTable from '@/components/approval/ApprovalSummaryTable.vue'
+  // 损耗测算展示块（快照 / 实时共用渲染）：审批页产品卡上方也是这一份
+  import LossCalcResult from '@/components/approval/LossCalcResult.vue'
   // 抄送 / 转办：选人组件，与审批页共用同一份
   // 订单号旁的「内部 / 外部流转」标识（可见范围与判定口径见组件与 utils/approvalRuntime）
   import FlowScopeChip from '@/components/approval/FlowScopeChip.vue'
@@ -207,6 +261,10 @@
   import { isOrderFinished } from '@/utils/approvalSummary'
   // PB 的 bi_rows 记录（含 data 快照）→ 界面用的中文 key 产品对象
   import { toProductView } from '@/utils/biRowFields'
+  // 责任划分清单：与「角色设置 → 责任划分」同源（维护表为准，空表回落默认）
+  import { loadResponsibilities } from '@/utils/collection'
+  // 比率 → 展示文案（0.6 → '60%'）：与独立审批办理弹窗同一份实现
+  import { formatRatio, type ResponsibilityRow } from '@/utils/responsibility'
   import { formatDate } from '@/utils/utils'
 
   /**
@@ -279,6 +337,57 @@
 
   /** 单据是否已审批结束（决定归档表出不出来）：与审批页共用同一判据 */
   const finished = computed(() => isOrderFinished(props.order))
+
+  // ---------- 损耗测算（打开即测） ----------
+  // 单上已有回写快照（/lossCalc 点「回写审批单」）就直接用（业务确认过的结论）；
+  // 没有则按 relation 现算一份（默认参数：15% 佣金/8% 回收/推算成本/汇率 7.2，
+  // 方案 A 自动在 5 折/8 折两档中取单件损益更高者参与最优解，分布=最优方案全部承接），
+  // 让每张单打开就看到最佳结论——历史单同样生效，不再依赖有人先去测算页手动回写。
+  // 拉不到产品行就不显示，不拦详情。
+  const liveCalc = ref<LossCalcSnapshot | null>(null)
+  const liveCalcLoading = ref(false)
+  let calcToken = 0
+
+  /** 展示口径：回写快照优先，没有才用实时测算 */
+  const calcCard = computed<LossCalcSnapshot | null>(() => props.order?.loss_calc ?? liveCalc.value)
+  const calcIsLive = computed(() => !props.order?.loss_calc && !!liveCalc.value)
+  /** 「去测算」跳转参数：单据 relation（BI 行 id），测算页（/lossCalc）按 query.id 取数 */
+  const calcRelation = computed(() => String(props.order?.relation ?? '').trim())
+
+  /** 总净损益配色：正绿负红，零 / 缺省不染色（与内核对比表同口径） */
+  function calcPnlCls (n: number | null | undefined) {
+    if (n == null) return ''
+    return n > 0 ? 'text-success' : n < 0 ? 'text-error' : ''
+  }
+
+  async function loadLiveCalc () {
+    const rel = String(props.order?.relation ?? '').trim()
+    const token = ++calcToken
+    liveCalc.value = null
+    if (!rel) {
+      liveCalcLoading.value = false
+      return
+    }
+    liveCalcLoading.value = true
+    try {
+      const row = await fetchBiRowById(rel)
+      if (token !== calcToken) return // 单据已切换，丢弃过期结果
+      if (!row) return
+      // 同 SKU 全部库存行合计口径与测算页一致（失败回落入口行本身）
+      const sku = strOf(row['SKU'])
+      const componentId = String(row.component_id ?? '').trim()
+      const stock = componentId && sku
+        ? await fetchAllBiRows({ componentId, equals: { sku } }).catch(() => [] as Record<string, unknown>[])
+        : []
+      if (token !== calcToken) return
+      liveCalc.value = buildLiveLossCalcSnapshot(row, stock)
+    } catch {
+      // 拉取异常（网络/PB）→ 保持隐藏
+    } finally {
+      if (token === calcToken) liveCalcLoading.value = false
+    }
+  }
+  watch(() => props.order?.relation, () => { void loadLiveCalc() }, { immediate: true })
 
   /**
    * 「组间轮询」里各团队已接多少（只读展示，与办理面板同一个口径）。
@@ -372,6 +481,41 @@
   /** 本单所属团队（按快照里的「组别」反查团队表）：接收组别候选限定在它之内 */
   const receiverTeam = computed(() => receiverTeamOf(props.order))
 
+  /* ---------------- 责任划分（审批内容前显示） ---------------- */
+
+  /**
+   * 责任划分清单：与「角色设置 → 责任划分」同源（loadResponsibilities，维护表为准、
+   * 空表回落默认 24 条）。规则很少变，进场拉一次即可；读取失败时内部已回落默认清单，
+   * 这里再兜一层 catch —— 只影响这块不显示，不拦审批查看。
+   */
+  const respRows = ref<ResponsibilityRow[]>([])
+  onMounted(() => {
+    loadResponsibilities()
+      .then(list => { respRows.value = list.rows })
+      .catch(error => console.error('[ApprovalDetailView] 责任划分清单读取失败:', error))
+  })
+
+  /**
+   * 本单最新一次原因决策对应的责任划分规则（与独立审批办理弹窗同款口径）：
+   * 决策倒序取最近一次 extra.reason（原因可能在多环里被改选，以最新为准）；
+   * 原因键同源 —— 办理选项叶子写入 extra.reason 的值 = 规则表的 reason 键。
+   * 没选过原因 / 规则表里没配 → null，整块不显示。
+   */
+  const activeResp = computed<ResponsibilityRow | null>(() => {
+    const decisions = props.order?.chain?.decisions ?? []
+    for (let i = decisions.length - 1; i >= 0; i--) {
+      const reason = String(decisions[i]?.extra?.reason ?? '').trim()
+      if (!reason) continue
+      return respRows.value.find(r => r.reason === reason) ?? null
+    }
+    return null
+  })
+
+  /** chips 按承担比率降序摆，「谁承担大头」不用逐个读数字 */
+  const sortedRespEntries = computed(() =>
+    Object.entries(activeResp.value?.ratios ?? {}).sort((a, b) => b[1] - a[1]),
+  )
+
   /** 头部的状态 chip：与表格 / 时间线同一套展示口径（含「卡住」那一档） */
   const statusMeta = computed(() => {
     const order = props.order
@@ -422,6 +566,13 @@
 
 .detail-head {
   flex: 0 0 auto;
+}
+
+/* 损耗测算块外壳：细边框圆角容器（内核 LossCalcResult 只管内容，壳由本页自己包） */
+.loss-calc-block {
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+  border-radius: 8px;
+  padding: 10px 12px;
 }
 
 /*

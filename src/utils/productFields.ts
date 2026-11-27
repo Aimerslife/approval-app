@@ -71,6 +71,12 @@ export const PRODUCT_FIELDS: ProductField[] = [
   { title: '一级品类', key: '一级品类', sortable: true, visualable: true, only: 'all', width: 72 },
   { title: '二级品类', key: '二级品类', sortable: true, visualable: true, only: 'all', width: 60 },
   { title: '产品类型', key: '是否属于灯具', sortable: false, visualable: false, only: 'all', width: 72 },
+  // 7.5 规格与售价（2026-11 新 Excel 新增的 5 列，均为 number）
+  { title: '包装尺寸-长', key: '包装尺寸-长(CM)', sortable: false, visualable: false, only: 'all', width: 60 },
+  { title: '包装尺寸-宽', key: '包装尺寸-宽(CM)', sortable: false, visualable: false, only: 'all', width: 60 },
+  { title: '包装尺寸-高', key: '包装尺寸-高(CM)', sortable: false, visualable: false, only: 'all', width: 60 },
+  { title: '单品毛重', key: '单品毛重(g)', sortable: false, visualable: false, only: 'all', width: 60 },
+  { title: '售价', key: '售价', sortable: false, visualable: false, only: 'all', width: 60 },
   // 8.库存数量
   { title: '采购中', key: '采购中', sortable: false, visualable: false, only: 'all', width: 60 },
   { title: 'FBA在仓', key: 'FBA在仓', sortable: false, visualable: false, only: 'all', width: 60 },
@@ -130,6 +136,46 @@ export const PRODUCT_FIELDS: ProductField[] = [
 /** key → 默认可见性。偏好里没存过的字段回落到这里 */
 export const DEFAULT_VISUALABLE: Record<string, boolean> = Object.fromEntries(
   PRODUCT_FIELDS.map(f => [f.key, f.visualable]),
+)
+
+/*
+ * ==================== 字段含义分组（multi 形态的展示归类） ====================
+ *
+ * GoodsInfo 的多行多列形态按这里的组归类展示：每组一个小节标题，
+ * 组内字段仍按用户偏好顺序（colOrder）排，组顺序按本数组的定义序。
+ *
+ * 注意 BI 增 / 删字段时：
+ *   - 删了字段：对应 key 留在这里无害（找不到字段自然不显示）；
+ *   - 新增字段：记得加进对应的组 —— 没列出的 key 会落进「其它」组兜底
+ *     （GoodsInfo 保证不丢字段，但组名会不好看）。
+ */
+export const PRODUCT_FIELD_GROUPS: Array<{ name: string, keys: string[] }> = [
+  { name: '产品信息', keys: ['图片链接', 'SKU', 'SPU', '主MODEL', '产品名称', '季节性产品标签', '最早开售日期-SKU', '拓业部最早时间-SPU'] },
+  { name: '组织与平台', keys: ['供应商', '组长', '团队', '部门', '仓位', '店铺', '平台'] },
+  { name: '呆滞与销售', keys: ['亚马逊呆滞条件', '拓业部呆滞条件', '是否属于待评估库存', '销售状态'] },
+  { name: '品类', keys: ['一级品类', '二级品类', '是否属于灯具'] },
+  { name: '规格与售价', keys: ['包装尺寸-长(CM)', '包装尺寸-宽(CM)', '包装尺寸-高(CM)', '单品毛重(g)', '售价'] },
+  { name: '库存数量', keys: ['采购中', 'FBA在仓', 'FBA在途', '本地仓', '海外仓在仓', '海外仓在途', '总库存数量', '总库存金额', '未入仓'] },
+  { name: '库龄（数量）', keys: ['3个月内[0-90]', '3-6个月内[91-180]', '6-9个月内[181-270]', '9-12个月内[271-365]', '1年以上[365+]'] },
+  { name: '库龄（金额）', keys: ['3个月内[0-90]（金额）', '3-6个月内[91-180](金额)', '6-9个月内[181-270](金额)', '9-12个月内[271-365](金额）', '一年以上[365+](金额)'] },
+  {
+    name: '回款',
+    keys: ['SKU1月前回款', 'SKU2月前回款', 'SKU3月前回款', 'SKU上年回款',
+      '父ASIN1月前回款', '父ASIN2月前回款', '父ASIN3月前回款', '父ASIN上一年回款',
+      'SPU1月前回款', 'SPU2月前回款', 'SPU3月前回款', 'SPU4月前回款'],
+  },
+  {
+    name: '毛利润',
+    keys: ['SKU1月前毛利润', 'SKU2月前毛利润', 'SKU3月前毛利润',
+      '父ASIN1月前毛利润', '父ASIN2月前毛利润', '父ASIN3月前毛利润',
+      'SPU1月前毛利润', 'SPU2月前毛利润', 'SPU3月前毛利润', 'SPU4月前毛利润'],
+  },
+  { name: '销量', keys: ['SKU近一年月平均销量', 'SPU近一年月平均销量'] },
+]
+
+/** key → 所属组名。没归组的 key 不在 Map 里（消费方自行落「其它」组兜底） */
+export const PRODUCT_FIELD_GROUP_OF: Map<string, string> = new Map(
+  PRODUCT_FIELD_GROUPS.flatMap(g => g.keys.map(k => [k, g.name])),
 )
 
 /* ==================== 字段对齐：外部数据（BI / Excel）→ 页面列 key ==================== */

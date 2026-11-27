@@ -20,12 +20,26 @@
 
     <v-tabs-window v-model="tab">
       <v-tabs-window-item value="data">
-        <v-container class="px-3 py-4 h-[calc(100vh-20px)] bg-app" fluid>
+        <v-container class="ig-page px-3 py-4 h-[calc(100vh-20px)] bg-app" fluid>
           <div class="my-grid-wrap">
             <vxe-grid ref="gridRef" class="my-grid" v-bind="gridOptions" v-on="gridEvents">
               <template #productInfoDefault="{ row }">
                 <div class="flex items-center gap-1 node">
-                  <span v-if="visible('产品名称')">{{ row['产品名称'] }}</span>
+                  <!-- 产品名称最多两行省略；悬浮 v-tooltip 看全名，空值显示 — -->
+                  <v-tooltip
+                    v-if="visible('产品名称') && row['产品名称']"
+                    location="top"
+                    max-width="360"
+                    open-delay="200"
+                  >
+                    <template #activator="{ props: tipProps }">
+                      <span v-bind="tipProps" class="prod-name-2">{{ row['产品名称'] }}</span>
+                    </template>
+
+                    <span>{{ row['产品名称'] }}</span>
+                  </v-tooltip>
+
+                  <span v-else-if="visible('产品名称')">—</span>
 
                   <vxe-tag v-if="visible('是否属于灯具')" :status="row['是否属于灯具'] === '是' ? 'primary' : 'info'">
                     <span class="text-[9px]">{{ row['是否属于灯具'] === '是' ? '灯具' : '非灯具' }}</span>
@@ -165,7 +179,7 @@
       </v-tabs-window-item>
 
       <v-tabs-window-item value="analyze">
-        <v-container class="bg-app" fluid>
+        <v-container class="ig-page bg-app" fluid>
           <v-sheet border class="px-5 pt-4" rounded />
 
         </v-container>
@@ -468,6 +482,20 @@
   height: auto;
   line-height: 1.5;
   vertical-align: middle;
+}
+
+/* 产品名称最多两行省略，悬浮 v-tooltip 看全名；
+ * node 是 flex 容器，flex:1 + min-width:0 让名称占满剩余宽度并可被压窄换行 */
+.prod-name-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-all;
+  flex: 1;
+  min-width: 0;
 }
 .my-grid :deep(.vxe-tag--content) {
   margin: 0;

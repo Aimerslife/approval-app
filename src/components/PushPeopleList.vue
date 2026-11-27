@@ -21,6 +21,7 @@
 
       <div class="d-flex flex-column">
         <span class="text-[13px] font-semibold">{{ p.name }}</span>
+
         <span class="text-[11px] text-medium-emphasis">
           {{ p.department_path || p.department || '—' }}
           <template v-if="p.email"> · {{ p.email }}</template>
@@ -29,7 +30,13 @@
 
       <v-spacer />
 
-      <v-icon-btn icon="mdi-close" size="small" title="移除" variant="text" @click="emit('remove', p)" />
+      <v-icon-btn
+        icon="mdi-close"
+        size="small"
+        title="移除"
+        variant="text"
+        @click="emit('remove', p)"
+      />
     </div>
   </div>
 </template>

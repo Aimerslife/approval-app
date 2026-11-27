@@ -2,7 +2,13 @@
   <v-container class="quick-nav fill-height d-flex flex-column justify-center" max-width="1040">
     <div class="w-100">
       <!-- 顶部品牌区：限宽居中，避免 logo 随容器被拉满整行 -->
-      <v-img alt="logo" class="mx-auto mb-3" height="96" max-width="240" src="@/assets/logo.png" />
+      <v-img
+        alt="logo"
+        class="mx-auto mb-3"
+        height="96"
+        max-width="240"
+        src="@/assets/logo.png"
+      />
 
       <div class="mb-10 text-center">
         <div class="text-[26px] font-weight-bold">快速导航</div>
@@ -27,7 +33,13 @@
             variant="flat"
           >
             <template #prepend>
-              <v-avatar class="nav-avatar ml-2 mr-1" color="primary" :icon="link.icon" size="44" variant="tonal" />
+              <v-avatar
+                class="nav-avatar ml-2 mr-1"
+                color="primary"
+                :icon="link.icon"
+                size="44"
+                variant="tonal"
+              />
             </template>
 
             <v-card-actions class="justify-end px-4 pb-3 pt-0">

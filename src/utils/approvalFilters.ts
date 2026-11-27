@@ -1,4 +1,4 @@
-import { APPROVAL_STATUS, LEGACY_CLOSE_FLOW_RESULTS, PENDING_RESULT, type FlowEndInfo } from '@/types/approval'
+import { APPROVAL_STATUS, type FlowEndInfo, LEGACY_CLOSE_FLOW_RESULTS, PENDING_RESULT } from '@/types/approval'
 
 /** 行里**可被筛选**的字段（页面的 ApprovalRow 是它的超集） */
 export interface FilterableRow {
@@ -104,12 +104,12 @@ export function approvalStageOf (
 }
 
 /** 下拉型筛选的键 */
-export type SelectFilterKey =
-  | 'statusText'
-  | '主MODEL'
-  | '部门'
-  | 'approver'
-  | '平台'
+export type SelectFilterKey
+  = | 'statusText'
+    | '主MODEL'
+    | '部门'
+    | 'approver'
+    | '平台'
 
 export interface SelectFilterDef {
   key: SelectFilterKey

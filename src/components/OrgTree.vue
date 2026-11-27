@@ -101,11 +101,11 @@
         v-else-if="treeItems.length > 0"
         v-model:activated="activeDept"
         activatable
-        :custom-filter="filter"
+        active-class="tree-active-item"
         :color="activeTint"
+        :custom-filter="filter"
         density="compact"
         :hide-actions="true"
-        active-class="tree-active-item"
         :indent-lines="true"
         :indent-lines-opacity="0.2"
         item-value="id"

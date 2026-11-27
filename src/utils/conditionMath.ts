@@ -71,7 +71,7 @@ const OPS = new Set(['+', '-', '*', '/'])
 function normalize (expr: string): string {
   return String(expr ?? '')
     .slice(0, MAX_LENGTH)
-    .replace(/[（）＋－＊／×÷−　]/g, ch => SYMBOL_MAP[ch] ?? ch)
+    .replace(/[（）＋－＊／×÷−\u3000]/g, ch => SYMBOL_MAP[ch] ?? ch)
 }
 
 /**
@@ -191,13 +191,19 @@ function analyze (expr: string, resolve?: (name: string) => number | null): Arit
 
   function parseExpr (): number | null {
     let left = parseTerm()
-    if (left === null) return null
+    if (left === null) {
+      return null
+    }
     while (true) {
       const t = peek()
-      if (!t || t.kind !== 'op' || (t.value !== '+' && t.value !== '-')) break
+      if (!t || t.kind !== 'op' || (t.value !== '+' && t.value !== '-')) {
+        break
+      }
       pos++
       const right = parseTerm()
-      if (right === null) return null
+      if (right === null) {
+        return null
+      }
       left = t.value === '+' ? left + right : left - right
     }
     return left
@@ -205,14 +211,20 @@ function analyze (expr: string, resolve?: (name: string) => number | null): Arit
 
   function parseTerm (): number | null {
     let left = parseFactor()
-    if (left === null) return null
+    if (left === null) {
+      return null
+    }
     while (true) {
       const t = peek()
-      if (!t || t.kind !== 'op' || (t.value !== '*' && t.value !== '/')) break
+      if (!t || t.kind !== 'op' || (t.value !== '*' && t.value !== '/')) {
+        break
+      }
       pos++
       const divisorStart = pos
       const right = parseFactor()
-      if (right === null) return null
+      if (right === null) {
+        return null
+      }
       if (t.value === '/') {
         // 除零：直接判错，别让 Infinity 混进比较（Infinity > 任何数都成立，会静默走错分支）
         if (right === 0) {
@@ -224,7 +236,9 @@ function analyze (expr: string, resolve?: (name: string) => number | null): Arit
            * 真求值时（resolve 有值）分母为 0 依旧判错 → evalArithmetic 返回 null → 条件不命中。
            */
           const literalZero = !tokens.slice(divisorStart, pos).some(tk => tk.kind === 'field')
-          if (resolve || literalZero) return fail('除数不能为 0')
+          if (resolve || literalZero) {
+            return fail('除数不能为 0')
+          }
           // 语法检查阶段：跳过这一次除法（等于除以 1），继续把后面的语法查完
         } else {
           left = left / right
@@ -251,10 +265,14 @@ function analyze (expr: string, resolve?: (name: string) => number | null): Arit
       return fail(`「${t.value}」前面缺少数字或字段`)
     }
     if (t.kind === 'paren') {
-      if (t.value === ')') return fail('括号不配对：多了一个「)」')
+      if (t.value === ')') {
+        return fail('括号不配对：多了一个「)」')
+      }
       pos++
       const v = parseExpr()
-      if (v === null) return null
+      if (v === null) {
+        return null
+      }
       const close = peek()
       if (!close || close.kind !== 'paren' || close.value !== ')') {
         return fail('括号不配对：缺少「)」')
@@ -268,7 +286,9 @@ function analyze (expr: string, resolve?: (name: string) => number | null): Arit
     }
     // 字段
     pos++
-    if (!fields.includes(t.name)) fields.push(t.name)
+    if (!fields.includes(t.name)) {
+      fields.push(t.name)
+    }
     if (!resolve) {
       // 只做语法检查：字段的具体值此时还不存在，用 0 占位走完整个语法树
       return 0
@@ -283,7 +303,7 @@ function analyze (expr: string, resolve?: (name: string) => number | null): Arit
   }
   if (pos < tokens.length) {
     const t = tokens[pos]!
-    const text = t.kind === 'paren' ? t.value : t.kind === 'op' ? t.value : t.kind === 'num' ? String(t.value) : t.name
+    const text = (t.kind === 'paren') || (t.kind === 'op') ? t.value : (t.kind === 'num' ? String(t.value) : t.name)
     return { value: null, error: `「${text}」后面多了一个值：检查是不是漏了运算符`, fields }
   }
   return { value: Number.isFinite(value) ? value : null, error: '', fields }

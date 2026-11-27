@@ -13,9 +13,9 @@
         <v-rating
           active-color="#B6284E"
           empty-icon="mdi-heart-outline"
+          full-icon="mdi-heart"
           half-icon="mdi-heart-half-full"
           hover
-          full-icon="mdi-heart"
           :length="5"
           :model-value="4"
           :size="40"
@@ -24,7 +24,7 @@
 
       <div class="absolute bottom-10 left-45">
         <v-snackbar
-          color="#3546C9"
+          color="primary"
           contained
           model-value
           prepend-avatar="https://cdn.vuetifyjs.com/images/john.jpg"
@@ -41,7 +41,7 @@
 
         <div class="d-flex flex-col gap-3 mb-10">
           <strong class="text-[20px]">密码重置</strong>
-          <span class="text-[14px] text-[#8B8B8B]">发送邮件重置你的登录密码</span>
+          <span class="text-[14px] ig-dim">发送邮件重置你的登录密码</span>
         </div>
 
         <v-form fast-fail @submit.prevent="submit">
@@ -50,7 +50,6 @@
             class="mb-4"
             label="邮箱"
             placeholder="请输入邮箱"
-            rounded="15px"
             :rules="emailRules"
             variant="outlined"
           >
@@ -62,8 +61,7 @@
           <v-btn
             block
             class="mt-2"
-            color="#3378FF"
-            rounded="30px"
+            color="primary"
             size="large"
             type="submit"
             variant="flat"
@@ -72,13 +70,13 @@
 
         <div class="mt-10">
           <v-divider content-offset="0.5rem">
-            <span class="text-[13px] text-[#8B8B8B]">或者</span>
+            <span class="text-[13px] ig-dim">或者</span>
           </v-divider>
         </div>
 
-        <div class="d-flex justify-center text-[13px] text-[#8B8B8B] mt-15">记得你的密码？
+        <div class="d-flex justify-center text-[13px] ig-dim mt-15">记得你的密码？
           <span
-            class="no-underline hover:underline text-[#3378FF] cursor-pointer hover:text-[12px]"
+            class="no-underline hover:underline ig-link cursor-pointer hover:text-[12px]"
             @click="goLogin"
           >去登录</span>
         </div>
@@ -123,3 +121,14 @@
     router.push('/login')
   }
 </script>
+
+<style scoped lang="scss">
+/* ig 令牌类：弱文字与主色链接 */
+.ig-dim {
+  color: var(--ig-text-dim);
+}
+
+.ig-link {
+  color: var(--ig-primary);
+}
+</style>

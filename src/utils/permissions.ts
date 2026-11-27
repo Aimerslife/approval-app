@@ -59,6 +59,8 @@ const ROUTE_ROLES: Record<string, AppRole[]> = {
   '/home': ADMIN_UP,
   '/home/newStream': ADMIN_UP,
   '/workStream': ADMIN_UP,
+  // 「测算」页（/lossCalc）：从工作流表格行内进入，权限随 workStream 同档
+  '/lossCalc': ADMIN_UP,
   '/approvalModel': ADMIN_UP,
   '/createStream': ADMIN_UP,
   '/editStream': ADMIN_UP,
@@ -67,6 +69,8 @@ const ROUTE_ROLES: Record<string, AppRole[]> = {
   '/approvalTypeSetting': ADMIN_UP,
   // 「模拟运行」（/mockRun）：只读演练审批流，但会摊开模板编排/审批人/条件 —— 与审批模板页同档
   '/mockRun': ADMIN_UP,
+  // 「费用设置」（/feeSettings）：运营参考费率表（FBA 配送费），管理员及以上维护/查看
+  '/feeSettings': ADMIN_UP,
 
   // 三档都能进
   '/': ALL_ROLES,

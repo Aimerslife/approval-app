@@ -7,6 +7,8 @@ import type {
   NodeSubmitPayload,
 } from '@/types/approval'
 import { ref, type Ref } from 'vue'
+import { usePendingStore } from '@/stores/pending'
+import { useUserStore } from '@/stores/user'
 import {
   APPROVAL_STATUS,
   branchTerminalMapOf,
@@ -16,7 +18,6 @@ import {
   rebuildChain,
   subApprovalStateOf,
 } from '@/types/approval'
-import { useUserStore } from '@/stores/user'
 import { flowContextOfOrder } from '@/utils/approvalFlow'
 // 「下一环还是不是同一个人办」：与页面上「连续同人环节合并成一条节点」同一口径
 import { nextStepSameApprover } from '@/utils/approvalRuntime'
@@ -81,6 +82,8 @@ export function useNodeSubmit (options: {
 }) {
   /** 提交中：防止连点造成两条流水 */
   const submitting = ref(false)
+  /** 主链提交会挪动独立审批待办（推进到独立环 → 新增待办；环走完 → 待办消失），提交成功后补刷侧边栏角标 */
+  const pending = usePendingStore()
 
   /**
      * 最近一次写入成功的记录。
@@ -213,6 +216,9 @@ export function useNodeSubmit (options: {
       // 记下最新版本，供下一次提交的「读-改-写」使用（见 latest 的说明）
       latest = { ...order, ...updated }
       options.onUpdated?.(updated)
+      // 侧边栏「责任审批」角标补刷：主链推进可能让独立审批环刚被"发起"（新增待办），
+      // 也可能办结后环已走完（待办消失）。不 await —— 角标慢半拍没关系，别卡办理弹窗
+      void pending.refreshSjMe()
 
       /*
        * 6. 到达提醒：这一步办完**新到达**的环节都发消息 ——
@@ -298,6 +304,8 @@ export function useIndependentSubmit (options: {
   const submitting = ref(false)
   // pinia store 必须在 composable 调用时（组件 setup 上下文里）取，模块顶层调用会崩
   const userStore = useUserStore()
+  // 环里有人交结论（含代批）会改变责任审批待办数，落库成功后补刷侧边栏角标
+  const pending = usePendingStore()
   /** 与 submitNode 的 latest 同一动机：读-改-写必须基于服务端最新那份（调用方回不回写都不影响正确性） */
   let latest: ApprovalOrder | null = null
 
@@ -399,6 +407,10 @@ export function useIndependentSubmit (options: {
       })
       latest = { ...order, ...updated }
       options.onUpdated?.(updated)
+      // 侧边栏「责任审批」角标补刷：环里有人交了结论（含超管代批）会改变待办数。
+      // 责任审批页自己的提交靠 load() 回写也能覆盖，但主单详情弹窗（home/approvalPage）
+      // 的提交不走那边 —— 统一在落库点补刷最稳。不 await，别卡弹窗
+      void pending.refreshSjMe()
       options.onMessage?.('独立审批结论已回填', 'success')
       payload.done(true)
       return updated
@@ -420,7 +432,7 @@ export function useIndependentSubmit (options: {
  * 兼容两种形状：单选时 `extra.members` 是成员对象，多选时是成员数组。
  */
 function hasPickedMember (raw: unknown): boolean {
-  const arr = Array.isArray(raw) ? raw : raw ? [raw] : []
+  const arr = Array.isArray(raw) ? raw : (raw ? [raw] : [])
   return arr.some(item => !!item && typeof item === 'object'
     && String((item as { name?: unknown }).name ?? '').trim() !== '')
 }

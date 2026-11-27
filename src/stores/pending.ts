@@ -1,8 +1,12 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import pb from '@/pocketbase.ts'
+import { useUserStore } from '@/stores/user'
 import { APPROVAL_STATUS } from '@/types/approval'
+import { getApprovalOrder } from '@/utils/collection'
+import { countIndependentTodo, type IndependentTodoCtx } from '@/utils/independentTodo'
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
+import { canAct } from '@/utils/permissions'
 
 /**
  * 周期刷新间隔。
@@ -35,6 +39,57 @@ export const usePendingStore = defineStore('pending', () => {
   /** 有请求在飞 */
   const loading = ref(false)
 
+  /*
+   * 「责任审批」（/singleJudge）角标：轮到我办 / 我可代批的独立审批环数。
+   *
+   * 口径与责任审批页表格的 todo 档一致（utils/independentTodo.countIndependentTodo），
+   * 但判定埋在 chain JSON 快照里，PB 过滤器表达不了，只能拉全量单据前端派生 ——
+   * 所以**刻意不进 refresh 的 60s 轮询**（那会持续拉全量单）。刷新时机 = 挪动待办的动作发生时：
+   * 登录后算一次；责任审批页每次 load() 用已拉到的单回写；删除单据 / 主链提交 /
+   * 独立审批提交成功后，由落库点调 refreshSjMe() 补刷（删单、主链推进到独立环、
+   * 环里有人交结论，都会让这个数变化 —— 不补刷角标就残留旧值）。
+   */
+  const sjCount = ref(0)
+  /** refreshSj 在飞：全量拉单比 COUNT 慢得多，独立互斥，不拖累轻量的 refresh */
+  const sjLoading = ref(false)
+
+  /**
+   * 刷新「责任审批」角标。ctx 由调用方组装（App.vue 登录时用 userStore + canAct）。
+   * 取数用独立请求键（orderSjCount）：与责任审批页 load() 并发时互不取消。
+   */
+  async function refreshSj (ctx: IndependentTodoCtx): Promise<void> {
+    if (sjLoading.value) {
+      return
+    }
+    sjLoading.value = true
+    try {
+      const orders = await getApprovalOrder(PB_REQUEST_KEY.orderSjCount)
+      sjCount.value = countIndependentTodo(orders, ctx)
+    } catch (error) {
+      // 失败保留上一次的数字（与 refresh 同一取舍：角标闪没比稍旧更糟）
+      console.warn('[pending] 责任审批待办数刷新失败（保留上次的值）:', error)
+    } finally {
+      sjLoading.value = false
+    }
+  }
+
+  /**
+   * 便捷入口：**当前登录人视角**的 refreshSj —— ctx 在这里组装，落库点（删除、提交）
+   * 一行 `void pending.refreshSjMe()` 即可，不必各自拼 userStore + canAct。
+   * 未登录直接跳过：没有"我"就没有待办，也不该打全量拉单请求。
+   */
+  async function refreshSjMe (): Promise<void> {
+    const userStore = useUserStore()
+    if (!userStore.isLoggedIn) {
+      return
+    }
+    await refreshSj({
+      me: userStore.member,
+      canSeeAll: canAct(userStore.appRole, 'approval:manageAll'),
+      adminCanOverride: canAct(userStore.appRole, 'approval:independent'),
+    })
+  }
+
   /** 周期刷新定时器，见下方 start() 的说明 */
   let timer: ReturnType<typeof setInterval> | undefined
   /** 是否已挂上监听/定时器 —— start() 会被多处调用（登录态变化、路由变化），靠它保证只挂一次 */
@@ -45,7 +100,9 @@ export const usePendingStore = defineStore('pending', () => {
      * 上一次还没回来就跳过。这个请求会被定时器、窗口聚焦、路由切换、提交审批四处触发，
      * 重叠是常态（例如提交完立刻切页），不拦的话会同时打几个 COUNT 请求。
      */
-    if (loading.value) return
+    if (loading.value) {
+      return
+    }
     loading.value = true
     try {
       /*
@@ -86,7 +143,9 @@ export const usePendingStore = defineStore('pending', () => {
    *     **别人**审批同样会改变这个数字，光靠"自己操作后刷新"是追不上的。
    */
   function start (): void {
-    if (running) return
+    if (running) {
+      return
+    }
     running = true
     window.addEventListener('focus', refreshIfVisible)
     document.addEventListener('visibilitychange', refreshIfVisible)
@@ -106,7 +165,8 @@ export const usePendingStore = defineStore('pending', () => {
       timer = undefined
     }
     count.value = 0
+    sjCount.value = 0
   }
 
-  return { count, loading, refresh, start, stop }
+  return { count, loading, refresh, start, stop, sjCount, refreshSj, refreshSjMe }
 })

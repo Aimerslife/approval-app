@@ -1,69 +1,76 @@
 <template>
-    <v-avatar :class="['user-avatar', { 'user-avatar--interactive': interactive }]"
-      :color="showImage ? undefined : 'primary'" :size="size" :title="name" :variant="showImage ? undefined : 'tonal'">
-      <v-img v-if="showImage" :alt="name" :src="avatarUrl" @error="onAvatarError" />
-      <span v-else-if="hasUser" class="user-avatar__initial" :style="{ fontSize: `${initialSize}px` }">{{ initial
-        }}</span>
-      <v-icon v-else icon="mdi-account" :size="iconSize" />
-    </v-avatar>
+  <v-avatar
+    :class="['user-avatar', { 'user-avatar--interactive': interactive }]"
+    :color="showImage ? undefined : 'primary'"
+    :size="size"
+    :title="name"
+    :variant="showImage ? undefined : 'tonal'"
+  >
+    <v-img v-if="showImage" :alt="name" :src="avatarUrl" @error="onAvatarError" />
+
+    <span v-else-if="hasUser" class="user-avatar__initial" :style="{ fontSize: `${initialSize}px` }">{{ initial
+    }}</span>
+
+    <v-icon v-else icon="mdi-account" :size="iconSize" />
+  </v-avatar>
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
-import { useAvatarSrc } from '@/composables/useAvatarSrc'
-import { useUserStore } from '@/stores/user'
+  import { computed } from 'vue'
+  import { useAvatarSrc } from '@/composables/useAvatarSrc'
+  import { useUserStore } from '@/stores/user'
 
-/**
- * 个人头像（顶栏菜单锚点、菜单内、设置页共用）。
- *
- * 为什么抽成组件：这三处此前各写一份、而且已经漂了 ——
- *   · 设置页直接读 `user.avatar_url`，绕过了 utils/avatar 的 resolveAvatar 兜底，
- *     库里只存了路径时那边会拿到一个拼不出来的地址；
- *   · 顶栏下拉里那份没有任何兜底，没图就是一个空圈；
- *   · 顶栏锚点用的是写死的 #2196F3（不是主题主色，深浅色也不跟随）。
- *
- * 三个兜底口径：
- *   1. **URL 统一走 userStore.avatar**（已在 store 里过了一遍 resolveAvatar）；
- *   2. **加载失败退回首字** —— 这不是假想情况：飞书头像 URL 带签名，
- *      库里只存路径时拼出来的地址通常 403，那时 v-img 什么都不画；
- *   3. **换账号/换 URL 后重新给图片一次机会**，否则"上一张挂了"会让新头像永远显示首字。
- */
-const props = withDefaults(defineProps<{
-  /** 直径（px），字号会跟着它按比例走 */
-  size?: number
-  /** 可点击时给指针与悬停反馈（顶栏那个是 v-menu 的锚点） */
-  interactive?: boolean
-}>(), {
-  size: 40,
-  interactive: false,
-})
+  /**
+   * 个人头像（顶栏菜单锚点、菜单内、设置页共用）。
+   *
+   * 为什么抽成组件：这三处此前各写一份、而且已经漂了 ——
+   *   · 设置页直接读 `user.avatar_url`，绕过了 utils/avatar 的 resolveAvatar 兜底，
+   *     库里只存了路径时那边会拿到一个拼不出来的地址；
+   *   · 顶栏下拉里那份没有任何兜底，没图就是一个空圈；
+   *   · 顶栏锚点用的是写死的 #2196F3（不是主题主色，深浅色也不跟随）。
+   *
+   * 三个兜底口径：
+   *   1. **URL 统一走 userStore.avatar**（已在 store 里过了一遍 resolveAvatar）；
+   *   2. **加载失败退回首字** —— 这不是假想情况：飞书头像 URL 带签名，
+   *      库里只存路径时拼出来的地址通常 403，那时 v-img 什么都不画；
+   *   3. **换账号/换 URL 后重新给图片一次机会**，否则"上一张挂了"会让新头像永远显示首字。
+   */
+  const props = withDefaults(defineProps<{
+    /** 直径（px），字号会跟着它按比例走 */
+    size?: number
+    /** 可点击时给指针与悬停反馈（顶栏那个是 v-menu 的锚点） */
+    interactive?: boolean
+  }>(), {
+    size: 40,
+    interactive: false,
+  })
 
-const userStore = useUserStore()
+  const userStore = useUserStore()
 
-/*
- * 地址走 useAvatarSrc：服务端代理优先、原始签名地址兜底、都失败才退回首字。
- * 飞书头像 URL 带签名会过期，直连的话过期就是空圈（见 utils/avatar 的文件头）。
- * store 里那份是"解析后的原始地址"，这里只负责挑最终给 <img> 用的那一个。
- */
-const avatarSrc = useAvatarSrc()
-const avatarUrl = computed(() => avatarSrc.srcOf(userStore.avatar))
-function onAvatarError () {
-  avatarSrc.onError(userStore.avatar)
-}
+  /*
+   * 地址走 useAvatarSrc：服务端代理优先、原始签名地址兜底、都失败才退回首字。
+   * 飞书头像 URL 带签名会过期，直连的话过期就是空圈（见 utils/avatar 的文件头）。
+   * store 里那份是"解析后的原始地址"，这里只负责挑最终给 <img> 用的那一个。
+   */
+  const avatarSrc = useAvatarSrc()
+  const avatarUrl = computed(() => avatarSrc.srcOf(userStore.avatar))
+  function onAvatarError () {
+    avatarSrc.onError(userStore.avatar)
+  }
 
-const name = computed(() => userStore.displayName || '未登录')
-/** 有没有"人"可显示：未登录时 store 的 displayName 是「未登录」，取首字会变成个"未"字头像 */
-const hasUser = computed(() => userStore.isLoggedIn)
-const showImage = computed(() => hasUser.value && !!avatarUrl.value)
+  const name = computed(() => userStore.displayName || '未登录')
+  /** 有没有"人"可显示：未登录时 store 的 displayName 是「未登录」，取首字会变成个"未"字头像 */
+  const hasUser = computed(() => userStore.isLoggedIn)
+  const showImage = computed(() => hasUser.value && !!avatarUrl.value)
 
-/** 姓名首字：中文取第一个字（「张三」→「张」），英文取首字母并大写 */
-const initial = computed(() => {
-  const n = name.value.trim()
-  return n ? n.slice(0, 1).toUpperCase() : '?'
-})
-/** 比例跟着直径走，避免"大头像配小字" */
-const initialSize = computed(() => Math.round(props.size * 0.42))
-const iconSize = computed(() => Math.round(props.size * 0.62))
+  /** 姓名首字：中文取第一个字（「张三」→「张」），英文取首字母并大写 */
+  const initial = computed(() => {
+    const n = name.value.trim()
+    return n ? n.slice(0, 1).toUpperCase() : '?'
+  })
+  /** 比例跟着直径走，避免"大头像配小字" */
+  const initialSize = computed(() => Math.round(props.size * 0.42))
+  const iconSize = computed(() => Math.round(props.size * 0.62))
 </script>
 
 <style scoped>

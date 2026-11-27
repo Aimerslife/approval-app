@@ -80,7 +80,7 @@ export function shareValueText (totalAmount: unknown, totalQty: unknown, qty: un
  * **不加千分位**（句子里的数目加逗号读着别扭，与 numText 一致）。
  */
 export function trimTextDecimals (text: unknown): string {
-  return String(text ?? '').replace(/\d+\.\d{3,}/g, (m) => {
+  return String(text ?? '').replace(/\d+\.\d{3,}/g, m => {
     const n = Number(m)
     return Number.isFinite(n) ? String(Number(n.toFixed(2))) : m
   })

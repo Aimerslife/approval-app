@@ -70,6 +70,11 @@ const router = createRouter({
       component: () => import('@/pages/mockRun.vue'),
     },
     {
+      // 费用设置：亚马逊美国站 FBA 配送费率表（2026 非旺季基准价，重量档已换算成克）
+      path: '/feeSettings',
+      component: () => import('@/pages/feeSettings.vue'),
+    },
+    {
       path: '/mine',
       component: () => import('@/pages/mine.vue'),
     },
@@ -97,6 +102,11 @@ const router = createRouter({
     {
       path: '/workStream',
       component: () => import('@/pages/workStream.vue'),
+    },
+    {
+      // 工作流表格「测算」入口的详情页：决策前模拟（售卖/弃置两种测算结果，参数可调）
+      path: '/lossCalc',
+      component: () => import('@/pages/lossCalc.vue'),
     },
     {
       path: '/alarmSetting',

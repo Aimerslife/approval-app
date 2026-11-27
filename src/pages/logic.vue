@@ -1,35 +1,36 @@
 <template>
-  <div
-    class="sticky top-[30px] z-1000 p-5 h-[50px] d-flex justify-between w-full align-center gap-2"
-    :class="{ 'tabs-scrolled': scrolled }"
-    style="background-color: rgb(var(--v-theme-surface))"
-  >
-    <div>
-      <v-icon-btn size="20" @click="$router.back()">
-        <v-icon size="20">mdi-chevron-left</v-icon>
-      </v-icon-btn>
+  <div class="ig-page logic-page">
+    <div
+      class="sticky top-[30px] z-1000 p-5 h-[50px] d-flex justify-between w-full align-center gap-2 logic-topbar"
+      :class="{ 'tabs-scrolled': scrolled }"
+    >
+      <div>
+        <v-icon-btn size="20" @click="$router.back()">
+          <v-icon size="20">mdi-chevron-left</v-icon>
+        </v-icon-btn>
 
-      <span class="text-[12px] text-[#727272] ml-1">最后更新：{{ formatDate(data.updated) }}</span>
+        <span class="text-[12px] logic-dim ml-1">最后更新：{{ formatDate(data.updated) }}</span>
+      </div>
+
+      <div>
+        <v-icon-btn variant="text" @click="goEdit">
+          <v-icon class="logic-dim">mdi-file-edit-outline</v-icon>
+        </v-icon-btn>
+      </div>
     </div>
 
-    <div>
-      <v-icon-btn variant="text" @click="goEdit">
-        <v-icon color="#727272">mdi-file-edit-outline</v-icon>
-      </v-icon-btn>
-    </div>
+    <v-container class="pt--35px">
+      <v-row v-if="data.id">
+        <v-md-preview :text="data.content" />
+      </v-row>
+
+      <div v-else class="m-2 text-[12px] logic-faint">
+        {{ unpublished
+          ? '这篇文档还没有发布：发布后才会在前端显示（编辑页仍可打开继续改）'
+          : '没有找到这篇文档（可能已被删除，或者链接里的 id 不对）' }}
+      </div>
+    </v-container>
   </div>
-
-  <v-container class="pt--35px">
-    <v-row v-if="data.id">
-      <v-md-preview :text="data.content" />
-    </v-row>
-
-    <div v-else class="m-2 text-[12px] text-[#8D8D8D]">
-      {{ unpublished
-        ? '这篇文档还没有发布：发布后才会在前端显示（编辑页仍可打开继续改）'
-        : '没有找到这篇文档（可能已被删除，或者链接里的 id 不对）' }}
-    </div>
-  </v-container>
 </template>
 <script setup lang="ts">
   import { type DocumentModel, getDocument, getDocumentByOne } from '@/utils/collection'
@@ -83,7 +84,22 @@
 </script>
 
 <style lang="scss" scoped>
+/* ig 吸顶横条：surface 半透明 + 模糊，滚后出细底线（原为实底 + 阴影） */
+.logic-topbar {
+  background: color-mix(in srgb, var(--ig-surface) 88%, transparent);
+  backdrop-filter: blur(8px);
+}
+
 .tabs-scrolled {
-  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.15);
+  box-shadow: var(--ig-shadow);
+  border-bottom: 1px solid var(--ig-line);
+}
+
+.logic-dim {
+  color: var(--ig-text-dim);
+}
+
+.logic-faint {
+  color: var(--ig-text-faint);
 }
 </style>

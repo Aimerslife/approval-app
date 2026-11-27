@@ -116,7 +116,11 @@ export function previewNextStepOf (
   if (!rt || rt.done) {
     return undefined
   }
-  const last = drafts[drafts.length - 1]
+  const last = drafts.at(-1)
+  // 上一行已排除空数组，这里只是让 .at(-1) 的 undefined 可能性收窄掉（TS18048）
+  if (!last) {
+    return undefined
+  }
   // 最后一环的负责人（预览链里这一环已经带上刚选的结论）
   const me = mainOf(rt.chain[last.index])
   if (!me) {

@@ -1,6 +1,9 @@
+@use './tokens';
 @use './flow-theme';
 // Markdown 编辑器/预览的暗色适配（详见该文件说明）
 @use './markdown-theme';
+// 网格科技感设计系统（ig- 前缀，规范见 indigo-grid-design-system.md）
+@use './indigo-grid';
 
 @layer vuetify-overrides {
   code, pre, .v-code {
@@ -82,14 +85,10 @@
   }
 }
 
+/* 页面底色/卡片描边走 tokens.scss 的设计令牌：浅暗主题自动切换，不再各写一份覆盖 */
 .page-bg,
 .bg-app {
-  background-color: #F6F6F6;
-}
-
-.v-theme--dark .page-bg,
-.v-theme--dark .bg-app {
-  background-color: #0f1115;
+  background-color: var(--app-page-bg);
 }
 
 .page-bg {
@@ -97,11 +96,7 @@
 }
 
 .card-border.card-border {
-  border: 1px solid #E8E8E8;
-}
-
-.v-theme--dark .card-border.card-border {
-  border-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--app-card-border);
 }
 
 /* 区块标题：左侧品牌蓝竖条 + 主题文字色 */
@@ -204,6 +199,22 @@
     }
   }
 
+  /* prefix/suffix 装饰符（$ % 件 g …）垂直对齐：
+   * Vuetify 默认给它们「min-height: max(25px, 1.5rem + input 内边距) +
+   * padding-top/bottom」的盒子公式，按 56px 标准档设计 —— 在 25px 紧凑档里
+   * 盒子比输入区（28px）还高，而 .v-field__field 是顶对齐 flex，文字视觉偏下。
+   * 改为与输入区同高拉伸（align-self: stretch），内部自带的
+   * display:flex + align-items:center 把文字钉在与输入文字同一水平中线。 */
+  .v-text-field__prefix,
+  .v-text-field__suffix {
+    align-self: stretch;
+    min-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    font-size: 12px;
+    line-height: 1;
+  }
+
   .v-input__details {
     padding-top: 0;
     min-height: 0;
@@ -254,15 +265,15 @@
     line-height: 1.2;
   }
 
-  /* belong 分组标题：更醒目 + 底部下划线分隔区域 */
+  /* belong 分组标题：更醒目 + 底部下划线分隔区域（色走主题 info，与令牌体系一致） */
   .v-list-subheader,
   .v-list-header {
     min-height: 24px;
     font-size: 11px;
     font-weight: 600;
     line-height: 1.2;
-    color: #2D74C5;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.12);
+    color: rgb(var(--v-theme-info));
+    border-bottom: 1px solid rgba(var(--v-border-color), 0.12);
     margin-bottom: 2px;
   }
 }

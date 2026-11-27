@@ -1,7 +1,11 @@
 <template>
-  <v-timeline-item class="mb-12"
+  <v-timeline-item
+    class="mb-12"
     :class="{ 'discard-zone': inDiscardSegment !== undefined, 'waiting-approval': waitingApproval, 'ind-ring': isIndependentStep }"
-    :dot-color="dotColor" size="35" :style="[discardZoneStyle, waitingGlowStyle]">
+    :dot-color="dotColor"
+    size="35"
+    :style="[discardZoneStyle, waitingGlowStyle]"
+  >
     <template #icon>
       <!-- 飞书提醒环节没有人可显示首字，圆点里放一个铃铛 -->
       <v-icon v-if="isNotifyStep" :color="iconColor" size="14">mdi-bell-ring-outline</v-icon>
@@ -51,8 +55,12 @@
           <v-avatar size="30px">
             <!-- 老单成员自带 avatar 直显；新单快照不带头像，按 open_id / email 现查（见 stores/avatarDirectory），
                  查不到退回首字（与抄送、接收人那两处同一口径） -->
-            <v-img v-if="memberAvatar(manageDatas[0])" alt="Avatar" :src="memberAvatar(manageDatas[0])"
-              @error="onAvatarError(manageDatas[0])" />
+            <v-img
+              v-if="memberAvatar(manageDatas[0])"
+              alt="Avatar"
+              :src="memberAvatar(manageDatas[0])"
+              @error="onAvatarError(manageDatas[0])"
+            />
 
             <span v-else class="text-[12px] font-weight-semibold">{{ manageDatas[0]?.name?.slice(0, 1) }}</span>
             <!-- <v-icon :color="message.color" :icon="message.icon"></v-icon> -->
@@ -62,16 +70,35 @@
             {{ manageDatas[0]?.name }}</span>
         </template>
 
-        <v-chip v-if="transferredTo" color="secondary" label size="x-small" variant="tonal">
+        <v-chip
+          v-if="transferredTo"
+          color="secondary"
+          label
+          size="x-small"
+          variant="tonal"
+        >
           已转办 → {{ transferredTo }}
         </v-chip>
 
-        <v-chip v-if="transferIn" color="primary" label size="x-small" variant="flat">
+        <v-chip
+          v-if="transferIn"
+          color="primary"
+          label
+          size="x-small"
+          variant="flat"
+        >
           转办：{{ transferIn.delegated_from }} → {{ transferIn.name }}
         </v-chip>
 
         <template v-if="resultChips.length > 0">
-          <v-chip v-for="(c, ci) in resultChips" :key="ci" class="ms-0 result-chip" color="primary" label size="x-small">
+          <v-chip
+            v-for="(c, ci) in resultChips"
+            :key="ci"
+            class="ms-0 result-chip"
+            color="primary"
+            label
+            size="x-small"
+          >
             {{ c }}
           </v-chip>
         </template>
@@ -99,7 +126,13 @@
                 <v-icon color="primary" size="18">mdi-check-all</v-icon>
                 <span>审批</span>
                 <!-- 同一审批人连续多环：标出"这是第几个动作"，避免以为只办一次就完了 -->
-                <v-chip v-if="actionTotal > 1" color="primary" label size="x-small" variant="tonal">
+                <v-chip
+                  v-if="actionTotal > 1"
+                  color="primary"
+                  label
+                  size="x-small"
+                  variant="tonal"
+                >
                   第 {{ actionNo }} / {{ actionTotal }} 个动作
                 </v-chip>
 
@@ -111,13 +144,25 @@
               <v-divider />
 
               <div class="px-4 py-3">
-                <ApprovalHandleForm ref="handleFormRef" :allowed-options="props.allowedOptions"
-                  :allowed-results="props.allowedResults" :data="props.data" :index="props.index" :length="props.length"
-                  :next-steps="props.nextSteps" :option-context="props.optionContext"
-                  :receiver-team="props.receiverTeam" :remaining-qty="props.remainingQty" :show-cancel="true"
+                <ApprovalHandleForm
+                  ref="handleFormRef"
+                  :allowed-options="props.allowedOptions"
+                  :allowed-results="props.allowedResults"
+                  :data="props.data"
+                  :index="props.index"
+                  :length="props.length"
+                  :next-steps="props.nextSteps"
+                  :option-context="props.optionContext"
+                  :receiver-team="props.receiverTeam"
+                  :remaining-qty="props.remainingQty"
                   :rotation-receipts="props.rotationReceipts"
-                  :stock-amount="props.stockAmount" :stock-qty="props.stockQty" :type-templates="props.typeTemplates"
-                  @cancel="dialog = false" @submit="payload => emit('submit', payload)" />
+                  :show-cancel="true"
+                  :stock-amount="props.stockAmount"
+                  :stock-qty="props.stockQty"
+                  :type-templates="props.typeTemplates"
+                  @cancel="dialog = false"
+                  @submit="payload => emit('submit', payload)"
+                />
               </div>
             </v-card>
           </v-dialog>
@@ -131,13 +176,26 @@
         -->
         <v-dialog v-if="isIndependentStep" v-model="indDialog" max-width="430">
           <template #activator="{ props: activatorProps }">
-            <v-btn v-if="canHandleIndependent" color="orange" size="x-small" variant="tonal" v-bind="activatorProps">
+            <v-btn
+              v-if="canHandleIndependent"
+              color="orange"
+              size="x-small"
+              variant="tonal"
+              v-bind="activatorProps"
+            >
               填写结论
             </v-btn>
             <!-- 超管代批：不是成员（或已提交过）但环里还有人没交，可以代他们提交整环结论 -->
-            <v-btn v-else-if="canOverrideIndependent" color="orange" size="x-small" variant="tonal" v-bind="activatorProps">
+            <v-btn
+              v-else-if="canOverrideIndependent"
+              color="orange"
+              size="x-small"
+              variant="tonal"
+              v-bind="activatorProps"
+            >
               代批
             </v-btn>
+
             <span v-else-if="myIndependentMember?.handled_at" class="text-[11px] text-medium-emphasis">
               我已提交
             </span>
@@ -160,12 +218,17 @@
               <!-- 子流程模式：整条子链的进度（每一环 办完/总人数），来自 pushIndependent 冗余进环上的快照 -->
               <div v-if="(independentItem?.independent?.progress?.length ?? 0) > 1">
                 <div class="text-[12px] text-medium-emphasis mb-1">办理进度</div>
+
                 <div class="d-flex flex-column ga-1">
-                  <div v-for="(p, pi) in independentItem?.independent?.progress" :key="pi"
-                    class="d-flex align-center ga-2">
+                  <div
+                    v-for="(p, pi) in independentItem?.independent?.progress"
+                    :key="pi"
+                    class="d-flex align-center ga-2"
+                  >
                     <v-icon :color="p.done >= p.total ? 'success' : 'grey'" size="13">
                       {{ p.done >= p.total ? 'mdi-check-circle' : 'mdi-circle-outline' }}
                     </v-icon>
+
                     <span class="text-[12px]">{{ p.name }}</span>
                     <span class="text-[11px] text-medium-emphasis">{{ p.done }}/{{ p.total }}</span>
                   </div>
@@ -174,13 +237,20 @@
 
               <div>
                 <div class="text-[12px] text-medium-emphasis mb-1">结论</div>
+
                 <v-radio-group v-model="indResult" density="compact" hide-details inline>
                   <v-radio v-for="o in independentOptions" :key="o" :label="independentOptionLabel(o)" :value="o" />
                 </v-radio-group>
               </div>
 
-              <v-textarea v-model="indOpinion" density="compact" hide-details label="办理意见（选填）" rows="2"
-                variant="outlined" />
+              <v-textarea
+                v-model="indOpinion"
+                density="compact"
+                hide-details
+                label="办理意见（选填）"
+                rows="2"
+                variant="outlined"
+              />
             </div>
 
             <v-divider />
@@ -188,8 +258,14 @@
             <v-card-actions>
               <v-spacer />
               <v-btn variant="text" @click="indDialog = false">取消</v-btn>
-              <v-btn color="orange" :disabled="!indResult" :loading="indSubmitting" variant="flat"
-                @click="submitMyIndependent">提交结论</v-btn>
+
+              <v-btn
+                color="orange"
+                :disabled="!indResult"
+                :loading="indSubmitting"
+                variant="flat"
+                @click="submitMyIndependent"
+              >提交结论</v-btn>
             </v-card-actions>
           </v-card>
         </v-dialog>
@@ -231,7 +307,9 @@
             <v-icon :color="groupDone(g) ? 'success' : 'grey'" size="13">
               {{ groupDone(g) ? 'mdi-check-circle' : 'mdi-circle-outline' }}
             </v-icon>
+
             <span class="text-[12px] font-weight-medium">{{ g.name }}</span>
+
             <span class="text-[11px]" :class="groupDone(g) ? 'text-success' : 'text-medium-emphasis'">
               {{ historyDoneText(g) }}
             </span>
@@ -240,17 +318,28 @@
           <div class="ind-members d-flex flex-column ga-1">
             <div v-for="(row, ri) in historyRowsOf(g)" :key="ri" class="d-flex align-center flex-wrap gap-2">
               <v-avatar size="22">
-                <v-img v-if="memberAvatar(row.member)" cover :src="memberAvatar(row.member)"
-                  @error="onAvatarError(row.member)" />
+                <v-img
+                  v-if="memberAvatar(row.member)"
+                  cover
+                  :src="memberAvatar(row.member)"
+                  @error="onAvatarError(row.member)"
+                />
+
                 <span v-else class="text-[10px] font-weight-semibold">{{ row.member.name?.slice(0, 1) }}</span>
               </v-avatar>
 
               <span class="text-[12px]">{{ row.member.name }}</span>
 
-              <v-chip v-if="row.resultLabel" :color="independentResultColor(row.result)" label size="x-small"
-                variant="tonal">
+              <v-chip
+                v-if="row.resultLabel"
+                :color="approvalResultColor(row.result)"
+                label
+                size="x-small"
+                variant="tonal"
+              >
                 {{ row.resultLabel }}
               </v-chip>
+
               <span v-else class="text-[11px] text-medium-emphasis">待提交</span>
 
               <span v-if="row.opinion" class="text-[11px] text-medium-emphasis">意见：{{ row.opinion }}</span>
@@ -263,17 +352,28 @@
       <template v-else>
         <div v-for="(row, ri) in independentRows" :key="ri" class="d-flex align-center flex-wrap gap-2">
           <v-avatar size="22">
-            <v-img v-if="memberAvatar(row.member)" cover :src="memberAvatar(row.member)"
-              @error="onAvatarError(row.member)" />
+            <v-img
+              v-if="memberAvatar(row.member)"
+              cover
+              :src="memberAvatar(row.member)"
+              @error="onAvatarError(row.member)"
+            />
+
             <span v-else class="text-[10px] font-weight-semibold">{{ row.member.name?.slice(0, 1) }}</span>
           </v-avatar>
 
           <span class="text-[12px]">{{ row.member.name }}</span>
 
-          <v-chip v-if="row.resultLabel" :color="independentResultColor(row.result)" label size="x-small"
-            variant="tonal">
+          <v-chip
+            v-if="row.resultLabel"
+            :color="approvalResultColor(row.result)"
+            label
+            size="x-small"
+            variant="tonal"
+          >
             {{ row.resultLabel }}
           </v-chip>
+
           <span v-else class="text-[11px] text-medium-emphasis">待提交</span>
 
           <span v-if="row.opinion" class="text-[11px] text-medium-emphasis">意见：{{ row.opinion }}</span>
@@ -300,8 +400,14 @@
       <div v-if="pickedReceivers.length > 0" class="mt-2 d-flex flex-column ga-1">
         <div v-for="(r, ri) in pickedReceivers" :key="ri" class="d-flex align-center gap-2">
           <!-- 第 2 行起把同款胶囊留成透明占位：头像与名字才对得起竖线 -->
-          <v-chip class="mr-1" :class="{ 'receiver-kind-hidden': ri > 0 }" color="primary" label size="x-small"
-            variant="flat">
+          <v-chip
+            class="mr-1"
+            :class="{ 'receiver-kind-hidden': ri > 0 }"
+            color="primary"
+            label
+            size="x-small"
+            variant="flat"
+          >
             <span class="text-[9px]">{{ r.pick === 'team' ? '接收部门' : '接收团队' }}</span>
           </v-chip>
 
@@ -330,8 +436,14 @@
       </div>
 
       <div v-if="manager.files?.length" class="mt-1 d-flex align-center flex-wrap text-[11px]">
-        <div v-for="f in manager.files" :key="f.id" class="d-inline-flex align-center  cursor-pointer text-[#89898A]"
-          :href="f.url" rel="noopener" @click="showPic(f.url)">
+        <div
+          v-for="f in manager.files"
+          :key="f.id"
+          class="d-inline-flex align-center  cursor-pointer ig-dim"
+          :href="f.url"
+          rel="noopener"
+          @click="showPic(f.url)"
+        >
           <v-icon size="11">mdi-paperclip</v-icon>
           <span class="underline">{{ f.name }}</span>
         </div>
@@ -353,8 +465,12 @@
       </div>
 
       <div v-if="r.files.length > 0" class="mt-0.5 d-flex align-center flex-wrap text-[11px]">
-        <div v-for="f in r.files" :key="f.id" class="d-inline-flex align-center cursor-pointer text-[#89898A] underline"
-          @click="showPic(f.url)">
+        <div
+          v-for="f in r.files"
+          :key="f.id"
+          class="d-inline-flex align-center cursor-pointer ig-dim underline"
+          @click="showPic(f.url)"
+        >
           <v-icon size="11">mdi-paperclip</v-icon>
           <span class="mt-1">{{ f.name }}</span>
         </div>
@@ -363,7 +479,13 @@
 
     <template v-if="nodeTargets?.length">
       <div class="mt-2 d-flex align-center gap-2">
-        <v-chip class="mr-1" color="secondary" label size="x-small" variant="flat">
+        <v-chip
+          class="mr-1"
+          color="secondary"
+          label
+          size="x-small"
+          variant="flat"
+        >
           <span class="text-[9px]">抄送</span>
         </v-chip>
 
@@ -372,6 +494,7 @@
             <v-img v-if="memberAvatar(t)" cover :src="memberAvatar(t)" @error="onAvatarError(t)" />
             <v-icon v-else size="13">mdi-account</v-icon>
           </v-avatar>
+
           <span class="text-[10px] text-medium-emphasis">{{ t.name }}</span>
         </div>
       </div>
@@ -379,818 +502,818 @@
   </v-timeline-item>
 
   <v-overlay v-model="overlay" class="d-flex align-center justify-center" @click:outside="overlay = false">
-    <img v-if="imgUrl" alt="附件预览" class="attachment-preview" :src="imgUrl" @click="overlay = false">
+    <img
+      v-if="imgUrl"
+      alt="附件预览"
+      class="attachment-preview"
+      :src="imgUrl"
+      @click="overlay = false"
+    >
   </v-overlay>
 </template>
 
 <script lang="ts" setup>
-import type { UserBrief } from '@/api/api'
-import type { ApprovalChainItem, ApprovalNodeOption, NodeSubmitPayload, ReceiverTeam } from '@/types/approval'
-// 审批类型（结论码 → 选中后要填什么）：页面从单据快照里取，本组件只负责透传给办理表单
-import type { ApprovalTypeTemplate } from '@/utils/approvalTypes'
-// 独立审批办理弹窗的收集载荷类型（emit submit-independent 用）
-import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
-import dayjs from 'dayjs'
-// proxyAvatar：飞书头像要经服务端代理才能在浏览器里正常显示（历史单里选过的"接收人"带着头像）
-// 头像目录：单据快照里不带成员头像，展示时按 open_id / email 现查（见该 store 的文件头）
-import { useAvatarDirectory } from '@/stores/avatarDirectory'
-// 头像地址的逐级降级（代理 → 原地址 → 首字）：见 composables/useAvatarSrc 的文件头
-import { useAvatarSrc } from '@/composables/useAvatarSrc'
-// 「选择接收团队」的结论码：历史单的 members 没记 pick，按结论码补粒度（见 pickedReceivers）
-import { APPROVAL_RESULTS, PICK_TEAM_RESULT, RECEIVE_QTY_RESULT } from '@/types/approval'
-// 环节负责人口径（mainOf）与「连续同人环节」的类型都来自这里，别在组件里另写一套
-import { type ApprovalNextStep, mainOf, type RotationReceipt } from '@/utils/approvalRuntime'
-// 独立审批"是不是该环成员"的判定：与主链成员比较同一套口径（sameApprover）
-import { sameApprover } from '@/types/approval'
-// 登录人：判定"独立审批这一环是不是我办"（userStore.member 与链成员同形状）
-import { useUserStore } from '@/stores/user'
-// 动作权限：超管「代批」入口（'approval:independent'，见 utils/permissions）
-import { canAct } from '@/utils/permissions'
+  import type { UserBrief } from '@/api/api'
+  // 独立审批办理弹窗的收集载荷类型（emit submit-independent 用）
+  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
+  import type { ApprovalChainItem, ApprovalNodeOption, NodeSubmitPayload, ReceiverTeam } from '@/types/approval'
+  // 审批类型（结论码 → 选中后要填什么）：页面从单据快照里取，本组件只负责透传给办理表单
+  import type { ApprovalTypeTemplate } from '@/utils/approvalTypes'
+  import dayjs from 'dayjs'
+  // 头像地址的逐级降级（代理 → 原地址 → 首字）：见 composables/useAvatarSrc 的文件头
+  import { useAvatarSrc } from '@/composables/useAvatarSrc'
+  // proxyAvatar：飞书头像要经服务端代理才能在浏览器里正常显示（历史单里选过的"接收人"带着头像）
+  // 头像目录：单据快照里不带成员头像，展示时按 open_id / email 现查（见该 store 的文件头）
+  import { useAvatarDirectory } from '@/stores/avatarDirectory'
+  // 登录人：判定"独立审批这一环是不是我办"（userStore.member 与链成员同形状）
+  import { useUserStore } from '@/stores/user'
+  // 「选择接收团队」的结论码：历史单的 members 没记 pick，按结论码补粒度（见 pickedReceivers）
+  import { APPROVAL_RESULTS, PICK_TEAM_RESULT, RECEIVE_QTY_RESULT } from '@/types/approval'
+  // 独立审批"是不是该环成员"的判定：与主链成员比较同一套口径（sameApprover）
+  import { sameApprover } from '@/types/approval'
+  // 独立审批结论语义色：全站唯一实现在 utils/approvalResultColor（与办理表单、singleJudge 同口径）
+  import { approvalResultColor } from '@/utils/approvalResultColor'
+  // 环节负责人口径（mainOf）与「连续同人环节」的类型都来自这里，别在组件里另写一套
+  import { type ApprovalNextStep, mainOf, type RotationReceipt } from '@/utils/approvalRuntime'
+  import { buildColorScale, discardColorStep, hexToRgb, pickColorStep } from '@/utils/color'
+  // 动作权限：超管「代批」入口（'approval:independent'，见 utils/permissions）
+  import { canAct } from '@/utils/permissions'
+  import { ensurePinyin, pinyinInitials } from '@/utils/pinyin'
+  // shareValueText：按「总金额 ÷ 总数量 × 数量」折算货值（口径与办理表单里的「价值」同一份）
+  import { formatDate, formatTimeDiff, shareValueText, trimTextDecimals } from '@/utils/utils'
+  // 表单主体：本项目没有「组件自动导入」，模板里用到的组件必须显式 import，
+  // 否则编译成 resolveComponent 后运行时解析不到（控制台警告 + 表单整块不渲染）
+  import ApprovalHandleForm from './approval/ApprovalHandleForm.vue'
+  // 办理弹窗里的抄送 / 转办（首页、我的抽屉从节点进入办理时用它）
+  import SelectNode from './streamNodes/SelectNode.vue'
 
-const userStore = useUserStore()
-import { buildColorScale, discardColorStep, hexToRgb, pickColorStep } from '@/utils/color'
-import { ensurePinyin, pinyinInitials } from '@/utils/pinyin'
-// shareValueText：按「总金额 ÷ 总数量 × 数量」折算货值（口径与办理表单里的「价值」同一份）
-import { formatDate, formatTimeDiff, shareValueText, trimTextDecimals } from '@/utils/utils'
-// 表单主体：本项目没有「组件自动导入」，模板里用到的组件必须显式 import，
-// 否则编译成 resolveComponent 后运行时解析不到（控制台警告 + 表单整块不渲染）
-import ApprovalHandleForm from './approval/ApprovalHandleForm.vue'
-// 办理弹窗里的抄送 / 转办（首页、我的抽屉从节点进入办理时用它）
-import SelectNode from './streamNodes/SelectNode.vue'
+  const userStore = useUserStore()
 
-const overlay = ref(false)
+  const overlay = ref(false)
 
-interface ApprovalNodeProps {
-  startTime?: string
-  department?: string
-  /**
-   * 这一环在模板里起的名字（画布卡片标题）。
-   * `runtimeOf` 的 chain 只带成员、不带环节名，所以由页面按 `stepId` 从 flow 回查后下发
-   * （见 types/approval 的 collectStepNames）。空串 = 模板里没起名，不显示。
-   */
-  stepName?: string
-  status?: number
-  data?: ApprovalChainItem[]
-  /** 审批链总步骤数，用于计算节点尺寸与动态色阶 */
-  length?: number
-  /** 当前环节在 chain 中的下标 */
-  index?: number
+  interface ApprovalNodeProps {
+    startTime?: string
+    department?: string
+    /**
+     * 这一环在模板里起的名字（画布卡片标题）。
+     * `runtimeOf` 的 chain 只带成员、不带环节名，所以由页面按 `stepId` 从 flow 回查后下发
+     * （见 types/approval 的 collectStepNames）。空串 = 模板里没起名，不显示。
+     */
+    stepName?: string
+    status?: number
+    data?: ApprovalChainItem[]
+    /** 审批链总步骤数，用于计算节点尺寸与动态色阶 */
+    length?: number
+    /** 当前环节在 chain 中的下标 */
+    index?: number
 
-  prevTime?: string
+    prevTime?: string
 
-  allowedResults?: string[]
+    allowedResults?: string[]
 
-  allowedOptions?: ApprovalNodeOption[]
+    allowedOptions?: ApprovalNodeOption[]
 
-  canHandle?: boolean
+    canHandle?: boolean
 
-  /**
-   * 不在节点内渲染「办理」按钮：审批页把它换成了底部固定条上的统一入口
-   * （见 pages/approvalPage.vue 的 `hide-handle` + 底部办理弹窗）。
-   * 首页 / 我的抽屉里没有那条固定条，保持默认 false、仍从节点进入。
-   */
-  hideHandle?: boolean
+    /**
+     * 不在节点内渲染「办理」按钮：审批页把它换成了底部固定条上的统一入口
+     * （见 pages/approvalPage.vue 的 `hide-handle` + 底部办理弹窗）。
+     * 首页 / 我的抽屉里没有那条固定条，保持默认 false、仍从节点进入。
+     */
+    hideHandle?: boolean
 
-  nextSteps?: ApprovalNextStep[]
+    nextSteps?: ApprovalNextStep[]
 
-  stockQty?: number | string
-  /**
-   * 本环节**还能接多少件** = 总库存数量 − 前面各环节已接收数量。
-   *
-   * 用途：一批货先被某个组「部分接收」，剩下的转给其他组/团队 —— 本环节的接收数量
-   * 就以它为准（「全部接收」= 剩余、部分接收必须小于剩余），否则后面的组会按**原始总量**
-   * 再收一遍重复计算。由页面按本单办理流水算出（见 types/approval 的 receivedQuantities）；
-   * 取不到时退回 stockQty 的老口径。
-   */
-  remainingQty?: number | string
-  /**
-   * 本单关联产品的「总库存金额」：**回收金额**的上限（回收的价值不可能超过这批货本身的价值）。
-   * 与 stockQty 同一套下发方式与"取不到就放行"的口径，见 lessThan。
-   */
-  stockAmount?: number | string
-  /**
-   * 办理**选项条件**（`offerWhen`）的求值上下文：业务快照 + `result` = 上一环节结论。
-   * 由页面用 `optionContextOf(order, chain, index)` 算好下发（三处入口必须同一口径）。
-   * 不给 = 不过滤（老调用方 / 单测里仍能按原样渲染）。
-   */
-  optionContext?: Record<string, unknown>
-  /**
-   * 本单所属的**团队**：「选择接收组别」的候选限定在它之内（见 TeamPicker）。
-   * 空串 = 没识别出来，选择器退回"全部团队按团队分组"。
-   */
-  receiverTeam?: string
-  /**
-   * 单据快照里的**审批类型**（结论码 → 选中后要填什么），直接透传给办理表单。
-   * 页面用 `order.chain?.types` 传；老单没有这一项 → 表单回落内置默认。
-   */
-  typeTemplates?: Record<string, ApprovalTypeTemplate>
+    stockQty?: number | string
+    /**
+     * 本环节**还能接多少件** = 总库存数量 − 前面各环节已接收数量。
+     *
+     * 用途：一批货先被某个组「部分接收」，剩下的转给其他组/团队 —— 本环节的接收数量
+     * 就以它为准（「全部接收」= 剩余、部分接收必须小于剩余），否则后面的组会按**原始总量**
+     * 再收一遍重复计算。由页面按本单办理流水算出（见 types/approval 的 receivedQuantities）；
+     * 取不到时退回 stockQty 的老口径。
+     */
+    remainingQty?: number | string
+    /**
+     * 本单关联产品的「总库存金额」：**回收金额**的上限（回收的价值不可能超过这批货本身的价值）。
+     * 与 stockQty 同一套下发方式与"取不到就放行"的口径，见 lessThan。
+     */
+    stockAmount?: number | string
+    /**
+     * 办理**选项条件**（`offerWhen`）的求值上下文：业务快照 + `result` = 上一环节结论。
+     * 由页面用 `optionContextOf(order, chain, index)` 算好下发（三处入口必须同一口径）。
+     * 不给 = 不过滤（老调用方 / 单测里仍能按原样渲染）。
+     */
+    optionContext?: Record<string, unknown>
+    /**
+     * 本单所属的**团队**：「选择接收组别」的候选限定在它之内（见 TeamPicker）。
+     * 空串 = 没识别出来，选择器退回"全部团队按团队分组"。
+     */
+    receiverTeam?: string
+    /**
+     * 单据快照里的**审批类型**（结论码 → 选中后要填什么），直接透传给办理表单。
+     * 页面用 `order.chain?.types` 传；老单没有这一项 → 表单回落内置默认。
+     */
+    typeTemplates?: Record<string, ApprovalTypeTemplate>
 
-  /**
-   * 前面「组间轮询」里各团队已办的接收信息（见 utils/approvalRuntime 的 rotationReceiptsOf）。
-   * 可选：弹窗办理（未传 hide-handle）时由页面算好传入；只读时间线节点不需要。
-   */
-  rotationReceipts?: RotationReceipt[]
+    /**
+     * 前面「组间轮询」里各团队已办的接收信息（见 utils/approvalRuntime 的 rotationReceiptsOf）。
+     * 可选：弹窗办理（未传 hide-handle）时由页面算好传入；只读时间线节点不需要。
+     */
+    rotationReceipts?: RotationReceipt[]
 
-  /**
-   * 这一环在**弃置段**里的位置（0 起；不在弃置段 / 认不出来 = 不传）。
-   *
-   * 弃置段 = 「引用模板」在建单期从源模板（弃置模板）搬进来的那一段（见 utils/templateRef）。
-   * 视觉上要和主链一眼分开：
-   *   · **圆点从进入这一段起逐渐缩小、颜色逐渐变浅**（主链是越往后越大越深，这里反过来）；
-   *   · **整段**用一层独立背景包起来（不是每条各包一块，见 discardZoneStyle）。
-   *
-   * 由页面用 utils/approvalRuntime 的 discardSegmentStart 算出段起点，再按**段内序号**传进来
-   * （用段内序号而不是 chain 下标：缩小幅度只与"进入这一段第几环"有关）。
-   * 样式不能由页面加容器实现 —— 时间线的直接子元素必须是 v-timeline-item，
-   * 外面套一层 div 会把连线布局弄坏，所以只传序号、样式在本组件内部换。
-   */
-  inDiscardSegment?: number
+    /**
+     * 这一环在**弃置段**里的位置（0 起；不在弃置段 / 认不出来 = 不传）。
+     *
+     * 弃置段 = 「引用模板」在建单期从源模板（弃置模板）搬进来的那一段（见 utils/templateRef）。
+     * 视觉上要和主链一眼分开：
+     *   · **圆点从进入这一段起逐渐缩小、颜色逐渐变浅**（主链是越往后越大越深，这里反过来）；
+     *   · **整段**用一层独立背景包起来（不是每条各包一块，见 discardZoneStyle）。
+     *
+     * 由页面用 utils/approvalRuntime 的 discardSegmentStart 算出段起点，再按**段内序号**传进来
+     * （用段内序号而不是 chain 下标：缩小幅度只与"进入这一段第几环"有关）。
+     * 样式不能由页面加容器实现 —— 时间线的直接子元素必须是 v-timeline-item，
+     * 外面套一层 div 会把连线布局弄坏，所以只传序号、样式在本组件内部换。
+     */
+    inDiscardSegment?: number
 
-  /**
-   * 弃置段一共几条节点（**合并后的节点数**，与 inDiscardSegment 同一口径）。
-   *
-   * 用途：整段只有**首/尾**两条该留圆角、该往缝里撑（中间那些是直角，拼起来才看不出接缝），
-   * 所以组件必须知道"哪条是最后一条"。不传（默认 1）= 每条都当首尾，退回"一条一块背景"的老样子。
-   */
-  discardSegmentSize?: number
-}
-const props = withDefaults(defineProps<ApprovalNodeProps>(), {
-  startTime: '',
-  department: '',
-  stepName: '',
-  status: 0,
-  data: () => [],
-  length: 0,
-  index: 0,
-  prevTime: '',
-  allowedResults: () => [],
-  allowedOptions: () => [],
-  canHandle: true,
-  hideHandle: false,
-  nextSteps: () => [],
-  stockQty: '',
-  remainingQty: '',
-  stockAmount: '',
-  optionContext: () => ({}),
-  receiverTeam: '',
-  // 不传 = 认不出段长：每条都当"首尾"处理（退回一条一块背景的老样子，不会画错）
-  discardSegmentSize: 1,
-})
-/*
- * 圆点尺寸：模板里写死 35（v-timeline-item 的 size="35"）。
- * 以前这里算过一份动态尺寸（主链渐大 / 弃置段渐小），但最终图标字号被写成了 13px、
- * 尺寸也只用了固定值，这份计算就成了死代码 —— 删掉，别留两套"看起来还在生效"的数。
- */
-
-/** 整段背景面板的圆角（需求指定 10px）：只留在段的**首/尾**，中间是直角 */
-const DISCARD_RADIUS = 10
-/**
- * 时间线竖排的节点间距 = 行距 `row-gap: 24px`（见 Vuetify 的 VTimeline.css），所以要连成一整块，
- * 就得把这段缝补上：**上下各撑 12px（padding）+ 等量负 margin**。
- * 为什么这么补：`.v-timeline-item` 是 `display: contents`（没有盒子），挂在它上面的 mb-12 之类的
- * 外边距工具类**根本不起作用**，要挪只能挪内部的 `__body`；而直接加 padding 会把行高撑大、
- * 节点间的距离跟着变 —— 配上等量负 margin 就不会：外边距盒（决定行高与内容位置）一点没变，
- * 只是背景盒多铺进缝里 12px，相邻两条正好拼满 24px。
- * 正好 12px、不重叠：底色是半透明的，多铺 1px 会在接缝处叠出比周围略深的一条线。
- */
-const DISCARD_SEAM = 12
-/** 面板内的上下留白（内容与面板边缘之间；不含补缝的那 12px） */
-const DISCARD_INNER_PAD = 8
-
-/**
- * 弃置段的背景面板数值：颜色/圆角/内边距挂成 **CSS 变量**，交给 style 里的
- * `.discard-zone :deep(.v-timeline-item__body)` 读。
- *
- * 为什么要走变量而不是直接写在根元素上：`__body` 是 **Vuetify 组件内部**的元素，
- * 本组件的作用域标记落在它的祖先（v-timeline-item 根元素）上，样式只能透过变量传下去；
- * 而"要不要包背景"由根元素上的 `discard-zone` 类决定（非弃置段不匹配 → 主链完全不受影响）。
- *
- * 整段只有**首/尾**两条留圆角、只有非首条向上撑、非尾条向下撑（见 DISCARD_SEAM）——
- * 中间那些直角的面板首尾相接，看上去才是**一整个**背景，而不是每节点一块。
- */
-const discardZoneStyle = computed(() => {
-  if (props.inDiscardSegment === undefined) return undefined
-  const isFirst = props.inDiscardSegment === 0
-  const isLast = props.inDiscardSegment >= props.discardSegmentSize - 1
-  const corner = (on: boolean) => (on ? `${DISCARD_RADIUS}px` : '0')
-  return {
-    // 与主链区分开的底色（淡琥珀）。想换色只改这一处
-    '--discard-body-bg': 'rgba(var(--v-theme-warning), 0.10)',
-    // 圆角：左上 右上 右下 左下 —— 只有整段的首/尾那两条各留两个角
-    '--discard-body-radius': `${corner(isFirst)} ${corner(isFirst)} ${corner(isLast)} ${corner(isLast)}`,
-    '--discard-body-pad-start': `${DISCARD_INNER_PAD + (isFirst ? 0 : DISCARD_SEAM)}px`,
-    '--discard-body-pad-end': `${DISCARD_INNER_PAD + (isLast ? 0 : DISCARD_SEAM)}px`,
-    // 负 margin 抵掉"补缝"的那部分 padding：布局不动，只有背景进缝（见 DISCARD_SEAM）
-    '--discard-body-margin-start': `${isFirst ? 0 : -DISCARD_SEAM}px`,
-    '--discard-body-margin-end': `${isLast ? 0 : -DISCARD_SEAM}px`,
-    // 右边留一点内边距，文字/时间不会贴到面板边缘（左边沿用 Vuetify 给圆点让位的 24px）
-    '--discard-body-pad-inline-end': '12px',
+    /**
+     * 弃置段一共几条节点（**合并后的节点数**，与 inDiscardSegment 同一口径）。
+     *
+     * 用途：整段只有**首/尾**两条该留圆角、该往缝里撑（中间那些是直角，拼起来才看不出接缝），
+     * 所以组件必须知道"哪条是最后一条"。不传（默认 1）= 每条都当首尾，退回"一条一块背景"的老样子。
+     */
+    discardSegmentSize?: number
   }
-})
-
-/**
- * 弃置段段首那句「进入弃置流程」旁边带的产品余量：
- *   剩余数量 = 本环节还能接多少（`remainingQty`；页面没下发时退回总库存数量）；
- *   剩余金额 = 按「总库存金额 ÷ 总库存数量 × 剩余数量」折算（**与办理表单里的「价值」同一份实现**，
- *              见 utils/number 的 shareValueText）—— 两处口径必须一致，否则同一条时间线里
- *              弃置标题写一个数、办理框里写另一个数。
- *
- * 取不到数量 → 整句不显示；算不出金额（没关联产品 / 总数量为 0）→ 只显示数量那半截。
- * 宁可少显示，也不显示「剩余 0 件 / ￥0」这种会误导判断的值。
- */
-const discardRemainingText = computed(() => {
-  const qty = String(props.remainingQty ?? '').trim() || String(props.stockQty ?? '').trim()
-  if (!qty) {
-    return ''
-  }
-  const amount = shareValueText(props.stockAmount, props.stockQty, qty)
-  return amount ? `剩余 ${qty} 件 · ￥${amount}` : `剩余 ${qty} 件`
-})
-
-const colorScale = computed(() => buildColorScale(props.length))
-const currentStep = computed(() => pickColorStep(colorScale.value, props.index))
-
-/*
- * 圆点颜色：
- *  · 主链：随下标在色阶上**由浅到深**（越靠后越醒目）；
- *  · 弃置段：反过来 —— 从段首（与主链同色）起**逐环变浅**（见 discardColorStep）。
- * 文字色一并跟着换（浅底配深字），否则白字会糊在浅蓝上。
- */
-const colorStep = computed(() => (props.inDiscardSegment === undefined
-  ? currentStep.value
-  : discardColorStep(currentStep.value.bg, props.inDiscardSegment)))
-const dotColor = computed(() => colorStep.value.bg)
-const iconColor = computed(() => colorStep.value.fg)
-
-const manageDatas = computed(() => props.data.filter(item => item.type == 'manager'))
-
-/*
- * 头像取法：**老单成员自带 avatar 直显，新单按 open_id / email 现查**
- * （快照里不再存头像，见 types/approval 的 slimFlowMembers）；都拿不到时模板里退回首字。
- * 现查的结果按人缓存在 store 里，一个会话只发一次请求。
- */
-const avatarDir = useAvatarDirectory()
-/*
- * 地址本身交给 useAvatarSrc 做**逐级降级**（服务端代理 → 原始签名地址 → 首字）：
- * 飞书头像 URL 带签名、会过期，直连只在签名有效期内可用（过期就是整片 403，见 utils/avatar）。
- */
-const avatarSrc = useAvatarSrc()
-function memberAvatar(m?: ApprovalChainItem) {
-  return avatarSrc.srcOf(m?.avatar || avatarDir.avatarOf(m))
-}
-function onAvatarError(m?: ApprovalChainItem) {
-  avatarSrc.onError(m?.avatar || avatarDir.avatarOf(m))
-}
-/*
- * 加载放在 watch 而不是 computed：这是"发请求 + 写缓存"的副作用，computed 里不该发请求。
- * ensure 幂等（内部记忆化），所以这里跟着 data 变多调几次也没关系。
- */
-watch(
-  () => props.data,
-  () => {
-    void avatarDir.ensure()
-  },
-  { immediate: true },
-)
-
-/*
- * ===== 「飞书提醒」环节（type: 'notify'，见 types/approval 的 notify）=====
- * 它只通知、不办理：流程到达即穿过，**不会有结论、也不会成为 currentStep**（见 rebuildChain 的 pushNotify）。
- * 所以时间线上不该给它「办理」按钮 —— 更不该退而显示"未到该环节"（那看着像卡住了）——
- * 该显示的是**提醒名称**（chain 里 type='notify' 那条的 name）与**提醒对象**（notify.to）。
- */
-function isNotifyStepData(data?: ApprovalChainItem[]) {
-  return !!data?.some(i => i.type === 'notify')
-}
-/** 本节点就是「飞书提醒」环节 */
-const isNotifyStep = computed(() => isNotifyStepData(props.data))
-/** 提醒环节那一条成员：name = 提醒名称，notify = { content, to } */
-const notifyItem = computed(() => props.data.find(i => i.type === 'notify'))
-
-/*
- * ===== 「独立审批」环节（type/标记见 types/approval 的 ApprovalFlowIndependentNode）=====
- * 主流程旁路发起、**不阻塞主线**：主线 currentStep 语义不适用于它 ——
- * activeStep 要跳过它（同跳过提醒环），它的"该不该办"由「该环成员里是不是我、我办了没有」决定。
- */
-function isIndependentStepData(data?: ApprovalChainItem[]) {
-  return !!data?.some(i => i.independent)
-}
-/** 本节点就是「独立审批」环节 */
-const isIndependentStep = computed(() => isIndependentStepData(props.data))
-/** 独立审批环上带标记的那条成员（independent: { title, options, nodeId }） */
-const independentItem = computed(() => props.data.find(i => i.independent))
-/** 结论选项：快照里冗余了一份（pushIndependent 写入）；没带 = 内置默认 通过/驳回 */
-const independentOptions = computed<string[]>(() => {
-  const list = independentItem.value?.independent?.options ?? []
-  return list.length > 0 ? list : ['pass', 'reject']
-})
-/** 结论码 → 人话（内置码翻译，自定义码原样显示 —— 与画布卡片同一套口径） */
-function independentOptionLabel (code: string) {
-  return APPROVAL_RESULTS.find(r => r.value === code)?.label ?? code
-}
-/** 单个成员 → 结论行（历史环与当前环同一套转换，展示层零对号：结论已按 by 回填在成员上） */
-function independentRowOf (m: ApprovalChainItem) {
-  return {
-    member: m,
-    result: m.result ?? '',
-    resultLabel: m.result_label || (m.result ? APPROVAL_RESULTS.find(r => r.value === m.result)?.label ?? m.result : ''),
-    opinion: m.opinion ?? '',
-    at: m.handled_at ?? '',
-  }
-}
-/**
- * 逐人结论行：独立环的每位成员一条（结果由 pushIndependent 按 by 对号回填，
- * 没办的 result 为空 → 「待提交」）。
- */
-const independentRows = computed(() => props.data
-  .filter(m => m.type === 'manager')
-  .map(independentRowOf))
-/**
- * 子流程**全链**快照（pushIndependentChain 冗余进环上的 independent.history）：
- * 每环环名 + 该环全部成员及结论。有它（且不止一环）时按环节分组渲染**全部环**——
- * 此前环上只摆当前环成员，历史环办完就从时间线上"消失"，只剩最后一环的内容。
- * 老单 / 简单模式（单环）没有这个字段，回退到上面的平铺行。
- */
-const independentHistory = computed(() => independentItem.value?.independent?.history ?? [])
-/** 某一环是否全员提交（环名行的状态图标与完成度着色用） */
-function groupDone (g: { members: ApprovalChainItem[] }) {
-  const rows = historyRowsOf(g)
-  return rows.length > 0 && rows.every(r => !!r.result)
-}
-/** 全链快照里某一环 → 与 independentRows 同款行结构（模板里逐人渲染完全复用） */
-function historyRowsOf (g: { members: ApprovalChainItem[] }) {
-  return g.members.map(independentRowOf)
-}
-/** 某一环的完成度文案：全员提交 =「已完成」，否则「x/y 已提交」 */
-function historyDoneText (g: { members: ApprovalChainItem[] }) {
-  const rows = historyRowsOf(g)
-  const done = rows.filter(r => r.result).length
-  return done >= rows.length ? '已完成' : `${done}/${rows.length} 已提交`
-}
-/**
- * 独立审批结论语义色（error/success/primary 三档）：与 ApprovalHandleForm.radioColorOf、
- * /singleJudge 的 radioColorOf 同一份清单 —— 驳回/处置类 = error、
- * 推进类（通过/接收/收量/进入审批）= success、其余（含自定义码）= primary。
- * 那边是私有函数抽不出来，这里按同一份清单复制；改口径要几处一起改。
- */
-function independentResultColor (result: string): string {
-  if (['reject', 'discard', 'scrap', 'dispose'].includes(result)) return 'error'
-  return ['pass', 'receive', RECEIVE_QTY_RESULT, 'enter_approval'].includes(result)
-    ? 'success'
-    : 'primary'
-}
-/** 进度文案（头部小字）：「2/3 已提交」；没人参与时不显示 */
-const independentDoneText = computed(() => {
-  const rows = independentRows.value
-  if (rows.length === 0) return ''
-  const done = rows.filter(r => r.result).length
-  return done >= rows.length ? '已完成' : `${done}/${rows.length} 已提交`
-})
-/**
- * 独立环里"我"的那个成员位（sameApprover 与主链成员比较同一口径，见 stores/user 的 member）。
- * 找不到 = 我不是这一环的办理人（或不该看到办理入口）。
- */
-const myIndependentMember = computed<ApprovalChainItem | undefined>(() => {
-  if (!isIndependentStep.value) return undefined
-  const me = userStore.member
-  if (!me) return undefined
-  return props.data.find(m => m?.type === 'manager' && sameApprover(m, me))
-})
-/** 我可以提交结论：我是成员、还没办过（重办覆盖走页面层，一期入口上办过就不显示） */
-const canHandleIndependent = computed(() =>
-  !!myIndependentMember.value && !myIndependentMember.value?.handled_at)
-/** 还没提交结论的成员姓名（超管代批时逐人写流水，见 useIndependentSubmit 的 onBehalfOf） */
-const pendingIndependentMembers = computed(() => props.data
-  .filter(m => m?.type === 'manager' && !m.result)
-  .map(m => String(m.name ?? '').trim())
-  .filter(Boolean))
-/**
- * 超管「代批」入口（'approval:independent'，只给 superAdmin，见 utils/permissions）：
- * 我不是这一环的成员（或已提交过），但环里还有人没交 —— 可以代他们提交整环结论。
- * 提交走同一个 useIndependentSubmit，结论按成员姓名记到他们名下（意见标注代批人）。
- */
-const canOverrideIndependent = computed(() =>
-  isIndependentStep.value && pendingIndependentMembers.value.length > 0
-  && canAct(userStore.appRole, 'approval:independent'))
-
-/* 独立审批办理弹窗状态 */
-const indDialog = ref(false)
-const indResult = ref('')
-const indOpinion = ref('')
-const indSubmitting = ref(false)
-function submitMyIndependent () {
-  if (!indResult.value) return
-  const nodeId = independentItem.value?.independent?.nodeId
-  if (!nodeId) return
-  indSubmitting.value = true
-  emit('submit-independent', {
-    nodeId,
-    result: indResult.value,
-    resultLabel: independentOptionLabel(indResult.value),
-    opinion: indOpinion.value,
-    // 超管代批（走的不是成员入口）：结论逐人记到未提交成员名下；成员本人提交不带这个字段
-    ...(canHandleIndependent.value ? {} : { onBehalfOf: pendingIndependentMembers.value }),
-    done: (ok: boolean) => {
-      indSubmitting.value = false
-      if (ok) indDialog.value = false
-    },
+  const props = withDefaults(defineProps<ApprovalNodeProps>(), {
+    startTime: '',
+    department: '',
+    stepName: '',
+    status: 0,
+    data: () => [],
+    length: 0,
+    index: 0,
+    prevTime: '',
+    allowedResults: () => [],
+    allowedOptions: () => [],
+    canHandle: true,
+    hideHandle: false,
+    nextSteps: () => [],
+    stockQty: '',
+    remainingQty: '',
+    stockAmount: '',
+    optionContext: () => ({}),
+    receiverTeam: '',
+    // 不传 = 认不出段长：每条都当"首尾"处理（退回一条一块背景的老样子，不会画错）
+    discardSegmentSize: 1,
   })
-}
-/**
- * 提醒对象（这一环会通知谁）。
- * 建单期只把**姓名**快照进 chain（见 pushNotify），所以这里只有名字、没有头像/部门。
- *
- * 按姓名**去重**：模板的「提醒对象」可以多选，动态负责人也可能解析出多位负责人，
- * 同一个人很容易在成员列表里出现好几次（几个组共用一个负责人时尤其明显）。
- * 时间线上把同一个人列三遍，会让人误以为这一环真的会发三条提醒 ——
- * 发送侧也是"一个人只收一条"（见 utils/notifySteps 的 notifyTargets），两处口径保持一致。
- */
-const notifyTo = computed(() => {
-  const names = (notifyItem.value?.notify?.to ?? [])
-    .map(n => String(n ?? '').trim())
-    .filter(Boolean)
-  return [...new Set(names)]
-})
+  /*
+   * 圆点尺寸：模板里写死 35（v-timeline-item 的 size="35"）。
+   * 以前这里算过一份动态尺寸（主链渐大 / 弃置段渐小），但最终图标字号被写成了 13px、
+   * 尺寸也只用了固定值，这份计算就成了死代码 —— 删掉，别留两套"看起来还在生效"的数。
+   */
 
-const initials = ref('')
-watch(
-  () => manageDatas.value[0]?.name,
-  name => {
-    initials.value = pinyinInitials(name)
-    void ensurePinyin().then(() => {
+  /** 整段背景面板的圆角（需求指定 10px）：只留在段的**首/尾**，中间是直角 */
+  const DISCARD_RADIUS = 10
+  /**
+   * 时间线竖排的节点间距 = 行距 `row-gap: 24px`（见 Vuetify 的 VTimeline.css），所以要连成一整块，
+   * 就得把这段缝补上：**上下各撑 12px（padding）+ 等量负 margin**。
+   * 为什么这么补：`.v-timeline-item` 是 `display: contents`（没有盒子），挂在它上面的 mb-12 之类的
+   * 外边距工具类**根本不起作用**，要挪只能挪内部的 `__body`；而直接加 padding 会把行高撑大、
+   * 节点间的距离跟着变 —— 配上等量负 margin 就不会：外边距盒（决定行高与内容位置）一点没变，
+   * 只是背景盒多铺进缝里 12px，相邻两条正好拼满 24px。
+   * 正好 12px、不重叠：底色是半透明的，多铺 1px 会在接缝处叠出比周围略深的一条线。
+   */
+  const DISCARD_SEAM = 12
+  /** 面板内的上下留白（内容与面板边缘之间；不含补缝的那 12px） */
+  const DISCARD_INNER_PAD = 8
+
+  /**
+   * 弃置段的背景面板数值：颜色/圆角/内边距挂成 **CSS 变量**，交给 style 里的
+   * `.discard-zone :deep(.v-timeline-item__body)` 读。
+   *
+   * 为什么要走变量而不是直接写在根元素上：`__body` 是 **Vuetify 组件内部**的元素，
+   * 本组件的作用域标记落在它的祖先（v-timeline-item 根元素）上，样式只能透过变量传下去；
+   * 而"要不要包背景"由根元素上的 `discard-zone` 类决定（非弃置段不匹配 → 主链完全不受影响）。
+   *
+   * 整段只有**首/尾**两条留圆角、只有非首条向上撑、非尾条向下撑（见 DISCARD_SEAM）——
+   * 中间那些直角的面板首尾相接，看上去才是**一整个**背景，而不是每节点一块。
+   */
+  const discardZoneStyle = computed(() => {
+    if (props.inDiscardSegment === undefined) return undefined
+    const isFirst = props.inDiscardSegment === 0
+    const isLast = props.inDiscardSegment >= props.discardSegmentSize - 1
+    const corner = (on: boolean) => (on ? `${DISCARD_RADIUS}px` : '0')
+    return {
+      // 与主链区分开的底色（淡琥珀）。想换色只改这一处
+      '--discard-body-bg': 'rgba(var(--v-theme-warning), 0.10)',
+      // 圆角：左上 右上 右下 左下 —— 只有整段的首/尾那两条各留两个角
+      '--discard-body-radius': `${corner(isFirst)} ${corner(isFirst)} ${corner(isLast)} ${corner(isLast)}`,
+      '--discard-body-pad-start': `${DISCARD_INNER_PAD + (isFirst ? 0 : DISCARD_SEAM)}px`,
+      '--discard-body-pad-end': `${DISCARD_INNER_PAD + (isLast ? 0 : DISCARD_SEAM)}px`,
+      // 负 margin 抵掉"补缝"的那部分 padding：布局不动，只有背景进缝（见 DISCARD_SEAM）
+      '--discard-body-margin-start': `${isFirst ? 0 : -DISCARD_SEAM}px`,
+      '--discard-body-margin-end': `${isLast ? 0 : -DISCARD_SEAM}px`,
+      // 右边留一点内边距，文字/时间不会贴到面板边缘（左边沿用 Vuetify 给圆点让位的 24px）
+      '--discard-body-pad-inline-end': '12px',
+    }
+  })
+
+  /**
+   * 弃置段段首那句「进入弃置流程」旁边带的产品余量：
+   *   剩余数量 = 本环节还能接多少（`remainingQty`；页面没下发时退回总库存数量）；
+   *   剩余金额 = 按「总库存金额 ÷ 总库存数量 × 剩余数量」折算（**与办理表单里的「价值」同一份实现**，
+   *              见 utils/number 的 shareValueText）—— 两处口径必须一致，否则同一条时间线里
+   *              弃置标题写一个数、办理框里写另一个数。
+   *
+   * 取不到数量 → 整句不显示；算不出金额（没关联产品 / 总数量为 0）→ 只显示数量那半截。
+   * 宁可少显示，也不显示「剩余 0 件 / ￥0」这种会误导判断的值。
+   */
+  const discardRemainingText = computed(() => {
+    const qty = String(props.remainingQty ?? '').trim() || String(props.stockQty ?? '').trim()
+    if (!qty) {
+      return ''
+    }
+    const amount = shareValueText(props.stockAmount, props.stockQty, qty)
+    return amount ? `剩余 ${qty} 件 · ￥${amount}` : `剩余 ${qty} 件`
+  })
+
+  const colorScale = computed(() => buildColorScale(props.length))
+  const currentStep = computed(() => pickColorStep(colorScale.value, props.index))
+
+  /*
+   * 圆点颜色：
+   *  · 主链：随下标在色阶上**由浅到深**（越靠后越醒目）；
+   *  · 弃置段：反过来 —— 从段首（与主链同色）起**逐环变浅**（见 discardColorStep）。
+   * 文字色一并跟着换（浅底配深字），否则白字会糊在浅蓝上。
+   */
+  const colorStep = computed(() => (props.inDiscardSegment === undefined
+    ? currentStep.value
+    : discardColorStep(currentStep.value.bg, props.inDiscardSegment)))
+  const dotColor = computed(() => colorStep.value.bg)
+  const iconColor = computed(() => colorStep.value.fg)
+
+  const manageDatas = computed(() => props.data.filter(item => item.type == 'manager'))
+
+  /*
+   * 头像取法：**老单成员自带 avatar 直显，新单按 open_id / email 现查**
+   * （快照里不再存头像，见 types/approval 的 slimFlowMembers）；都拿不到时模板里退回首字。
+   * 现查的结果按人缓存在 store 里，一个会话只发一次请求。
+   */
+  const avatarDir = useAvatarDirectory()
+  /*
+   * 地址本身交给 useAvatarSrc 做**逐级降级**（服务端代理 → 原始签名地址 → 首字）：
+   * 飞书头像 URL 带签名、会过期，直连只在签名有效期内可用（过期就是整片 403，见 utils/avatar）。
+   */
+  const avatarSrc = useAvatarSrc()
+  function memberAvatar (m?: ApprovalChainItem) {
+    return avatarSrc.srcOf(m?.avatar || avatarDir.avatarOf(m))
+  }
+  function onAvatarError (m?: ApprovalChainItem) {
+    avatarSrc.onError(m?.avatar || avatarDir.avatarOf(m))
+  }
+  /*
+   * 加载放在 watch 而不是 computed：这是"发请求 + 写缓存"的副作用，computed 里不该发请求。
+   * ensure 幂等（内部记忆化），所以这里跟着 data 变多调几次也没关系。
+   */
+  watch(
+    () => props.data,
+    () => {
+      void avatarDir.ensure()
+    },
+    { immediate: true },
+  )
+
+  /*
+   * ===== 「飞书提醒」环节（type: 'notify'，见 types/approval 的 notify）=====
+   * 它只通知、不办理：流程到达即穿过，**不会有结论、也不会成为 currentStep**（见 rebuildChain 的 pushNotify）。
+   * 所以时间线上不该给它「办理」按钮 —— 更不该退而显示"未到该环节"（那看着像卡住了）——
+   * 该显示的是**提醒名称**（chain 里 type='notify' 那条的 name）与**提醒对象**（notify.to）。
+   */
+  function isNotifyStepData (data?: ApprovalChainItem[]) {
+    return !!data?.some(i => i.type === 'notify')
+  }
+  /** 本节点就是「飞书提醒」环节 */
+  const isNotifyStep = computed(() => isNotifyStepData(props.data))
+  /** 提醒环节那一条成员：name = 提醒名称，notify = { content, to } */
+  const notifyItem = computed(() => props.data.find(i => i.type === 'notify'))
+
+  /*
+   * ===== 「独立审批」环节（type/标记见 types/approval 的 ApprovalFlowIndependentNode）=====
+   * 主流程旁路发起、**不阻塞主线**：主线 currentStep 语义不适用于它 ——
+   * activeStep 要跳过它（同跳过提醒环），它的"该不该办"由「该环成员里是不是我、我办了没有」决定。
+   */
+  function isIndependentStepData (data?: ApprovalChainItem[]) {
+    return !!data?.some(i => i.independent)
+  }
+  /** 本节点就是「独立审批」环节 */
+  const isIndependentStep = computed(() => isIndependentStepData(props.data))
+  /** 独立审批环上带标记的那条成员（independent: { title, options, nodeId }） */
+  const independentItem = computed(() => props.data.find(i => i.independent))
+  /** 结论选项：快照里冗余了一份（pushIndependent 写入）；没带 = 内置默认 通过/驳回 */
+  const independentOptions = computed<string[]>(() => {
+    const list = independentItem.value?.independent?.options ?? []
+    return list.length > 0 ? list : ['pass', 'reject']
+  })
+  /** 结论码 → 人话（内置码翻译，自定义码原样显示 —— 与画布卡片同一套口径） */
+  function independentOptionLabel (code: string) {
+    return APPROVAL_RESULTS.find(r => r.value === code)?.label ?? code
+  }
+  /** 单个成员 → 结论行（历史环与当前环同一套转换，展示层零对号：结论已按 by 回填在成员上） */
+  function independentRowOf (m: ApprovalChainItem) {
+    return {
+      member: m,
+      result: m.result ?? '',
+      resultLabel: m.result_label || (m.result ? APPROVAL_RESULTS.find(r => r.value === m.result)?.label ?? m.result : ''),
+      opinion: m.opinion ?? '',
+      at: m.handled_at ?? '',
+    }
+  }
+  /**
+   * 逐人结论行：独立环的每位成员一条（结果由 pushIndependent 按 by 对号回填，
+   * 没办的 result 为空 → 「待提交」）。
+   */
+  const independentRows = computed(() => props.data
+    .filter(m => m.type === 'manager')
+    .map(independentRowOf))
+  /**
+   * 子流程**全链**快照（pushIndependentChain 冗余进环上的 independent.history）：
+   * 每环环名 + 该环全部成员及结论。有它（且不止一环）时按环节分组渲染**全部环**——
+   * 此前环上只摆当前环成员，历史环办完就从时间线上"消失"，只剩最后一环的内容。
+   * 老单 / 简单模式（单环）没有这个字段，回退到上面的平铺行。
+   */
+  const independentHistory = computed(() => independentItem.value?.independent?.history ?? [])
+  /** 某一环是否全员提交（环名行的状态图标与完成度着色用） */
+  function groupDone (g: { members: ApprovalChainItem[] }) {
+    const rows = historyRowsOf(g)
+    return rows.length > 0 && rows.every(r => !!r.result)
+  }
+  /** 全链快照里某一环 → 与 independentRows 同款行结构（模板里逐人渲染完全复用） */
+  function historyRowsOf (g: { members: ApprovalChainItem[] }) {
+    return g.members.map(independentRowOf)
+  }
+  /** 某一环的完成度文案：全员提交 =「已完成」，否则「x/y 已提交」 */
+  function historyDoneText (g: { members: ApprovalChainItem[] }) {
+    const rows = historyRowsOf(g)
+    const done = rows.filter(r => r.result).length
+    return done >= rows.length ? '已完成' : `${done}/${rows.length} 已提交`
+  }
+  /** 进度文案（头部小字）：「2/3 已提交」；没人参与时不显示 */
+  const independentDoneText = computed(() => {
+    const rows = independentRows.value
+    if (rows.length === 0) return ''
+    const done = rows.filter(r => r.result).length
+    return done >= rows.length ? '已完成' : `${done}/${rows.length} 已提交`
+  })
+  /**
+   * 独立环里"我"的那个成员位（sameApprover 与主链成员比较同一口径，见 stores/user 的 member）。
+   * 找不到 = 我不是这一环的办理人（或不该看到办理入口）。
+   */
+  const myIndependentMember = computed<ApprovalChainItem | undefined>(() => {
+    if (!isIndependentStep.value) return undefined
+    const me = userStore.member
+    if (!me) return undefined
+    return props.data.find(m => m?.type === 'manager' && sameApprover(m, me))
+  })
+  /** 我可以提交结论：我是成员、还没办过（重办覆盖走页面层，一期入口上办过就不显示） */
+  const canHandleIndependent = computed(() =>
+    !!myIndependentMember.value && !myIndependentMember.value?.handled_at)
+  /** 还没提交结论的成员姓名（超管代批时逐人写流水，见 useIndependentSubmit 的 onBehalfOf） */
+  const pendingIndependentMembers = computed(() => props.data
+    .filter(m => m?.type === 'manager' && !m.result)
+    .map(m => String(m.name ?? '').trim())
+    .filter(Boolean))
+  /**
+   * 超管「代批」入口（'approval:independent'，只给 superAdmin，见 utils/permissions）：
+   * 我不是这一环的成员（或已提交过），但环里还有人没交 —— 可以代他们提交整环结论。
+   * 提交走同一个 useIndependentSubmit，结论按成员姓名记到他们名下（意见标注代批人）。
+   */
+  const canOverrideIndependent = computed(() =>
+    isIndependentStep.value && pendingIndependentMembers.value.length > 0
+    && canAct(userStore.appRole, 'approval:independent'))
+
+  /* 独立审批办理弹窗状态 */
+  const indDialog = ref(false)
+  const indResult = ref('')
+  const indOpinion = ref('')
+  const indSubmitting = ref(false)
+  function submitMyIndependent () {
+    if (!indResult.value) return
+    const nodeId = independentItem.value?.independent?.nodeId
+    if (!nodeId) return
+    indSubmitting.value = true
+    emit('submit-independent', {
+      nodeId,
+      result: indResult.value,
+      resultLabel: independentOptionLabel(indResult.value),
+      opinion: indOpinion.value,
+      // 超管代批（走的不是成员入口）：结论逐人记到未提交成员名下；成员本人提交不带这个字段
+      ...(canHandleIndependent.value ? {} : { onBehalfOf: pendingIndependentMembers.value }),
+      done: (ok: boolean) => {
+        indSubmitting.value = false
+        if (ok) indDialog.value = false
+      },
+    })
+  }
+  /**
+   * 提醒对象（这一环会通知谁）。
+   * 建单期只把**姓名**快照进 chain（见 pushNotify），所以这里只有名字、没有头像/部门。
+   *
+   * 按姓名**去重**：模板的「提醒对象」可以多选，动态负责人也可能解析出多位负责人，
+   * 同一个人很容易在成员列表里出现好几次（几个组共用一个负责人时尤其明显）。
+   * 时间线上把同一个人列三遍，会让人误以为这一环真的会发三条提醒 ——
+   * 发送侧也是"一个人只收一条"（见 utils/notifySteps 的 notifyTargets），两处口径保持一致。
+   */
+  const notifyTo = computed(() => {
+    const names = (notifyItem.value?.notify?.to ?? [])
+      .map(n => String(n ?? '').trim())
+      .filter(Boolean)
+    return [...new Set(names)]
+  })
+
+  const initials = ref('')
+  watch(
+    () => manageDatas.value[0]?.name,
+    name => {
       initials.value = pinyinInitials(name)
-    })
-  },
-  { immediate: true },
-)
-/** 该步骤的审批人（办理信息记录在其上） */
-const manager = computed<ApprovalChainItem | undefined>(() => manageDatas.value[0])
+      void ensurePinyin().then(() => {
+        initials.value = pinyinInitials(name)
+      })
+    },
+    { immediate: true },
+  )
+  /** 该步骤的审批人（办理信息记录在其上） */
+  const manager = computed<ApprovalChainItem | undefined>(() => manageDatas.value[0])
 
-/**
- * 「组间轮询」在**本节点**里落到哪几个组、各接了多少。
- *
- * 为什么遍历 actionSteps（组内每一环）而不是只看 `props.data`：
- * 同一审批人连续负责两个组时，groupApproverSteps 会把它们合并成一个节点 ——
- * 只看第一环就会漏掉后面那几个组的数量。
- *
- * 只认成员上的 `role.dept`（轮询展开时写进去的组名，见 utils/approvalRotation）：
- * `department` 是解析后的部门名（该组没设负责人时会往上找成上级部门名），不能用。
- * 没办完的环（无 result）跳过 —— 那是"还没轮到"，不是"接了 0 件"。
- */
-const rotationStepReceipts = computed(() => {
-  const out: Array<{ group: string, qty?: number, label: string }> = []
-  for (const s of actionSteps.value) {
-    const group = String((s.data ?? []).find(m => String(m?.role?.dept ?? '').trim())?.role?.dept ?? '').trim()
-    if (!group) {
-      continue
-    }
-    const m = mainOf(s.data)
-    if (!m?.result) {
-      continue
-    }
-    const raw = String(m.extra?.qty ?? '').trim()
-    const qty = raw === '' ? undefined : Number(raw)
-    out.push({
-      group,
-      ...(qty !== undefined && Number.isFinite(qty) ? { qty } : {}),
-      label: String(m.result_label || m.result),
-    })
-  }
-  return out
-})
-
-/**
- * 节点头的「本组接收」文案：
- *   · 单个组 → 「本组接收 120 件」；
- *   · 多个组（同人合并节点）→ 「美2组 120 件 · 美3组 80 件」。
- * 没填数量的结论（「不接收」）给结论文案，不能显示成 0 件（那是"接了 0 件"）。
- *
- * 结论标签自己带件数时（团队负责人把数量改小后「全部接收」会降级成「部分接收 500 件」，
- * 见 ApprovalHandleForm.resultLabelOf）就不再补一次，否则会读成
- * 「部分接收 500 件 本组接收 500 件」。
- */
-const rotationQtyText = computed(() => {
-  const list = rotationStepReceipts.value
-  if (list.length === 0) {
-    return ''
-  }
-  const carriesQty = (r: { label: string }) => /件\s*$/.test(r.label)
-  const textOf = (r: { qty?: number, label: string }) => (r.qty !== undefined ? `${trimTextDecimals(r.qty)} 件` : r.label)
-  if (list.length === 1) {
-    const only = list[0]
-    return carriesQty(only) ? only.label : `本组接收 ${textOf(only)}`
-  }
-  return list.map((r) => {
-    if (carriesQty(r)) {
-      return `${r.group} ${r.label}`
-    }
-    return `${r.group} ${textOf(r)}`
-  }).join(' · ')
-})
-
-const actionSteps = computed(() => [
-  { index: props.index, data: props.data, allowedOptions: props.allowedOptions, allowedResults: props.allowedResults },
-  ...props.nextSteps,
-])
-
-/**
- * 当前要办的那一环。
- *
- * ⚠️ 跳过「飞书提醒」环节：它没有办理人、也不会有 handled_at，
- *    不跳过的话 `mainOf(提醒环)` 兜底取到那条 notify 成员、永远"未办理"，
- *    于是弹窗会对着一个不需要办的环节显示「办理」（或"未到该环节"）。
- * ⚠️ 同样跳过「独立审批」环节：它**不阻塞主线**，不该占主链的 activeStep ——
- *    它的办理入口是环上自己的「填写结论」按钮（canHandleIndependent 判定），
- *    走 useIndependentSubmit 提交，与主链「办理」完全是两条通道。
- */
-const activeStep = computed(() => actionSteps.value.find(s =>
-  !isNotifyStepData(s.data) && !isIndependentStepData(s.data) && !mainOf(s.data)?.handled_at))
-
-/** 当前动作在组内的序号（从 1 起）与动作总数：>1 时弹窗里提示"办完自动接下一环" */
-const actionNo = computed(() => actionSteps.value.findIndex(s => s.index === activeStep.value?.index) + 1)
-const actionTotal = computed(() => actionSteps.value.length)
-
-/**
- * 这一环**正在等审批**（本节点就是当前待办那一环）：时间线上给圆点加边缘荧光闪烁
- * （样式见 `.waiting-approval`，效果就是"在等人办"）。
- *
- * 口径：
- *   · 认的是 activeStep（= 第一环还没 handled_at 的环节），所以已办完 / 已办结（activeStep 为空）自动为 false；
- *   · **不要求 canHandle** —— 单子流转到别人的环节时，那一环同样"在等人办"，同样该闪；
- *   · 飞书提醒环不会命中（activeStep 本来就跳过它们，见上面的说明）。
- */
-const waitingApproval = computed(() => activeStep.value?.index === props.index)
-
-/**
- * 荧光色 = **本环节圆点自己的颜色**（HEX → "r, g, b" 三元组，交给 CSS 用 rgba() 配透明度）。
- *
- * 不写死主题 primary：色阶是随环节位置变化的，光环跟着圆点走，整条时间线才是一体的。
- * 也正因为要拼 rgba()，这里传的是三元组而不是色值本身。
- */
-const waitingGlowStyle = computed(() => (
-  waitingApproval.value ? { '--waiting-glow-rgb': hexToRgb(dotColor.value).join(', ') } : undefined
-))
-
-/** 本环节的办理时间；未办理时为 undefined */
-const handledAt = computed(() => manager.value?.handled_at)
-
-/** 耗时文案：已办理算到办理时刻（耗时），未办理算到当下（已等待） */
-const durationLabel = computed(() => (handledAt.value ? '耗时' : '已等待'))
-
-const durationText = computed(() => {
-  const from = props.index === 0 ? props.startTime : props.prevTime
-  if (!from || !dayjs(from).isValid()) return ''
-  return formatTimeDiff(from, handledAt.value)
-})
-
-const deptName = computed(() => {
-  // 部门展示：老单成员自带 department 直显；新单成员已瘦身（不存部门，见 types/approval
-  // 的 slimFlowMembers）—— 按 open_id 从组织目录现查（detailOf 与头像同一份数据、同一次请求）。
-  const stored = manageDatas.value[0]?.department
-    ?? props.data.find(item => item?.department)?.department
-  if (stored) {
-    return stored
-  }
-  const m = manageDatas.value[0] ?? props.data.find(item => item?.open_id)
-  return avatarDir.detailOf(m).department || props.department || ''
-})
-
-/** extra 字段 → 展示文案 */
-const EXTRA_LABELS: Record<string, string> = {
-  qty: '数量',
-  amount: '金额',
-  confirmed: '确认状态',
-  reason: '原因',
-  reason_belong: '分类',
-  second_reason: '二级原因',
-  remark: '补充说明',
-  // 接收方（可能来自「选择接收组别」或「选择接收团队」，粒度看 ReceiverTeam.pick）
-  members: '接收方',
-  // 接收类结论顺带写下的账（本环接收后累计收了多少、还剩多少给后面的组），见 receiptLedgerAfter
-  received_qty: '已接收',
-  remaining_qty: '剩余',
-  // 回收类结论顺带写下的账（这批货总共多少件 / 多少钱），见 withRecycleLedger
-  stock_qty: '总件数',
-  stock_amount: '总金额',
-}
-
-const EXTRA_HIDDEN_KEYS = /_target$|^option_/
-
-function optionPathOf(extra?: Record<string, unknown>) {
-  const group = String(extra?.option_group ?? '').trim()
-  if (!group) return ''
-  return [group, extra?.option_text, extra?.option_child]
-    .map(v => String(v ?? '').trim())
-    .filter(Boolean)
-    .join(' / ')
-}
-
-/**
- * 本次办理选定的接收方（可能是**多个团队**，见 extra.members 的两种形状）。
- * 只取第一个是改造前的口径，多团队时会漏掉后面几个团队，这里统一按数组返回。
- */
-const pickedReceivers = computed<ReceiverTeam[]>(() => {
-  const raw = manager.value?.extra?.members
-  const list = Array.isArray(raw) ? raw : raw ? [raw] : []
-  // 粒度：本环节的结论码说了算（历史单没有 pick 字段，按结论补上；再退一步按组别）
-  const kind = manager.value?.result
-  return list
-    .filter((x): x is ReceiverTeam => !!x && typeof x === 'object')
-    .map(item => ({ ...item, pick: item.pick ?? (kind === PICK_TEAM_RESULT ? 'team' : 'group') }))
-})
-
-/** 该接收方接了多少件（老单 / 选部门没有这个字段 → 空串，不渲染） */
-function receiverQtyOf(r: ReceiverTeam): string {
-  return trimTextDecimals(String(r.qty ?? '').trim())
-}
-
-/**
- * 成员对象（接收方 / 办理人）的展示文案：名字 +（有负责人就带上）负责人。
- *
- * 措辞按**粒度**走（见 ReceiverTeam.pick）：团队级叫「负责人」，组级叫「组长」——
- * 同一件东西在办理弹窗、时间线、明细三处不该长得不一样。
- */
-function memberLabel(x: unknown): string {
-  if (!x || typeof x !== 'object') {
-    return String(x ?? '')
-  }
-  const name = String((x as { name?: unknown }).name ?? '')
-  const leader = (x as { manager?: unknown }).manager
-  if (!leader) {
-    return name
-  }
-  return `${name}（负责人 ${String(leader)}）`
-}
-
-/**
- * 一条办理流水里的选项明细（extra）→ { label, value } 列表。
- * 抽成函数是因为**合并节点**里的第 2、3 个动作也要按同一口径渲染（见 nextStepResults）。
- */
-function extraItemsOf(extra?: Record<string, unknown>) {
-  if (!extra) return []
-  return Object.entries(extra)
-    // members（接收组别）已在上方单独成块渲染，这里不重复
-    .filter(([key]) => key !== 'members')
-    .filter(([key]) => !EXTRA_HIDDEN_KEYS.test(key))
-    .filter(([, v]) => v !== undefined && v !== null && v !== '')
-    .map(([key, v]) => ({
-      key,
-      label: EXTRA_LABELS[key] ?? key,
-      // 「接收组别」这类值是成员对象（单选）或成员数组（多选）：拼名字展示，别渲染成 [object Object]
-      value: v !== null && typeof v === 'object'
-        ? (Array.isArray(v) ? v : [v])
-          .map(x => memberLabel(x))
-          .filter(Boolean)
-          .join('、')
-        : typeof v === 'boolean'
-          ? (v ? '已确认' : '未确认')
-          // 数量 / 金额可能带着浮点尾巴（`0.30000000000000004`）：明细只显示两位小数
-          : trimTextDecimals(v),
-    }))
-    .filter(item => item.value !== '')
-}
-
-/** 本节点第 1 个动作的办理明细（表格/时间线按原样渲染） */
-const extraItems = computed(() => extraItemsOf(manager.value?.extra))
-
-/** 本节点第 1 个动作的分项路径 */
-const optionPath = computed(() => optionPathOf(manager.value?.extra))
-
-const resultChips = computed(() =>
-  actionSteps.value
-    .map(s => mainOf(s.data))
-    .filter(m => !!m?.result)
-    // 结论标签可能拼着件数 / 金额：小数只留两位（老单里存着浮点尾巴）
-    .map(m => trimTextDecimals(m?.result_label || m?.result || '')),
-)
-
-/**
- * 已办环节留下的账（渲染在时间线的节点头部，紧跟结论胶囊）：
- *
- *   · 接收：「已接收 X · 剩余 Y 件」—— 写进 extra 的 received_qty / remaining_qty
- *     （见 withReceiveLedger / receiptLedgerAfter）；
- *   · 回收：「总 Z 件 / ￥W」—— 写进 extra 的 stock_qty / stock_amount（见 withRecycleLedger）。
- *     本次回收的件数 / 金额已经在结论标签里（「回收 300 件 / ￥8,000」），这里补的是**这批货本身**。
- *
- * 数据都来自办理时写下的字段，所以历史单（那时还没有这笔账）不会显示，也不影响任何求值。
- * 两笔账各记各的：同一环节只会命中其中一条（结论不同）。
- */
-const ledgerChips = computed(() =>
-  actionSteps.value.flatMap(s => {
-    const extra = mainOf(s.data)?.extra
-    if (!extra) {
-      return []
-    }
-    const out: string[] = []
-    const remaining = extra.remaining_qty
-    // 负责人分配环节（withAssignedQty）：只有净分配量与扣完后的剩余，没有"已接收" —— 别显示成「已接收 —」
-    const assigned = extra.assigned_qty
-    if (assigned !== undefined && assigned !== null && assigned !== '') {
-      out.push(`已分配 ${trimTextDecimals(assigned)} 件${remaining !== undefined && remaining !== null && remaining !== '' ? ` · 剩余 ${trimTextDecimals(remaining)} 件` : ''}`)
-    }
-    else if (remaining !== undefined && remaining !== null && remaining !== '') {
-      // 各环接收是浮点累加出来的：小数只留两位（0.30000000000000004 → 0.3）
-      out.push(`已接收 ${trimTextDecimals(extra.received_qty ?? '—')} · 剩余 ${trimTextDecimals(remaining)} 件`)
-    }
-    const stockQty = extra.stock_qty
-    if (stockQty !== undefined && stockQty !== null && stockQty !== '') {
-      const amount = extra.stock_amount
-      const amountText = amount === undefined || amount === null || amount === '' ? '' : ` / ￥${trimTextDecimals(amount)}`
-      out.push(`总 ${trimTextDecimals(stockQty)} 件${amountText}`)
+  /**
+   * 「组间轮询」在**本节点**里落到哪几个组、各接了多少。
+   *
+   * 为什么遍历 actionSteps（组内每一环）而不是只看 `props.data`：
+   * 同一审批人连续负责两个组时，groupApproverSteps 会把它们合并成一个节点 ——
+   * 只看第一环就会漏掉后面那几个组的数量。
+   *
+   * 只认成员上的 `role.dept`（轮询展开时写进去的组名，见 utils/approvalRotation）：
+   * `department` 是解析后的部门名（该组没设负责人时会往上找成上级部门名），不能用。
+   * 没办完的环（无 result）跳过 —— 那是"还没轮到"，不是"接了 0 件"。
+   */
+  const rotationStepReceipts = computed(() => {
+    const out: Array<{ group: string, qty?: number, label: string }> = []
+    for (const s of actionSteps.value) {
+      const group = String((s.data ?? []).find(m => String(m?.role?.dept ?? '').trim())?.role?.dept ?? '').trim()
+      if (!group) {
+        continue
+      }
+      const m = mainOf(s.data)
+      if (!m?.result) {
+        continue
+      }
+      const raw = String(m.extra?.qty ?? '').trim()
+      const qty = raw === '' ? undefined : Number(raw)
+      out.push({
+        group,
+        ...(qty !== undefined && Number.isFinite(qty) ? { qty } : {}),
+        label: String(m.result_label || m.result),
+      })
     }
     return out
-  }),
-)
+  })
 
-function actionResultOf(step: { data: ApprovalChainItem[] }) {
-  const m = mainOf(step.data)
-  if (!m?.result) return null
-  return {
-    label: String(m.result_label || m.result || ''),
-    path: optionPathOf(m.extra),
-    opinion: String(m.opinion ?? '').trim(),
-    extras: extraItemsOf(m.extra),
-    files: m.files ?? [],
-  }
-}
-
-const nextStepResults = computed(() =>
-  props.nextSteps.map(step => actionResultOf(step)).filter((x): x is NonNullable<typeof x> => !!x),
-)
-
-const dialog = ref(false)
-/** 表单实例：关窗时调它的 reset()，把子组件自己的"等待下一环 / 校验红字"清掉 */
-const handleFormRef = ref<{ reset: () => void } | null>(null)
-
-/*
- * ⬇️ 这里曾经是节点内嵌的办理表单（选项下拉、数量/金额/原因、选接收方、collectResult…）。
- *    它已经整体搬进 components/approval/ApprovalHandleForm.vue（三个办理入口共用），
- *    上面的模板现在只是把 props 透传给它 + 关窗时 reset()。
- *    留下的这几行是**弹窗本身**还需要的：开关、子组件实例。
- */
-
-/*
- * ⬇️ 办理表单（选项下拉、数量/金额、原因二级原因、选接收方、collectResult）已整体搬到
- *    components/approval/ApprovalHandleForm.vue：三个办理入口共用同一份实现。
- *    这里曾经残留了同一套逻辑的副本，删掉 —— 两份并存时改一处漏一处，
- *    现象是"节点弹窗与底部面板填的东西不一样"。
- */
-
-/**
- * 这一环没得办了（别人办完 / 单据办结）：弹窗自己收起来。
- * 表单自身的状态由子组件管（关窗时它自己 reset()，见下一个 watch）。
- */
-watch(
-  () => activeStep.value?.index,
-  (now, before) => {
-    if (now === before) return
-    if (now === undefined && dialog.value) {
-      dialog.value = false
-    }
-  },
-)
-
-/**
- * 关掉弹窗时把子组件自己的状态清干净（提交成功等下一环时按钮禁用 + 上一轮的红字校验），
- * 否则下次打开会带着旧状态。`reset()` 是 ApprovalHandleForm 对外暴露的唯一入口。
- */
-watch(dialog, open => {
-  if (!open) {
-    handleFormRef.value?.reset()
-  }
-})
-
-/**
- * 本环节的**抄送人**（type 不是 manager 的成员）。
- *
- * ⚠️ 排除「飞书提醒」那条：它是**环节本身**，不是抄送给谁的人，`name` 是环节名（如「提醒1」）。
- *    以前它会落到这里被渲染成一个「抄送」标签 + 环节名，看着像"抄送了提醒1"这种没意义的东西；
- *    提醒名称与提醒对象改由模板里的 notifyItem / notifyTo 显示。
- */
-const nodeTargets = computed(() => props.data.filter(item => item.type != 'manager' && item.type !== 'notify'))
-
-const transferIn = computed(() => props.data.find(m => m.delegated_from))
-const transferredTo = computed(() => manageDatas.value[0]?.transferred_to)
-
-const imgUrl = ref('')
-function showPic(url: string) {
-  overlay.value = true
-  imgUrl.value = url
-}
-
-const emit = defineEmits<{
-  (e: 'submit', payload: NodeSubmitPayload): void
-  /** 抄送 / 转办选人：落库由页面接管（三处入口共用 composables/useApprovalSelect） */
-  (e: 'select', payload: { action: 'cc' | 'transfer', user: UserBrief }): void
   /**
-   * 独立审批提交自己的结论：页面接住后走 useIndependentSubmit 落库
-   * （与主链 submit 分开 —— 独立审批不推进流程、不改主单状态）。
+   * 节点头的「本组接收」文案：
+   *   · 单个组 → 「本组接收 120 件」；
+   *   · 多个组（同人合并节点）→ 「美2组 120 件 · 美3组 80 件」。
+   * 没填数量的结论（「不接收」）给结论文案，不能显示成 0 件（那是"接了 0 件"）。
+   *
+   * 结论标签自己带件数时（团队负责人把数量改小后「全部接收」会降级成「部分接收 500 件」，
+   * 见 ApprovalHandleForm.resultLabelOf）就不再补一次，否则会读成
+   * 「部分接收 500 件 本组接收 500 件」。
    */
-  (e: 'submit-independent', payload: IndependentSubmitPayload): void
-}>()
+  const rotationQtyText = computed(() => {
+    const list = rotationStepReceipts.value
+    if (list.length === 0) {
+      return ''
+    }
+    const carriesQty = (r: { label: string }) => /件\s*$/.test(r.label)
+    const textOf = (r: { qty?: number, label: string }) => (r.qty === undefined ? r.label : `${trimTextDecimals(r.qty)} 件`)
+    if (list.length === 1) {
+      const only = list[0]
+      return carriesQty(only) ? only.label : `本组接收 ${textOf(only)}`
+    }
+    return list.map(r => {
+      if (carriesQty(r)) {
+        return `${r.group} ${r.label}`
+      }
+      return `${r.group} ${textOf(r)}`
+    }).join(' · ')
+  })
+
+  const actionSteps = computed(() => [
+    { index: props.index, data: props.data, allowedOptions: props.allowedOptions, allowedResults: props.allowedResults },
+    ...props.nextSteps,
+  ])
+
+  /**
+   * 当前要办的那一环。
+   *
+   * ⚠️ 跳过「飞书提醒」环节：它没有办理人、也不会有 handled_at，
+   *    不跳过的话 `mainOf(提醒环)` 兜底取到那条 notify 成员、永远"未办理"，
+   *    于是弹窗会对着一个不需要办的环节显示「办理」（或"未到该环节"）。
+   * ⚠️ 同样跳过「独立审批」环节：它**不阻塞主线**，不该占主链的 activeStep ——
+   *    它的办理入口是环上自己的「填写结论」按钮（canHandleIndependent 判定），
+   *    走 useIndependentSubmit 提交，与主链「办理」完全是两条通道。
+   */
+  const activeStep = computed(() => actionSteps.value.find(s =>
+    !isNotifyStepData(s.data) && !isIndependentStepData(s.data) && !mainOf(s.data)?.handled_at))
+
+  /** 当前动作在组内的序号（从 1 起）与动作总数：>1 时弹窗里提示"办完自动接下一环" */
+  const actionNo = computed(() => actionSteps.value.findIndex(s => s.index === activeStep.value?.index) + 1)
+  const actionTotal = computed(() => actionSteps.value.length)
+
+  /**
+   * 这一环**正在等审批**（本节点就是当前待办那一环）：时间线上给圆点加边缘荧光闪烁
+   * （样式见 `.waiting-approval`，效果就是"在等人办"）。
+   *
+   * 口径：
+   *   · 认的是 activeStep（= 第一环还没 handled_at 的环节），所以已办完 / 已办结（activeStep 为空）自动为 false；
+   *   · **不要求 canHandle** —— 单子流转到别人的环节时，那一环同样"在等人办"，同样该闪；
+   *   · 飞书提醒环不会命中（activeStep 本来就跳过它们，见上面的说明）。
+   */
+  const waitingApproval = computed(() => activeStep.value?.index === props.index)
+
+  /**
+   * 荧光色 = **本环节圆点自己的颜色**（HEX → "r, g, b" 三元组，交给 CSS 用 rgba() 配透明度）。
+   *
+   * 不写死主题 primary：色阶是随环节位置变化的，光环跟着圆点走，整条时间线才是一体的。
+   * 也正因为要拼 rgba()，这里传的是三元组而不是色值本身。
+   */
+  const waitingGlowStyle = computed(() => (
+    waitingApproval.value ? { '--waiting-glow-rgb': hexToRgb(dotColor.value).join(', ') } : undefined
+  ))
+
+  /** 本环节的办理时间；未办理时为 undefined */
+  const handledAt = computed(() => manager.value?.handled_at)
+
+  /** 耗时文案：已办理算到办理时刻（耗时），未办理算到当下（已等待） */
+  const durationLabel = computed(() => (handledAt.value ? '耗时' : '已等待'))
+
+  const durationText = computed(() => {
+    const from = props.index === 0 ? props.startTime : props.prevTime
+    if (!from || !dayjs(from).isValid()) return ''
+    return formatTimeDiff(from, handledAt.value)
+  })
+
+  const deptName = computed(() => {
+    // 部门展示：老单成员自带 department 直显；新单成员已瘦身（不存部门，见 types/approval
+    // 的 slimFlowMembers）—— 按 open_id 从组织目录现查（detailOf 与头像同一份数据、同一次请求）。
+    const stored = manageDatas.value[0]?.department
+      ?? props.data.find(item => item?.department)?.department
+    if (stored) {
+      return stored
+    }
+    const m = manageDatas.value[0] ?? props.data.find(item => item?.open_id)
+    return avatarDir.detailOf(m).department || props.department || ''
+  })
+
+  /** extra 字段 → 展示文案 */
+  const EXTRA_LABELS: Record<string, string> = {
+    qty: '数量',
+    amount: '金额',
+    confirmed: '确认状态',
+    reason: '原因',
+    reason_belong: '分类',
+    second_reason: '二级原因',
+    remark: '补充说明',
+    // 接收方（可能来自「选择接收组别」或「选择接收团队」，粒度看 ReceiverTeam.pick）
+    members: '接收方',
+    // 接收类结论顺带写下的账（本环接收后累计收了多少、还剩多少给后面的组），见 receiptLedgerAfter
+    received_qty: '已接收',
+    remaining_qty: '剩余',
+    // 回收类结论顺带写下的账（这批货总共多少件 / 多少钱），见 withRecycleLedger
+    stock_qty: '总件数',
+    stock_amount: '总金额',
+  }
+
+  const EXTRA_HIDDEN_KEYS = /_target$|^option_/
+
+  function optionPathOf (extra?: Record<string, unknown>) {
+    const group = String(extra?.option_group ?? '').trim()
+    if (!group) return ''
+    return [group, extra?.option_text, extra?.option_child]
+      .map(v => String(v ?? '').trim())
+      .filter(Boolean)
+      .join(' / ')
+  }
+
+  /**
+   * 本次办理选定的接收方（可能是**多个团队**，见 extra.members 的两种形状）。
+   * 只取第一个是改造前的口径，多团队时会漏掉后面几个团队，这里统一按数组返回。
+   */
+  const pickedReceivers = computed<ReceiverTeam[]>(() => {
+    const raw = manager.value?.extra?.members
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : [])
+    // 粒度：本环节的结论码说了算（历史单没有 pick 字段，按结论补上；再退一步按组别）
+    const kind = manager.value?.result
+    return list
+      .filter((x): x is ReceiverTeam => !!x && typeof x === 'object')
+      .map(item => ({ ...item, pick: item.pick ?? (kind === PICK_TEAM_RESULT ? 'team' : 'group') }))
+  })
+
+  /** 该接收方接了多少件（老单 / 选部门没有这个字段 → 空串，不渲染） */
+  function receiverQtyOf (r: ReceiverTeam): string {
+    return trimTextDecimals(String(r.qty ?? '').trim())
+  }
+
+  /**
+   * 成员对象（接收方 / 办理人）的展示文案：名字 +（有负责人就带上）负责人。
+   *
+   * 措辞按**粒度**走（见 ReceiverTeam.pick）：团队级叫「负责人」，组级叫「组长」——
+   * 同一件东西在办理弹窗、时间线、明细三处不该长得不一样。
+   */
+  function memberLabel (x: unknown): string {
+    if (!x || typeof x !== 'object') {
+      return String(x ?? '')
+    }
+    const name = String((x as { name?: unknown }).name ?? '')
+    const leader = (x as { manager?: unknown }).manager
+    if (!leader) {
+      return name
+    }
+    return `${name}（负责人 ${String(leader)}）`
+  }
+
+  /**
+   * 一条办理流水里的选项明细（extra）→ { label, value } 列表。
+   * 抽成函数是因为**合并节点**里的第 2、3 个动作也要按同一口径渲染（见 nextStepResults）。
+   */
+  function extraItemsOf (extra?: Record<string, unknown>) {
+    if (!extra) return []
+    return Object.entries(extra)
+      // members（接收组别）已在上方单独成块渲染，这里不重复
+      .filter(([key]) => key !== 'members')
+      .filter(([key]) => !EXTRA_HIDDEN_KEYS.test(key))
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([key, v]) => ({
+        key,
+        label: EXTRA_LABELS[key] ?? key,
+        // 「接收组别」这类值是成员对象（单选）或成员数组（多选）：拼名字展示，别渲染成 [object Object]
+        value: v !== null && typeof v === 'object'
+          ? (Array.isArray(v) ? v : [v])
+            .map(x => memberLabel(x))
+            .filter(Boolean)
+            .join('、')
+          : typeof v === 'boolean'
+            ? (v ? '已确认' : '未确认')
+            // 数量 / 金额可能带着浮点尾巴（`0.30000000000000004`）：明细只显示两位小数
+            : trimTextDecimals(v),
+      }))
+      .filter(item => item.value !== '')
+  }
+
+  /** 本节点第 1 个动作的办理明细（表格/时间线按原样渲染） */
+  const extraItems = computed(() => extraItemsOf(manager.value?.extra))
+
+  /** 本节点第 1 个动作的分项路径 */
+  const optionPath = computed(() => optionPathOf(manager.value?.extra))
+
+  const resultChips = computed(() =>
+    actionSteps.value
+      .map(s => mainOf(s.data))
+      .filter(m => !!m?.result)
+      // 结论标签可能拼着件数 / 金额：小数只留两位（老单里存着浮点尾巴）
+      .map(m => trimTextDecimals(m?.result_label || m?.result || '')),
+  )
+
+  /**
+   * 已办环节留下的账（渲染在时间线的节点头部，紧跟结论胶囊）：
+   *
+   *   · 接收：「已接收 X · 剩余 Y 件」—— 写进 extra 的 received_qty / remaining_qty
+   *     （见 withReceiveLedger / receiptLedgerAfter）；
+   *   · 回收：「总 Z 件 / ￥W」—— 写进 extra 的 stock_qty / stock_amount（见 withRecycleLedger）。
+   *     本次回收的件数 / 金额已经在结论标签里（「回收 300 件 / ￥8,000」），这里补的是**这批货本身**。
+   *
+   * 数据都来自办理时写下的字段，所以历史单（那时还没有这笔账）不会显示，也不影响任何求值。
+   * 两笔账各记各的：同一环节只会命中其中一条（结论不同）。
+   */
+  const ledgerChips = computed(() =>
+    actionSteps.value.flatMap(s => {
+      const extra = mainOf(s.data)?.extra
+      if (!extra) {
+        return []
+      }
+      const out: string[] = []
+      const remaining = extra.remaining_qty
+      // 负责人分配环节（withAssignedQty）：只有净分配量与扣完后的剩余，没有"已接收" —— 别显示成「已接收 —」
+      const assigned = extra.assigned_qty
+      if (assigned !== undefined && assigned !== null && assigned !== '') {
+        out.push(`已分配 ${trimTextDecimals(assigned)} 件${remaining !== undefined && remaining !== null && remaining !== '' ? ` · 剩余 ${trimTextDecimals(remaining)} 件` : ''}`)
+      } else if (remaining !== undefined && remaining !== null && remaining !== '') {
+        // 各环接收是浮点累加出来的：小数只留两位（0.30000000000000004 → 0.3）
+        out.push(`已接收 ${trimTextDecimals(extra.received_qty ?? '—')} · 剩余 ${trimTextDecimals(remaining)} 件`)
+      }
+      const stockQty = extra.stock_qty
+      if (stockQty !== undefined && stockQty !== null && stockQty !== '') {
+        const amount = extra.stock_amount
+        const amountText = amount === undefined || amount === null || amount === '' ? '' : ` / ￥${trimTextDecimals(amount)}`
+        out.push(`总 ${trimTextDecimals(stockQty)} 件${amountText}`)
+      }
+      return out
+    }),
+  )
+
+  function actionResultOf (step: { data: ApprovalChainItem[] }) {
+    const m = mainOf(step.data)
+    if (!m?.result) return null
+    return {
+      label: String(m.result_label || m.result || ''),
+      path: optionPathOf(m.extra),
+      opinion: String(m.opinion ?? '').trim(),
+      extras: extraItemsOf(m.extra),
+      files: m.files ?? [],
+    }
+  }
+
+  const nextStepResults = computed(() =>
+    props.nextSteps.map(step => actionResultOf(step)).filter((x): x is NonNullable<typeof x> => !!x),
+  )
+
+  const dialog = ref(false)
+  /** 表单实例：关窗时调它的 reset()，把子组件自己的"等待下一环 / 校验红字"清掉 */
+  const handleFormRef = ref<{ reset: () => void } | null>(null)
+
+  /*
+   * ⬇️ 这里曾经是节点内嵌的办理表单（选项下拉、数量/金额/原因、选接收方、collectResult…）。
+   *    它已经整体搬进 components/approval/ApprovalHandleForm.vue（三个办理入口共用），
+   *    上面的模板现在只是把 props 透传给它 + 关窗时 reset()。
+   *    留下的这几行是**弹窗本身**还需要的：开关、子组件实例。
+   */
+
+  /*
+   * ⬇️ 办理表单（选项下拉、数量/金额、原因二级原因、选接收方、collectResult）已整体搬到
+   *    components/approval/ApprovalHandleForm.vue：三个办理入口共用同一份实现。
+   *    这里曾经残留了同一套逻辑的副本，删掉 —— 两份并存时改一处漏一处，
+   *    现象是"节点弹窗与底部面板填的东西不一样"。
+   */
+
+  /**
+   * 这一环没得办了（别人办完 / 单据办结）：弹窗自己收起来。
+   * 表单自身的状态由子组件管（关窗时它自己 reset()，见下一个 watch）。
+   */
+  watch(
+    () => activeStep.value?.index,
+    (now, before) => {
+      if (now === before) return
+      if (now === undefined && dialog.value) {
+        dialog.value = false
+      }
+    },
+  )
+
+  /**
+   * 关掉弹窗时把子组件自己的状态清干净（提交成功等下一环时按钮禁用 + 上一轮的红字校验），
+   * 否则下次打开会带着旧状态。`reset()` 是 ApprovalHandleForm 对外暴露的唯一入口。
+   */
+  watch(dialog, open => {
+    if (!open) {
+      handleFormRef.value?.reset()
+    }
+  })
+
+  /**
+   * 本环节的**抄送人**（type 不是 manager 的成员）。
+   *
+   * ⚠️ 排除「飞书提醒」那条：它是**环节本身**，不是抄送给谁的人，`name` 是环节名（如「提醒1」）。
+   *    以前它会落到这里被渲染成一个「抄送」标签 + 环节名，看着像"抄送了提醒1"这种没意义的东西；
+   *    提醒名称与提醒对象改由模板里的 notifyItem / notifyTo 显示。
+   */
+  const nodeTargets = computed(() => props.data.filter(item => item.type != 'manager' && item.type !== 'notify'))
+
+  const transferIn = computed(() => props.data.find(m => m.delegated_from))
+  const transferredTo = computed(() => manageDatas.value[0]?.transferred_to)
+
+  const imgUrl = ref('')
+  function showPic (url: string) {
+    overlay.value = true
+    imgUrl.value = url
+  }
+
+  const emit = defineEmits<{
+    (e: 'submit', payload: NodeSubmitPayload): void
+    /** 抄送 / 转办选人：落库由页面接管（三处入口共用 composables/useApprovalSelect） */
+    (e: 'select', payload: { action: 'cc' | 'transfer', user: UserBrief }): void
+    /**
+     * 独立审批提交自己的结论：页面接住后走 useIndependentSubmit 落库
+     * （与主链 submit 分开 —— 独立审批不推进流程、不改主单状态）。
+     */
+    (e: 'submit-independent', payload: IndependentSubmitPayload): void
+  }>()
 
 </script>
 <style scoped lang="scss">
+/* ig 令牌类：弱文字 */
+.ig-dim {
+  color: var(--ig-text-dim);
+}
+
 :deep(.v-timeline--vertical.v-timeline--side-end) {
   grid-template-columns: 0 min-content 1fr;
 }

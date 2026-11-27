@@ -1,8 +1,8 @@
 import type { ApprovalAttachment, ApprovalChain, ApprovalFlow, ApprovalModal, ApprovalOrder, FlowGraph } from '@/types/approval'
 // 只要类型：团队/部门 → 默认审批人的"覆盖记录"形状（合并口径见 utils/groupApprovers）
 import type { DeptApproverOverride, GroupApproverOverride } from '@/utils/groupApprovers'
-import type { WarehouseRow } from '@/utils/warehouse'
 import type { ResponsibilityRow } from '@/utils/responsibility'
+import type { WarehouseRow } from '@/utils/warehouse'
 import pb from '@/pocketbase.ts'
 import { APPROVAL_STATUS, branchTerminalMapOf, rebuildChain } from '@/types/approval'
 // 流程快照层（模板版本化）：写侧引用化 + 读侧解包，见 utils/flowSnapshot 的文件头
@@ -13,11 +13,11 @@ import { sendArrivedNotifies } from '@/utils/notifySteps'
  * （默认键不含查询串，见 pbRequestKeys 的文件头）。
  */
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
+import { normalizeResponsibilities, resolveResponsibilities } from '@/utils/responsibility'
 // 「引用模板」的引用关系收集（纯逻辑，只依赖类型）：删除模板前查"有没有别的模板引用了它"
 import { collectTemplateRefs } from '@/utils/templateRef'
 // 仓库清单的取舍口径是纯逻辑（PB 有记录就全用它，否则回落默认值），放在 utils/warehouse 里
 import { normalizeWarehouses, resolveWarehouses, warehouseKey } from '@/utils/warehouse'
-import { normalizeResponsibilities, resolveResponsibilities } from '@/utils/responsibility'
 
 export interface DocumentModel {
   collectionId: string
@@ -94,6 +94,29 @@ export async function getDocumentByOne (id: string): Promise<DocumentModel | und
     return res
   } catch (error) {
     console.error(error)
+    return undefined
+  }
+}
+
+/**
+ * 新建一篇文档（「新增」入口的首次保存）。
+ *
+ * 原来系统里只有 update 没有 create：「新增」打开的空白编辑器没有 id，
+ * Ctrl+S 只会弹「这篇文档还没有保存过」——新增根本走不通。这里补上创建：
+ * 草稿以 status=0 落库（不进列表，见 getDocument 的过滤口径），
+ * 标题/简略等占位由发布流程（publishDocument）补齐。
+ */
+export async function createDocument (content: string): Promise<DocumentModel | undefined> {
+  try {
+    return await pb.collection('document').create<DocumentModel>({
+      title: '未命名文档',
+      subscribe: '',
+      content,
+      published: false,
+      status: 0,
+    })
+  } catch (error) {
+    console.error('[collection] 创建文档失败:', error)
     return undefined
   }
 }
@@ -671,17 +694,26 @@ export async function deleteApproval (id: string) {
  * ⚠️ expand 会**遵守目标集合的 viewRule**：`bi_rows.viewRule` 要求已登录，
  * 所以未登录时即使字段名写对了，`expand.relation` 也是空的（实测 `expand: {}`）。
  * 页面在登录态下调用，不受影响。
+ *
+ * creator 同理：users.viewRule 只放行 superAdmin 与本人 —— 普通角色展开别人发起的单，
+ * `expand.creator` 会被 PB 直接省略（表格「发起人」列随之留空，见 toApprovalRow 的兜底）。
  */
-export async function getApprovalOrder (): Promise<ApprovalOrder[]> {
+export async function getApprovalOrder (
+  requestKey: string = PB_REQUEST_KEY.orderList,
+): Promise<ApprovalOrder[]> {
   try {
     // 取全量而不是前 10 条：首页表格是**前端分页**，分页器的页数要按总条数算，
     // 只取 10 条会让页数永远只有 1 页、第 2 页之后就看不到任何单。
     // 审批单的数量级很小（每条一行、json 里带流程快照），一次取回没有压力。
+    //
+    // requestKey 可选参：侧边栏「责任审批」角标（stores/pending.refreshSj）会与页面
+    // 列表并发拉同一张表，传独立键避免互相取消——见 pbRequestKeys.orderSjCount。
     const items = await pb.collection('approval_chain').getFullList<ApprovalOrder>({
       filter: '',
-      expand: 'relation',
+      // creator：建单人 users 记录，表格「发起人」列用它的 name（历史单 creator 为空 → 无此项）
+      expand: 'relation,creator',
       sort: '-created',
-      requestKey: PB_REQUEST_KEY.orderList,
+      requestKey,
     })
     // 出口解包：引用形状的 chain.flow 就地还原成数组（下游 runtimeOf 只认数组）
     return materializeOrders(items)

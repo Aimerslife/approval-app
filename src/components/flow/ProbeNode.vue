@@ -37,14 +37,14 @@
         <button
           class="probe-filter nodrag"
           :class="{ 'is-empty': !probe.filter }"
-          type="button"
           :title="FILTER_HINT"
+          type="button"
           @click.stop="openFilterEditor"
         >{{ probe.filter || '点击填写查询条件' }}</button>
       </div>
 
       <!-- 分支只在画布上读，不在卡片上改条件：这个节点的走向由**建单期**的查询结果决定 -->
-      <div class="branch-list" v-if="branches.length > 0">
+      <div v-if="branches.length > 0" class="branch-list">
         <span
           v-for="b in branches"
           :key="b.id"
@@ -64,6 +64,7 @@
         <template v-if="branches.length < 2">
           从下方圆点拖出两条线，命名必须是「{{ PROBE_EXISTS_BRANCH }}」和「{{ PROBE_EMPTY_BRANCH }}」
         </template>
+
         <template v-else>
           建单时查一次：命中记录走「{{ PROBE_EXISTS_BRANCH }}」，否则走「{{ PROBE_EMPTY_BRANCH }}」
         </template>
@@ -112,8 +113,8 @@
 </template>
 
 <script lang="ts" setup>
-  import { Handle, Position } from '@vue-flow/core'
   import type { ProbeSpec } from '@/types/approval'
+  import { Handle, Position } from '@vue-flow/core'
   import { PROBE_EMPTY_BRANCH, PROBE_EXISTS_BRANCH } from '@/types/approval'
   import { PROBE_COLLECTIONS } from '@/utils/approvalProbe'
 

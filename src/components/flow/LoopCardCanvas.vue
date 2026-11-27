@@ -453,9 +453,9 @@
 
   const emit = defineEmits<{
     /** 引用模板卡片点「预览」：父级弹 RefPreviewDialog（画布只透传） */
-    'preview': [templateId: string]
+    preview: [templateId: string]
     /** 引用模板卡片点「打开」：父级新开一个源模板编辑页（画布只透传） */
-    'open': [templateId: string]
+    open: [templateId: string]
   }>()
 
   /** 是不是轮询卡片（独立审批形态下隐藏轮询专属的按钮 / 面板） */

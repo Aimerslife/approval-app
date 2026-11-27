@@ -1,182 +1,228 @@
 <template>
-    <div class="node-card" :class="{ selected: props.selected, 'is-notify': isNotify, 'is-independent': isIndependent }">
-        <Handle :position="Position.Top" type="target" />
+  <div class="node-card" :class="{ selected: props.selected, 'is-notify': isNotify, 'is-independent': isIndependent }">
+    <Handle :position="Position.Top" type="target" />
 
-        <div class="node-head">
-            <span class="head-icon">
-                <v-icon :color="isIndependent ? '#EA580C' : (isNotify ? '#0891b2' : '#2563eb')" size="13">
-                    {{ isIndependent ? 'mdi-account-multiple-check-outline' : (isNotify ? 'mdi-bell-ring-outline' : 'mdi-account-check-outline') }}
-                </v-icon>
-            </span>
+    <div class="node-head">
+      <span class="head-icon">
+        <v-icon :color="isIndependent ? '#EA580C' : (isNotify ? '#0891b2' : '#2563eb')" size="13">
+          {{ isIndependent ? 'mdi-account-multiple-check-outline' : (isNotify ? 'mdi-bell-ring-outline' : 'mdi-account-check-outline') }}
+        </v-icon>
+      </span>
 
-            <input
-                v-model="props.data.title"
-                class="node-title"
-                :placeholder="isIndependent ? '如：供应商确认' : (isNotify ? '如：通知财务' : '环节名称')"
-            >
+      <input
+        v-model="props.data.title"
+        class="node-title"
+        :placeholder="isIndependent ? '如：供应商确认' : (isNotify ? '如：通知财务' : '环节名称')"
+      >
 
-            <button class="icon-btn del-btn" title="删除节点" @click.stop="emit('remove')">
-                <v-icon size="13">mdi-trash-can-outline</v-icon>
-            </button>
-        </div>
+      <button class="icon-btn del-btn" title="删除节点" @click.stop="emit('remove')">
+        <v-icon size="13">mdi-trash-can-outline</v-icon>
+      </button>
+    </div>
 
-        <!-- 审批结果分支列表：该审批有第二条出线后出现，点击某条分支联动配置面板 -->
-        <div v-if="!isNotify && !isIndependent && branches && branches.length > 1" class="branch-list">
-            <div v-for="(b, i) in branches" :key="b.id" class="branch-row">
-                <button class="branch-item nodrag" :class="{ active: b.id === activeEdgeId }" title="点击配置此结果分支"
-                    type="button" @click.stop="emit('branch-click', b.id)">
-                    <span class="branch-dot" />
-                    <span class="branch-name">{{ b.label || '未命名分支' }}</span>
-                    <span v-if="b.toEnd" class="branch-end-tag" title="此分支直接连到结束节点：命中该分支时流程立即结束">→ 结束</span>
-                    <v-icon v-if="b.id === activeEdgeId" class="branch-edit-ico" color="#2563eb"
-                        size="11">mdi-pencil</v-icon>
-                </button>
+    <!-- 审批结果分支列表：该审批有第二条出线后出现，点击某条分支联动配置面板 -->
+    <div v-if="!isNotify && !isIndependent && branches && branches.length > 1" class="branch-list">
+      <div v-for="(b, i) in branches" :key="b.id" class="branch-row">
+        <button
+          class="branch-item nodrag"
+          :class="{ active: b.id === activeEdgeId }"
+          title="点击配置此结果分支"
+          type="button"
+          @click.stop="emit('branch-click', b.id)"
+        >
+          <span class="branch-dot" />
+          <span class="branch-name">{{ b.label || '未命名分支' }}</span>
+          <span v-if="b.toEnd" class="branch-end-tag" title="此分支直接连到结束节点：命中该分支时流程立即结束">→ 结束</span>
 
-                <!--
+          <v-icon
+            v-if="b.id === activeEdgeId"
+            class="branch-edit-ico"
+            color="#2563eb"
+            size="11"
+          >mdi-pencil</v-icon>
+        </button>
+
+        <!--
                   上下移：顺序**就是数据**（编译按出线数组的先后铺 branches，
                   办理端的选项也按这个顺序摆），所以这里不做"只改显示"的假排序。
                   只在编辑器里给（FlowPreview 不传 movable），预览态不出现这些按钮。
                 -->
-                <div v-if="movable" class="branch-move nodrag">
-                    <button class="move-btn" :disabled="i === 0" title="上移：办理端选项按这个顺序摆（主线永远是兜底，挪动不改变走哪条线）"
-                        type="button" @click.stop="emit('branch-move', b.id, -1)">
-                        <v-icon size="12">mdi-chevron-up</v-icon>
-                    </button>
+        <div v-if="movable" class="branch-move nodrag">
+          <button
+            class="move-btn"
+            :disabled="i === 0"
+            title="上移：办理端选项按这个顺序摆（主线永远是兜底，挪动不改变走哪条线）"
+            type="button"
+            @click.stop="emit('branch-move', b.id, -1)"
+          >
+            <v-icon size="12">mdi-chevron-up</v-icon>
+          </button>
 
-                    <button class="move-btn" :disabled="i === branches.length - 1" title="下移：办理端选项按这个顺序摆"
-                        type="button" @click.stop="emit('branch-move', b.id, 1)">
-                        <v-icon size="12">mdi-chevron-down</v-icon>
-                    </button>
-                </div>
-            </div>
+          <button
+            class="move-btn"
+            :disabled="i === branches.length - 1"
+            title="下移：办理端选项按这个顺序摆"
+            type="button"
+            @click.stop="emit('branch-move', b.id, 1)"
+          >
+            <v-icon size="12">mdi-chevron-down</v-icon>
+          </button>
         </div>
+      </div>
+    </div>
 
-        <div class="node-body">
-            <!--
+    <div class="node-body">
+      <!--
               用 template 包一层：轮询成员要多一行配置，但 .member-row 仍是 node-body 的
               直接子元素（间距、布局与改动前一致）。
             -->
-            <!--
+      <!--
               独立审批的「子流程模式」：卡片里画过内部流程后，成员改在内部环节上配 ——
               卡片上只留一句进度提示 + 编辑入口，避免"两处配成员不知道哪处生效"。
             -->
-            <template v-if="isIndependent && isSubFlow">
-                <div class="member-row">
-                    <v-icon color="#EA580C" size="12">mdi-file-tree-outline</v-icon>
-                    <span class="member-name">内部子流程 · {{ subFlowCount }} 环</span>
-                    <span class="role-tag role-approve">依次办理</span>
-                </div>
-                <div class="empty-hint">成员在内部流程里配置（点下方「编辑内部流程」）；卡片上的成员列表已停用</div>
-            </template>
-
-            <template v-for="(m, i) in (isIndependent && isSubFlow ? [] : props.data.members)" :key="i">
-            <div class="member-row">
-                <v-avatar class="member-avatar" size="20">
-                    <v-img v-if="m.avatar" cover :src="m.avatar" />
-
-                    <v-icon v-else color="#94a3b8" size="11">
-                        {{ m.role ? 'mdi-account-star-outline' : 'mdi-account' }}
-                    </v-icon>
-                </v-avatar>
-
-                <template v-if="m.role">
-                    <span class="member-name">团队负责人</span>
-                    <span class="role-tag role-approve">动态</span>
-
-                    <input v-model="roleOf(m).deptFrom" class="member-dept nodrag" placeholder="字段 如 团队"
-                        title="取数据行的哪个字段当团队/部门名（如「团队」）；留空则建单时会报错">
-                </template>
-
-                <template v-else>
-                    <span class="member-name">{{ m.name }}</span>
-
-                    <span class="role-tag" :class="m.type === 'manager' ? 'role-approve' : 'role-cc'">
-                        {{ isIndependent ? '办理' : (isNotify ? '提醒' : (m.type === 'manager' ? '审批' : '抄送')) }}
-                    </span>
-
-                    <span v-if="m.department" class="member-dept" :title="m.department_path">
-                        {{ m.department }}
-                    </span>
-                </template>
-
-                <button class="icon-btn del-btn" title="移除成员" @click.stop="removeMember(i)">
-                    <v-icon size="11">mdi-close</v-icon>
-                </button>
-            </div>
-            </template>
-
-            <div v-if="props.data.members.length === 0 && !(isIndependent && isSubFlow)" class="empty-hint" :title="isIndependent
-                ? '独立审批至少要有一名办理人，否则保存时会拦住'
-                : (isNotify
-                    ? '飞书提醒至少要有一个提醒对象，否则这一环不会发出任何通知（保存时会拦住）'
-                    : '这一环可以留空：由上一环节的办理人用「选择接收团队」当场指定接收方（候选来自团队表、限定在本单所属部门内）；建单时会校验走到这里时有没有人可办')">
-                {{ isIndependent ? '还没有独立审批人（保存时会拦住）' : (isNotify ? '还没有提醒对象（保存时会拦住）' : '待指定（由上一环节「选择接收团队」指定接收方）') }}
-            </div>
-
-            <div class="d-flex ga-1 mb-2">
-                <button v-if="!(isIndependent && isSubFlow)" class="add-btn" @click.stop="emit('addMember')">
-                    <v-icon class="mr-1" size="11">mdi-plus</v-icon>{{ isIndependent ? '添加办理人' : (isNotify ? '添加提醒对象' : '添加成员') }}
-                </button>
-
-                <button v-if="!(isIndependent && isSubFlow)" class="add-btn" :title="isNotify
-                    ? '不指定具体的人：建单时按数据行字段（如「组别」）取对应部门的负责人来提醒'
-                    : '不指定具体的人：建单时按数据行字段（如「组别」）取对应部门的负责人'" @click.stop="emit('addRole')">
-                    <v-icon class="mr-1" size="11">mdi-account-star-outline</v-icon>动态负责人
-                </button>
-
-                <!-- 独立审批专属：编辑内部子流程（与轮询卡片同一套编辑器，见 LoopCardDialog） -->
-                <button v-if="isIndependent" class="add-btn" title="放几个审批环节进来，按顺序依次办理（上一环全员提交后解锁下一环）"
-                    @click.stop="emit('edit')">
-                    <v-icon class="mr-1" size="11">mdi-file-tree-outline</v-icon>编辑内部流程
-                </button>
-            </div>
-
-            <!-- 独立审批专属：结论选项（默认 通过/驳回）。每人各选一个结论提交，全员办完才算这个独立审批完成 -->
-            <template v-if="isIndependent">
-                <div v-if="independentOptions.length > 0" class="ind-options">
-                    <span v-for="(o, i) in independentOptions" :key="o" class="ind-option">
-                        {{ optionLabelOf(o) }}
-                        <button class="icon-btn" title="移除该结论选项" @click.stop="removeOption(i)">
-                            <v-icon size="9">mdi-close</v-icon>
-                        </button>
-                    </span>
-                </div>
-
-                <!-- 默认提示 + 自定义输入 + 加结论按钮同一行（等高对齐，输入框占满剩余宽度） -->
-                <div class="ind-option-row">
-                    <span class="ind-options__default" title="不添加自定义结论时，办理人可提交：通过 / 驳回">默认：通过 / 驳回</span>
-                    <input v-model="newOption" class="ind-option-input nodrag" placeholder="自定义结论，如：需复核"
-                        @keydown.enter.prevent="addOption">
-                    <button class="add-btn" title="加一个办理时的结论选项（内置默认：通过 / 驳回）" @click.stop="addOption">
-                        <v-icon class="mr-1" size="11">mdi-plus</v-icon>加结论
-                    </button>
-                </div>
-            </template>
-
-            <!-- 飞书提醒专属：可选补充文案（自动生成的内容里已带环节名与单号）。
-                 title 里写 {{部门}} 是安全的：属性值不做插值，会原样显示成提示文字。 -->
-            <input
-                v-if="isNotify"
-                v-model="props.data.content"
-                class="notify-content nodrag"
-                placeholder="补充提醒文案（可选）"
-                title="会拼在自动生成的提醒内容后面。可写 {{部门}}、{{SKU}} 这类占位符，发送时换成该行数据里的真实值"
-            >
-            <div v-if="isNotify" class="notify-tip">
-                文案支持 <code>{{ fieldHint }}</code>，发送时换成该行数据的真实值
-            </div>
+      <template v-if="isIndependent && isSubFlow">
+        <div class="member-row">
+          <v-icon color="#EA580C" size="12">mdi-file-tree-outline</v-icon>
+          <span class="member-name">内部子流程 · {{ subFlowCount }} 环</span>
+          <span class="role-tag role-approve">依次办理</span>
         </div>
 
-        <Handle :position="Position.Bottom" type="source" />
+        <div class="empty-hint">成员在内部流程里配置（点下方「编辑内部流程」）；卡片上的成员列表已停用</div>
+      </template>
+
+      <template v-for="(m, i) in (isIndependent && isSubFlow ? [] : props.data.members)" :key="i">
+        <div class="member-row">
+          <v-avatar class="member-avatar" size="20">
+            <v-img v-if="m.avatar" cover :src="m.avatar" />
+
+            <v-icon v-else color="#94a3b8" size="11">
+              {{ m.role ? 'mdi-account-star-outline' : 'mdi-account' }}
+            </v-icon>
+          </v-avatar>
+
+          <template v-if="m.role">
+            <span class="member-name">团队负责人</span>
+            <span class="role-tag role-approve">动态</span>
+
+            <input
+              v-model="roleOf(m).deptFrom"
+              class="member-dept nodrag"
+              placeholder="字段 如 团队"
+              title="取数据行的哪个字段当团队/部门名（如「团队」）；留空则建单时会报错"
+            >
+          </template>
+
+          <template v-else>
+            <span class="member-name">{{ m.name }}</span>
+
+            <span class="role-tag" :class="m.type === 'manager' ? 'role-approve' : 'role-cc'">
+              {{ isIndependent ? '办理' : (isNotify ? '提醒' : (m.type === 'manager' ? '审批' : '抄送')) }}
+            </span>
+
+            <span v-if="m.department" class="member-dept" :title="m.department_path">
+              {{ m.department }}
+            </span>
+          </template>
+
+          <button class="icon-btn del-btn" title="移除成员" @click.stop="removeMember(i)">
+            <v-icon size="11">mdi-close</v-icon>
+          </button>
+        </div>
+      </template>
+
+      <div
+        v-if="props.data.members.length === 0 && !(isIndependent && isSubFlow)"
+        class="empty-hint"
+        :title="isIndependent
+          ? '独立审批至少要有一名办理人，否则保存时会拦住'
+          : (isNotify
+            ? '飞书提醒至少要有一个提醒对象，否则这一环不会发出任何通知（保存时会拦住）'
+            : '这一环可以留空：由上一环节的办理人用「选择接收团队」当场指定接收方（候选来自团队表、限定在本单所属部门内）；建单时会校验走到这里时有没有人可办')"
+      >
+        {{ isIndependent ? '还没有独立审批人（保存时会拦住）' : (isNotify ? '还没有提醒对象（保存时会拦住）' : '待指定（由上一环节「选择接收团队」指定接收方）') }}
+      </div>
+
+      <div class="d-flex ga-1 mb-2">
+        <button v-if="!(isIndependent && isSubFlow)" class="add-btn" @click.stop="emit('addMember')">
+          <v-icon class="mr-1" size="11">mdi-plus</v-icon>{{ isIndependent ? '添加办理人' : (isNotify ? '添加提醒对象' : '添加成员') }}
+        </button>
+
+        <button
+          v-if="!(isIndependent && isSubFlow)"
+          class="add-btn"
+          :title="isNotify
+            ? '不指定具体的人：建单时按数据行字段（如「组别」）取对应部门的负责人来提醒'
+            : '不指定具体的人：建单时按数据行字段（如「组别」）取对应部门的负责人'"
+          @click.stop="emit('addRole')"
+        >
+          <v-icon class="mr-1" size="11">mdi-account-star-outline</v-icon>动态负责人
+        </button>
+
+        <!-- 独立审批专属：编辑内部子流程（与轮询卡片同一套编辑器，见 LoopCardDialog） -->
+        <button
+          v-if="isIndependent"
+          class="add-btn"
+          title="放几个审批环节进来，按顺序依次办理（上一环全员提交后解锁下一环）"
+          @click.stop="emit('edit')"
+        >
+          <v-icon class="mr-1" size="11">mdi-file-tree-outline</v-icon>编辑内部流程
+        </button>
+      </div>
+
+      <!-- 独立审批专属：结论选项（默认 通过/驳回）。每人各选一个结论提交，全员办完才算这个独立审批完成 -->
+      <template v-if="isIndependent">
+        <div v-if="independentOptions.length > 0" class="ind-options">
+          <span v-for="(o, i) in independentOptions" :key="o" class="ind-option">
+            {{ approvalResultLabel(o) }}
+            <button class="icon-btn" title="移除该结论选项" @click.stop="removeOption(i)">
+              <v-icon size="9">mdi-close</v-icon>
+            </button>
+          </span>
+        </div>
+
+        <!-- 默认提示 + 自定义输入 + 加结论按钮同一行（等高对齐，输入框占满剩余宽度） -->
+        <div class="ind-option-row">
+          <span class="ind-options__default" title="不添加自定义结论时，办理人可提交：通过 / 驳回">默认：通过 / 驳回</span>
+
+          <input
+            v-model="newOption"
+            class="ind-option-input nodrag"
+            placeholder="自定义结论，如：需复核"
+            @keydown.enter.prevent="addOption"
+          >
+
+          <button class="add-btn" title="加一个办理时的结论选项（内置默认：通过 / 驳回）" @click.stop="addOption">
+            <v-icon class="mr-1" size="11">mdi-plus</v-icon>加结论
+          </button>
+        </div>
+      </template>
+
+      <!-- 飞书提醒专属：可选补充文案（自动生成的内容里已带环节名与单号）。
+                 title 里写 {{部门}} 是安全的：属性值不做插值，会原样显示成提示文字。 -->
+      <input
+        v-if="isNotify"
+        v-model="props.data.content"
+        class="notify-content nodrag"
+        placeholder="补充提醒文案（可选）"
+        title="会拼在自动生成的提醒内容后面。可写 {{部门}}、{{SKU}} 这类占位符，发送时换成该行数据里的真实值"
+      >
+
+      <div v-if="isNotify" class="notify-tip">
+        文案支持 <code>{{ fieldHint }}</code>，发送时换成该行数据的真实值
+      </div>
     </div>
+
+    <Handle :position="Position.Bottom" type="source" />
+  </div>
 </template>
 
 <script lang="ts" setup>
-import type { ApprovalChainItem, ApprovalNodeData, ApprovalRole } from '@/types/approval'
-import { APPROVAL_RESULTS } from '@/types/approval'
-import { Handle, Position } from '@vue-flow/core'
+  import type { ApprovalChainItem, ApprovalNodeData, ApprovalRole } from '@/types/approval'
+  import { Handle, Position } from '@vue-flow/core'
+  // 结论码 → 人话文案：全站唯一实现在 types/approval（与码表同处，singleJudge 同源）
+  import { approvalResultLabel } from '@/types/approval'
 
-const props = defineProps<{
+  const props = defineProps<{
     data: ApprovalNodeData
     selected?: boolean
     /** 该节点所有出线（结果分支列表）；>1 条时卡片展示，点击联动选中配置面板 */
@@ -201,63 +247,59 @@ const props = defineProps<{
      * "重排出线数组"上（顺序即数据，见事件说明）。
      */
     movable?: boolean
-}>()
+  }>()
 
-/** 是不是「飞书提醒」节点 */
-const isNotify = computed(() => props.kind === 'notify')
+  /** 是不是「飞书提醒」节点 */
+  const isNotify = computed(() => props.kind === 'notify')
 
-/** 是不是「独立审批」节点（主流程旁路发起、不阻塞主线，见 types/approval 的 ApprovalFlowIndependentNode） */
-const isIndependent = computed(() => props.kind === 'independent')
+  /** 是不是「独立审批」节点（主流程旁路发起、不阻塞主线，见 types/approval 的 ApprovalFlowIndependentNode） */
+  const isIndependent = computed(() => props.kind === 'independent')
 
-/*
- * ===== 独立审批的「子流程模式」判定 =====
- * 卡片 data.graph 里放了实际节点（除开始/结束）= 进入子流程模式：
- * 成员改在内部环节上配，卡片上的成员列表停用（见模板里的同款说明）。
- */
-const isSubFlow = computed(() =>
+  /*
+   * ===== 独立审批的「子流程模式」判定 =====
+   * 卡片 data.graph 里放了实际节点（除开始/结束）= 进入子流程模式：
+   * 成员改在内部环节上配，卡片上的成员列表停用（见模板里的同款说明）。
+   */
+  const isSubFlow = computed(() =>
     Array.isArray(props.data.graph?.nodes)
     && props.data.graph!.nodes.some(n => n?.type !== 'start' && n?.type !== 'end'))
-/** 内部审批环节数（提示用） */
-const subFlowCount = computed(() =>
+  /** 内部审批环节数（提示用） */
+  const subFlowCount = computed(() =>
     (props.data.graph?.nodes ?? []).filter(n => n?.type === 'approval').length)
 
-/*
- * ===== 独立审批的「结论选项」编辑 =====
- * 存在 data.options（结论码数组）；没配 = 运行期按内置默认「通过 / 驳回」渲染
- * （见 types/approval 的 INDEPENDENT_DEFAULT_OPTIONS）。卡片里显示默认提示，
- * 一旦加过自定义选项就以它为准（想回到默认就把选项删光）。
- */
-const independentOptions = computed<string[]>(() =>
+  /*
+   * ===== 独立审批的「结论选项」编辑 =====
+   * 存在 data.options（结论码数组）；没配 = 运行期按内置默认「通过 / 驳回」渲染
+   * （见 types/approval 的 INDEPENDENT_DEFAULT_OPTIONS）。卡片里显示默认提示，
+   * 一旦加过自定义选项就以它为准（想回到默认就把选项删光）。
+   */
+  const independentOptions = computed<string[]>(() =>
     Array.isArray(props.data.options) ? props.data.options.filter(v => String(v ?? '').trim()) : [])
-const newOption = ref('')
-/** 结论码 → 人话标签（内置码如 pass → 通过；自定义码原样显示） */
-function optionLabelOf (code: string) {
-    return APPROVAL_RESULTS.find(r => r.value === code)?.label ?? code
-}
-function addOption () {
+  const newOption = ref('')
+  function addOption () {
     const v = newOption.value.trim()
     if (!v) return
     if (!props.data.options) props.data.options = []
-    if (props.data.options.some(o => o === v)) {
-        newOption.value = ''
-        return
+    if (props.data.options.includes(v)) {
+      newOption.value = ''
+      return
     }
     props.data.options.push(v)
     newOption.value = ''
-}
-function removeOption (i: number) {
+  }
+  function removeOption (i: number) {
     props.data.options?.splice(i, 1)
-}
+  }
 
-/**
- * 文案插值语法的展示串。
- *
- * ⚠️ 不能在模板里直接写 `{{字段名}}`：那是**插值**，Vue 会把它当表达式求值（报错或渲染成空）。
- * 属性里写是字面量，但正文里不行，所以用一个常量再插出去。
- */
-const fieldHint = '{{字段名}}'
+  /**
+   * 文案插值语法的展示串。
+   *
+   * ⚠️ 不能在模板里直接写 `{{字段名}}`：那是**插值**，Vue 会把它当表达式求值（报错或渲染成空）。
+   * 属性里写是字面量，但正文里不行，所以用一个常量再插出去。
+   */
+  const fieldHint = '{{字段名}}'
 
-const emit = defineEmits<{
+  const emit = defineEmits<{
     /** 请求把当前选中的员工加入此节点 */
     'addMember': []
     /** 请求加一个**动态审批人**（部门负责人，建单时解析，见 utils/approvalRoles） */
@@ -276,22 +318,22 @@ const emit = defineEmits<{
      * 不需要另存一份"显示顺序"。
      */
     'branch-move': [edgeId: string, delta: number]
-}>()
+  }>()
 
-const EMPTY_ROLE: ApprovalRole = { kind: 'dept_leader', deptFrom: '' }
-function roleOf(m: ApprovalChainItem): ApprovalRole {
+  const EMPTY_ROLE: ApprovalRole = { kind: 'dept_leader', deptFrom: '' }
+  function roleOf (m: ApprovalChainItem): ApprovalRole {
     return m.role ?? EMPTY_ROLE
-}
+  }
 
-/*
- * 这里原来有一整套「按组轮询」的编辑辅助（rotationOf / setRotation* / 行条件悬浮窗 / ROW_FILTER_HINT）。
- * 2026-09 起组间流转搬到了画布上的「组间轮询」卡片（见 components/flow/LoopCardDialog.vue 的轮询表单），
- * 所以整块删除；旧数据里的 `member.rotation` 仍由 utils/approvalRotation 照原样展开。
- */
+  /*
+   * 这里原来有一整套「按组轮询」的编辑辅助（rotationOf / setRotation* / 行条件悬浮窗 / ROW_FILTER_HINT）。
+   * 2026-09 起组间流转搬到了画布上的「组间轮询」卡片（见 components/flow/LoopCardDialog.vue 的轮询表单），
+   * 所以整块删除；旧数据里的 `member.rotation` 仍由 utils/approvalRotation 照原样展开。
+   */
 
-function removeMember(i: number) {
+  function removeMember (i: number) {
     props.data.members.splice(i, 1)
-}
+  }
 </script>
 
 <style scoped>

@@ -73,6 +73,14 @@ export const PB_REQUEST_KEY = {
    * 必须单独一个键：否则一边被顶掉，重的那个就是"进列表页整屏空白"。
    */
   orderPendingCount: 'approval_chain:pending-count',
+  /**
+   * 侧边栏「责任审批」角标的取数（stores/pending 的 `refreshSj`）。
+   *
+   * 复用 `getApprovalOrder`（会走 `orderList` 键），但**必须传这个独立键**：
+   * 责任审批页 load() 与登录后的 refreshSj() 可能并发，共用 `orderList`
+   * 会互相取消——页面整屏空白 / 角标悄悄保持旧值，两头都是"莫名"故障。
+   */
+  orderSjCount: 'approval_chain:sj-count',
 
   // ===== bi_rows（BI 数据行，见 api/api 与 utils/rotationData）=====
   /** 分页列表（数据页表格）—— `fetchBiRows` */

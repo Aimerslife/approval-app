@@ -1,9 +1,16 @@
 <template>
-  <v-card  class="product-card" variant="flat">
+  <v-card class="product-card" variant="flat">
     <!-- 产品概览：图片 / 名称 / 关键标签 -->
     <div class="d-flex align-center ga-4 pa-4">
-      <v-img v-if="view['图片链接']" class="mx-auto cursor-pointer" height="70" rounded="10" :src="String(view['图片链接'])"
-        width="fit-content" @click="showImg" />
+      <v-img
+        v-if="view['图片链接']"
+        class="mx-auto cursor-pointer"
+        height="70"
+        rounded="10"
+        :src="String(view['图片链接'])"
+        width="fit-content"
+        @click="showImg"
+      />
 
       <v-avatar v-else color="primary-lighten-4" rounded="lg" size="64">
         <v-icon color="primary" size="32">mdi-package-variant-closed</v-icon>
@@ -30,8 +37,15 @@
       </div>
 
       <!-- 字段设置入口。放概览行最右侧：这一行本来就有高度，不额外占位置（样式同 GoodsInfo） -->
-      <v-icon-btn class="align-self-start flex-shrink-0" color="info" icon="mdi-cog-outline" size="small" title="字段设置"
-        variant="text" @click="settingsOpen = true" />
+      <v-icon-btn
+        class="align-self-start flex-shrink-0"
+        color="info"
+        icon="mdi-cog-outline"
+        size="small"
+        title="字段设置"
+        variant="text"
+        @click="settingsOpen = true"
+      />
     </div>
 
     <v-divider />
@@ -43,10 +57,29 @@
         字段都被关掉了：点右上角齿轮可以重新打开
       </div>
 
-      <div v-for="group in visibleGroups" :key="group.label" class="mb-2 rounded-[10px] px-4 py-2"
-        :style="{ 'background-color': isDark ? '#121212' : '#F6F6F6' }">
-        <div class="d-flex align-center ga-2 mb-2 group-title" draggable="true"
-          @dragstart="onGroupDragStart($event, group)">
+      <!--
+        损耗测算：摆在「基本信息」上方，与详情页（mine 右侧 / 首页抽屉）同一份渲染（LossCalcResult）。
+        常态一行最佳方案，「方案对比」展开明细，「去测算」跳测算页。
+        这些格不是产品字段：不可拖拽、不进字段设置面板，也不参与字段显隐 —— 测算结论是单据级信息，
+        字段全关时它照常显示。
+      -->
+      <!-- 外壳维持产品卡内分组块原样：「损耗测算」分组标题、无边框；内核 = LossCalcResult 共用组件 -->
+      <div v-if="lossCalc" class="mb-2">
+        <div class="d-flex align-center ga-2 mb-2 group-title">
+          <v-icon color="primary" size="15">mdi-calculator-variant-outline</v-icon>
+          <span class="text-[13px] text-primary">损耗测算</span>
+        </div>
+
+        <LossCalcResult :card="lossCalc" :relation="calcRelation" />
+      </div>
+
+      <!-- 底色/圆角走 tokens.scss 令牌（.group-block）：深浅色自动跟随，不再 isDark 三元 -->
+      <div v-for="group in visibleGroups" :key="group.label" class="mb-2 px-4 py-2 group-block">
+        <div
+          class="d-flex align-center ga-2 mb-2 group-title"
+          draggable="true"
+          @dragstart="onGroupDragStart($event, group)"
+        >
           <v-icon color="primary" size="15">{{ group.icon }}</v-icon>
           <span class="text-[13px]  text-primary ">{{ group.label }}</span>
           <!-- <v-divider></v-divider> -->
@@ -54,14 +87,23 @@
 
         <div class="group-body" :class="{ 'group-body--split': asideOf(group).length > 0 }">
           <div class="group-main d-flex flex-column ga-2">
-            <div v-for="row in rowsOf(group)" :key="row.label" class="group-row"
-              :class="{ 'group-row--plain': !row.label }">
+            <div
+              v-for="row in rowsOf(group)"
+              :key="row.label"
+              class="group-row"
+              :class="{ 'group-row--plain': !row.label }"
+            >
               <span v-if="row.label" class="group-row__label">{{ row.label }}</span>
 
               <div class="d-flex flex-wrap ga-2">
                 <!-- 高亮的字段整块套淡黄玻璃（padding 3px / radius 4px 常态就有，切换时不跳动） -->
-                <div v-for="key in row.keys" :key="key" class="field-cell draggable-field"
-                  :class="{ 'field-cell--hl': isHighlighted(key) }" draggable="true">
+                <div
+                  v-for="key in row.keys"
+                  :key="key"
+                  class="field-cell draggable-field"
+                  :class="{ 'field-cell--hl': isHighlighted(key) }"
+                  draggable="true"
+                >
                   <div class="text-[12px] text-grey-darken-1">{{ row.label ? cellLabelOf(key) : labelOf(key) }}</div>
 
                   <div class="text-[13px] font-weight-medium text-truncate" :title="valueOf(key)">
@@ -72,11 +114,15 @@
             </div>
           </div>
 
-          <!-- 右份：不加底色，border-left 当分割线（颜色按主题绑），与左份只靠这条线分开 -->
-          <div v-if="asideOf(group).length > 0" class="group-aside"
-            :style="{ 'border-color': isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.12)' }">
-            <div v-for="key in asideOf(group)" :key="key" class="field-cell draggable-field"
-              :class="{ 'field-cell--hl': isHighlighted(key) }" draggable="true">
+          <!-- 右份：不加底色，border-left 当分割线（令牌描边色，深浅主题自动跟随） -->
+          <div v-if="asideOf(group).length > 0" class="group-aside">
+            <div
+              v-for="key in asideOf(group)"
+              :key="key"
+              class="field-cell draggable-field"
+              :class="{ 'field-cell--hl': isHighlighted(key) }"
+              draggable="true"
+            >
               <div class="text-[12px] text-grey-darken-1">{{ labelOf(key) }}</div>
 
               <div class="text-[13px] font-weight-medium text-truncate" :title="valueOf(key)">
@@ -126,16 +172,33 @@
               <!-- 「本产品无值」是这条数据的说明，跟着**字段名**走；塞进开关那一列会被当成开关状态 -->
               <span class="set-item__title" :title="labelOf(key)">
                 <span class="set-item__name">{{ labelOf(key) }}</span>
-                <span v-if="isVisible(key) && !hasValueOf(key)"
-                  class="set-item__note text-medium-emphasis text-[11px]">本产品无值</span>
+
+                <span
+                  v-if="isVisible(key) && !hasValueOf(key)"
+                  class="set-item__note text-medium-emphasis text-[11px]"
+                >本产品无值</span>
               </span>
 
-              <v-switch class="set-item__switch" color="primary" density="compact" false-icon="mdi-close" hide-details
-                :model-value="isVisible(key)" true-icon="mdi-check" @update:model-value="toggleVisible(key)" />
+              <v-switch
+                class="set-item__switch"
+                color="primary"
+                density="compact"
+                false-icon="mdi-close"
+                hide-details
+                :model-value="isVisible(key)"
+                true-icon="mdi-check"
+                @update:model-value="toggleVisible(key)"
+              />
 
               <!-- 高亮：与「显示」同一份面板、同一个字段清单，橙色区分（同 GoodsInfo 的口径） -->
-              <v-switch class="set-item__switch" color="#FF9800" density="compact" hide-details
-                :model-value="isHighlighted(key)" @update:model-value="toggleHighlight(key)" />
+              <v-switch
+                class="set-item__switch"
+                color="warning"
+                density="compact"
+                hide-details
+                :model-value="isHighlighted(key)"
+                @update:model-value="toggleHighlight(key)"
+              />
             </div>
           </div>
         </v-card-text>
@@ -147,8 +210,9 @@
             与「产品详情」里的字段设置是同一份（关掉一处，两处都不显示；高亮那边是加粗列、这边是橙黄底）；
             图片 / 名称 / 销售状态那排标签是卡片的标识，不在这里管。改动自动保存
           </span>
+
           <v-spacer />
-          <v-btn color="#0052D9" size="small" variant="flat" @click="settingsOpen = false">完成</v-btn>
+          <v-btn color="primary" size="small" variant="flat" @click="settingsOpen = false">完成</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -156,268 +220,272 @@
 </template>
 
 <script setup lang="ts">
-import type { DroppedItem } from '@/types/drop'
-import { useTheme } from 'vuetify'
-import { useUserStore } from '@/stores/user'
-import { toProductView } from '@/utils/biRowFields'
-import { PRODUCT_GROUPS, PRODUCT_HEADERS, type ProductGroupSection, type ProductHeader } from '@/utils/mockProduct'
-import { PRODUCT_FIELDS } from '@/utils/productFields'
-const theme = useTheme()
-const isDark = computed(() => theme.global.name.value === 'dark')
-const emits = defineEmits(['sendImg'])
-const props = withDefaults(
-  defineProps<{
-    /** 产品行。可以是 BI 直连的行（中文 key）、PB 的 bi_rows 记录（snake_case 列），或带 data 快照的记录 */
-    product: Record<string, unknown>
-    // 字段定义（用于字段显示标签），默认使用共享的产品字段
-    headers?: ProductHeader[]
-  }>(),
-  { headers: () => PRODUCT_HEADERS },
-)
+  import type { LossCalcSnapshot } from '@/types/approval'
+  import type { DroppedItem } from '@/types/drop'
+  // 损耗测算展示块（一行最佳方案 + 方案对比展开 + 去测算跳转）：与详情页（mine 右侧）同一份渲染
+  import LossCalcResult from '@/components/approval/LossCalcResult.vue'
+  import { useUserStore } from '@/stores/user'
+  import { toProductView } from '@/utils/biRowFields'
+  import { PRODUCT_GROUPS, PRODUCT_HEADERS, type ProductGroupSection, type ProductHeader } from '@/utils/mockProduct'
+  import { PRODUCT_FIELDS } from '@/utils/productFields'
+  const emits = defineEmits(['sendImg'])
+  const props = withDefaults(
+    defineProps<{
+      /** 产品行。可以是 BI 直连的行（中文 key）、PB 的 bi_rows 记录（snake_case 列），或带 data 快照的记录 */
+      product: Record<string, unknown>
+      // 字段定义（用于字段显示标签），默认使用共享的产品字段
+      headers?: ProductHeader[]
+      /** 损耗测算快照（回写快照优先、实时兜底，口径见 approvalPage）。有值时「基本信息」上方渲染测算块（LossCalcResult，详情页同款） */
+      lossCalc?: LossCalcSnapshot | null
+      /** 单据 relation（BI 行 id）：「去测算」按钮按 /lossCalc?id= 跳转用；为空时按钮禁用 */
+      calcRelation?: string
+    }>(),
+    { headers: () => PRODUCT_HEADERS },
+  )
 
-const view = computed(() => toProductView(props.product))
+  const view = computed(() => toProductView(props.product))
 
-/* ==================== 字段显示设置（可选显示哪些字段） ==================== */
+  /* ==================== 字段显示设置（可选显示哪些字段） ==================== */
 
-/**
- * 字段显隐是**用户级偏好**，与「产品详情」（GoodsInfo.vue）**共用同一份**
- * （stores/user 的 goodsFieldVisibility）。
- *
- * 为什么共用而不是另开一个键：两处展示的是同一条产品的同一批字段，默认口径也一致
- * （都默认全显示，SKU 这类关键字段不会莫名其妙消失）；各存一份的话，
- * "在详情里关掉的字段，卡片里还显示着"——用户只会当成 bug。
- * 存量字段的存法照搬那边：**只存与默认值（显示）不同的项**，内容就是 `{ 字段: false }`。
- */
-const userStore = useUserStore()
-const settingsOpen = ref(false)
-const colVisible = ref<Record<string, boolean>>({})
-
-/**
- * 高亮开关。与显隐同住一个偏好对象、但存法**相反**：
- * 显隐默认是"显示"（只存关掉的），高亮默认是"不高亮"（只存勾上的）。
- * 与「产品详情」（GoodsInfo.vue）共用同一份 goodsFieldHighlight —— 那边是给表格列加粗，
- * 这边是给卡片上的字段套一片橙黄底，勾一处两处都生效。
- */
-const colHighlight = ref<Record<string, boolean>>({})
-
-/** 默认显示；偏好里只存**被关掉**的 */
-function isVisible(key: string): boolean {
-  return colVisible.value[key] ?? true
-}
-
-/** 默认不高亮；偏好里只存**被勾上**的 */
-function isHighlighted(key: string): boolean {
-  return colHighlight.value[key] === true
-}
-
-/** 只收布尔值：偏好来自服务端，可能被手改成别的类型 */
-function booleanMapOf(saved: unknown): Record<string, boolean> {
-  const next: Record<string, boolean> = {}
-  if (!saved || typeof saved !== 'object') return next
-  for (const [key, value] of Object.entries(saved)) {
-    if (typeof value === 'boolean') next[key] = value
-  }
-  return next
-}
-
-/** 用服务端偏好覆盖默认值；数据异常（非对象 / 非布尔）时忽略 */
-function applyPreferences() {
-  colVisible.value = booleanMapOf(userStore.preferences.goodsFieldVisibility)
-  colHighlight.value = booleanMapOf(userStore.preferences.goodsFieldHighlight)
-}
-// 偏好是异步读回来的（loadPreferences），到位后再覆盖一次；immediate 兼顾首帧
-watch(
-  () => [userStore.preferences.goodsFieldVisibility, userStore.preferences.goodsFieldHighlight],
-  applyPreferences,
-  { deep: true, immediate: true },
-)
-
-/**
- * 落库：**遍历完整字段清单**（PRODUCT_FIELDS）算 diff —— 与 GoodsInfo 的写法逐字一致。
- *
- * 两边写的是**同一个键的整个对象**（savePreferences 只做浅合并），清单不一致的话，
- * 这边保存会把那边关掉的字段又抹回来（"设置存了又自己变回去"）。
- */
-function persistPreferences() {
-  const visibleDiff: Record<string, boolean> = {}
-  // 高亮同样**遍历完整清单**再写整个对象：只写自己勾的那些，会把 GoodsInfo 里勾的抹掉
-  const highlightDiff: Record<string, boolean> = {}
-  for (const f of PRODUCT_FIELDS) {
-    const v = colVisible.value[f.key]
-    if (typeof v === 'boolean' && v !== true) visibleDiff[f.key] = v
-    if (isHighlighted(f.key)) highlightDiff[f.key] = true
-  }
-  userStore.savePreferences({
-    goodsFieldVisibility: visibleDiff,
-    goodsFieldHighlight: highlightDiff,
-  }).catch(error => {
-    console.error('[ProductInfoCard] 保存字段设置失败:', error)
-  })
-}
-
-/** 连点开关会高频触发，防抖后落库一次 */
-let saveTimer: ReturnType<typeof setTimeout> | undefined
-function scheduleSave() {
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    saveTimer = undefined
-    persistPreferences()
-  }, 400)
-}
-onBeforeUnmount(() => {
-  /*
-   * ⚠️ 还在防抖窗口里就卸载（改完设置立刻切走 / 关掉抽屉）时必须立刻落库：
-   * 只 clearTimeout 等于把这次改动直接丢掉，而用户以为"改完就存上了"。
+  /**
+   * 字段显隐是**用户级偏好**，与「产品详情」（GoodsInfo.vue）**共用同一份**
+   * （stores/user 的 goodsFieldVisibility）。
+   *
+   * 为什么共用而不是另开一个键：两处展示的是同一条产品的同一批字段，默认口径也一致
+   * （都默认全显示，SKU 这类关键字段不会莫名其妙消失）；各存一份的话，
+   * "在详情里关掉的字段，卡片里还显示着"——用户只会当成 bug。
+   * 存量字段的存法照搬那边：**只存与默认值（显示）不同的项**，内容就是 `{ 字段: false }`。
    */
-  if (saveTimer !== undefined) {
+  const userStore = useUserStore()
+  const settingsOpen = ref(false)
+  const colVisible = ref<Record<string, boolean>>({})
+
+  /**
+   * 高亮开关。与显隐同住一个偏好对象、但存法**相反**：
+   * 显隐默认是"显示"（只存关掉的），高亮默认是"不高亮"（只存勾上的）。
+   * 与「产品详情」（GoodsInfo.vue）共用同一份 goodsFieldHighlight —— 那边是给表格列加粗，
+   * 这边是给卡片上的字段套一片橙黄底，勾一处两处都生效。
+   */
+  const colHighlight = ref<Record<string, boolean>>({})
+
+  /** 默认显示；偏好里只存**被关掉**的 */
+  function isVisible (key: string): boolean {
+    return colVisible.value[key] ?? true
+  }
+
+  /** 默认不高亮；偏好里只存**被勾上**的 */
+  function isHighlighted (key: string): boolean {
+    return colHighlight.value[key] === true
+  }
+
+  /** 只收布尔值：偏好来自服务端，可能被手改成别的类型 */
+  function booleanMapOf (saved: unknown): Record<string, boolean> {
+    const next: Record<string, boolean> = {}
+    if (!saved || typeof saved !== 'object') return next
+    for (const [key, value] of Object.entries(saved)) {
+      if (typeof value === 'boolean') next[key] = value
+    }
+    return next
+  }
+
+  /** 用服务端偏好覆盖默认值；数据异常（非对象 / 非布尔）时忽略 */
+  function applyPreferences () {
+    colVisible.value = booleanMapOf(userStore.preferences.goodsFieldVisibility)
+    colHighlight.value = booleanMapOf(userStore.preferences.goodsFieldHighlight)
+  }
+  // 偏好是异步读回来的（loadPreferences），到位后再覆盖一次；immediate 兼顾首帧
+  watch(
+    () => [userStore.preferences.goodsFieldVisibility, userStore.preferences.goodsFieldHighlight],
+    applyPreferences,
+    { deep: true, immediate: true },
+  )
+
+  /**
+   * 落库：**遍历完整字段清单**（PRODUCT_FIELDS）算 diff —— 与 GoodsInfo 的写法逐字一致。
+   *
+   * 两边写的是**同一个键的整个对象**（savePreferences 只做浅合并），清单不一致的话，
+   * 这边保存会把那边关掉的字段又抹回来（"设置存了又自己变回去"）。
+   */
+  function persistPreferences () {
+    const visibleDiff: Record<string, boolean> = {}
+    // 高亮同样**遍历完整清单**再写整个对象：只写自己勾的那些，会把 GoodsInfo 里勾的抹掉
+    const highlightDiff: Record<string, boolean> = {}
+    for (const f of PRODUCT_FIELDS) {
+      const v = colVisible.value[f.key]
+      if (typeof v === 'boolean' && v !== true) visibleDiff[f.key] = v
+      if (isHighlighted(f.key)) highlightDiff[f.key] = true
+    }
+    userStore.savePreferences({
+      goodsFieldVisibility: visibleDiff,
+      goodsFieldHighlight: highlightDiff,
+    }).catch(error => {
+      console.error('[ProductInfoCard] 保存字段设置失败:', error)
+    })
+  }
+
+  /** 连点开关会高频触发，防抖后落库一次 */
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+  function scheduleSave () {
     clearTimeout(saveTimer)
-    saveTimer = undefined
-    persistPreferences()
+    saveTimer = setTimeout(() => {
+      saveTimer = undefined
+      persistPreferences()
+    }, 400)
   }
-})
+  onBeforeUnmount(() => {
+    /*
+     * ⚠️ 还在防抖窗口里就卸载（改完设置立刻切走 / 关掉抽屉）时必须立刻落库：
+     * 只 clearTimeout 等于把这次改动直接丢掉，而用户以为"改完就存上了"。
+     */
+    if (saveTimer !== undefined) {
+      clearTimeout(saveTimer)
+      saveTimer = undefined
+      persistPreferences()
+    }
+  })
 
-function toggleVisible(key: string) {
-  colVisible.value = { ...colVisible.value, [key]: !isVisible(key) }
-  scheduleSave()
-}
+  function toggleVisible (key: string) {
+    colVisible.value = { ...colVisible.value, [key]: !isVisible(key) }
+    scheduleSave()
+  }
 
-/** 高亮 = 卡片上这个字段套一片橙黄底（只影响观感，不影响取值） */
-function toggleHighlight(key: string) {
-  colHighlight.value = { ...colHighlight.value, [key]: !isHighlighted(key) }
-  scheduleSave()
-}
+  /** 高亮 = 卡片上这个字段套一片橙黄底（只影响观感，不影响取值） */
+  function toggleHighlight (key: string) {
+    colHighlight.value = { ...colHighlight.value, [key]: !isHighlighted(key) }
+    scheduleSave()
+  }
 
-/** 恢复默认 = 清空"被关掉的"与"被勾上的"记录（读取侧落到「全部显示、全部不高亮」） */
-function resetVisibleSettings() {
-  colVisible.value = {}
-  colHighlight.value = {}
-  scheduleSave()
-}
+  /** 恢复默认 = 清空"被关掉的"与"被勾上的"记录（读取侧落到「全部显示、全部不高亮」） */
+  function resetVisibleSettings () {
+    colVisible.value = {}
+    colHighlight.value = {}
+    scheduleSave()
+  }
 
-/** 当前展示的字段数（设置面板上的计数，只算分组里的字段） */
-const visibleFieldCount = computed(() =>
-  PRODUCT_GROUPS.reduce((n, g) => n + panelKeysOf(g).filter(isVisible).length, 0))
+  /** 当前展示的字段数（设置面板上的计数，只算分组里的字段） */
+  const visibleFieldCount = computed(() =>
+    PRODUCT_GROUPS.reduce((n, g) => n + panelKeysOf(g).filter(isVisible).length, 0))
 
-/**
- * 实际渲染的分组：组内字段先按显隐过滤，**整组字段都被关掉时这一组连标题一起收掉** ——
- * 否则卡片上会留下一串空分组，看着像加载失败。
- * 右侧独立块（asideKeys）也按显隐过滤：主体全关但汇总指标还开着时，组要保留。
- */
-const visibleGroups = computed(() => PRODUCT_GROUPS
-  .map(g => ({ ...g, keys: g.keys.filter(isVisible), asideKeys: (g.asideKeys ?? []).filter(isVisible) }))
-  .filter(g => g.keys.length > 0 || g.asideKeys.length > 0))
-
-/**
- * 右侧独立块的字段（visibleGroups 里已按显隐过滤）：没配置或全被关掉时组内不切左右，
- * 布局回落成一整列 —— 模板靠 `asideOf(group).length` 决定是否套 --split。
- */
-function asideOf(group: { asideKeys?: string[] }): string[] {
-  return group.asideKeys ?? []
-}
-
-/**
- * 设置面板（与整组拖拽）平铺一组的字段清单：主体在前、右侧独立块殿后。
- * 面板不区分左右块 —— 显隐 / 高亮是按字段的，与它在卡片上的哪一块无关。
- */
-function panelKeysOf(group: { keys: string[], asideKeys?: string[] }): string[] {
-  return [...group.keys, ...(group.asideKeys ?? [])]
-}
-
-/**
- * 卡片上按行渲染：分组可以再分小节（账龄分布的「数量 / 金额」），没有小节的组就是一整行。
- * 模板因此只写一套字段块，分行规则全在这里。
- *
- * 小节里的字段必须再按**过滤后的** group.keys 过一遍：被用户关掉的字段不能借小节漏回来。
- */
-function rowsOf(group: { keys: string[], sections?: ProductGroupSection[] }): { label: string, keys: string[] }[] {
-  if (!group.sections?.length) return [{ label: '', keys: group.keys }]
-  return group.sections
-    .map(s => ({ label: s.label, keys: s.keys.filter(k => group.keys.includes(k)) }))
-    .filter(r => r.keys.length > 0)
-}
-
-/**
- * 小节内字段名：去掉「[数量]」「（金额）」这类单位后缀。
- *
- * 行标题已经写明是数量还是金额，每格再带一遍只会把标签撑长、逼着换行；
- * 设置面板仍用带后缀的原名（那边是平铺的，没有行标题可依）。
- */
-function cellLabelOf(key: string): string {
-  const title = labelOf(key).replace(/[[（(](?:数量|金额)[\]）)]/g, '').trim()
-  /*
-   * 同一个库龄区间在 BI 里两种写法：数量那列写「1年以上」、金额那列写「一年以上」。
-   * 两行并排放在同一张卡上，差一个字读者会以为是两个区间 —— 卡片上统一成「1年以上」；
-   * 字段 key、设置面板、导出仍是原写法。
+  /**
+   * 实际渲染的分组：组内字段先按显隐过滤，**整组字段都被关掉时这一组连标题一起收掉** ——
+   * 否则卡片上会留下一串空分组，看着像加载失败。
+   * 右侧独立块（asideKeys）也按显隐过滤：主体全关但汇总指标还开着时，组要保留。
    */
-  const normalized = title.replace(/^一年以上/, '1年以上')
-  return normalized || labelOf(key)
-}
+  const visibleGroups = computed(() => PRODUCT_GROUPS
+    .map(g => ({ ...g, keys: g.keys.filter(isVisible), asideKeys: (g.asideKeys ?? []).filter(isVisible) }))
+    .filter(g => g.keys.length > 0 || g.asideKeys.length > 0))
 
-/** 该字段在本产品上有没有值（设置面板里标出来：开着但没值，不是设置没生效） */
-function hasValueOf(key: string): boolean {
-  const v = view.value[key]
-  return v != null && v !== ''
-}
-
-function showImg() {
-  emits('sendImg', String(view.value['图片链接']))
-}
-// 拖拽整个分组：打包该组所有字段（右侧独立块的也一起带走，见 panelKeysOf）
-function onGroupDragStart(
-  e: DragEvent,
-  group: { label: string, icon: string, keys: string[], asideKeys?: string[] },
-) {
-  const dt = e.dataTransfer
-  if (!dt) return
-  const item: DroppedItem = {
-    type: 'group',
-    group: {
-      label: group.label,
-      icon: group.icon,
-      fields: panelKeysOf(group).map(key => ({
-        key,
-        title: labelOf(key),
-        value: valueOf(key),
-      })),
-    },
+  /**
+   * 右侧独立块的字段（visibleGroups 里已按显隐过滤）：没配置或全被关掉时组内不切左右，
+   * 布局回落成一整列 —— 模板靠 `asideOf(group).length` 决定是否套 --split。
+   */
+  function asideOf (group: { asideKeys?: string[] }): string[] {
+    return group.asideKeys ?? []
   }
-  dt.setData('application/json', JSON.stringify(item))
-  dt.effectAllowed = 'copy'
-}
 
-// 字段显示标签：优先使用字段定义里的 title
-function labelOf(key: string): string {
-  return props.headers.find(h => h.key === key)?.title ?? key
-}
+  /**
+   * 设置面板（与整组拖拽）平铺一组的字段清单：主体在前、右侧独立块殿后。
+   * 面板不区分左右块 —— 显隐 / 高亮是按字段的，与它在卡片上的哪一块无关。
+   */
+  function panelKeysOf (group: { keys: string[], asideKeys?: string[] }): string[] {
+    return [...group.keys, ...(group.asideKeys ?? [])]
+  }
 
-// 字段显示值：空值显示 —，数字加千分位；小数最多留两位（8.333 → 8.33，整数不补零）
-function valueOf(key: string): string {
-  const v = view.value[key]
-  if (v == null || v === '') return '—'
-  if (typeof v === 'number') return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
-  return String(v)
-}
+  /**
+   * 卡片上按行渲染：分组可以再分小节（账龄分布的「数量 / 金额」），没有小节的组就是一整行。
+   * 模板因此只写一套字段块，分行规则全在这里。
+   *
+   * 小节里的字段必须再按**过滤后的** group.keys 过一遍：被用户关掉的字段不能借小节漏回来。
+   */
+  function rowsOf (group: { keys: string[], sections?: ProductGroupSection[] }): { label: string, keys: string[] }[] {
+    if (!group.sections?.length) return [{ label: '', keys: group.keys }]
+    return group.sections
+      .map(s => ({ label: s.label, keys: s.keys.filter(k => group.keys.includes(k)) }))
+      .filter(r => r.keys.length > 0)
+  }
 
-// 销售状态对应的 chip 颜色
-function statusColor(s: unknown): string {
-  switch (s) {
-    case '在售': {
-      return 'success'
+  /**
+   * 小节内字段名：去掉「[数量]」「（金额）」这类单位后缀。
+   *
+   * 行标题已经写明是数量还是金额，每格再带一遍只会把标签撑长、逼着换行；
+   * 设置面板仍用带后缀的原名（那边是平铺的，没有行标题可依）。
+   */
+  function cellLabelOf (key: string): string {
+    const title = labelOf(key).replace(/[[（(](?:数量|金额)[\]）)]/g, '').trim()
+    /*
+     * 同一个库龄区间在 BI 里两种写法：数量那列写「1年以上」、金额那列写「一年以上」。
+     * 两行并排放在同一张卡上，差一个字读者会以为是两个区间 —— 卡片上统一成「1年以上」；
+     * 字段 key、设置面板、导出仍是原写法。
+     */
+    const normalized = title.replace(/^一年以上/, '1年以上')
+    return normalized || labelOf(key)
+  }
+
+  /** 该字段在本产品上有没有值（设置面板里标出来：开着但没值，不是设置没生效） */
+  function hasValueOf (key: string): boolean {
+    const v = view.value[key]
+    return v != null && v !== ''
+  }
+
+  function showImg () {
+    emits('sendImg', String(view.value['图片链接']))
+  }
+  // 拖拽整个分组：打包该组所有字段（右侧独立块的也一起带走，见 panelKeysOf）
+  function onGroupDragStart (
+    e: DragEvent,
+    group: { label: string, icon: string, keys: string[], asideKeys?: string[] },
+  ) {
+    const dt = e.dataTransfer
+    if (!dt) return
+    const item: DroppedItem = {
+      type: 'group',
+      group: {
+        label: group.label,
+        icon: group.icon,
+        fields: panelKeysOf(group).map(key => ({
+          key,
+          title: labelOf(key),
+          value: valueOf(key),
+        })),
+      },
     }
-    case '停售': {
-      return 'grey'
-    }
-    case '清仓': {
-      return 'warning'
-    }
-    case '新品': {
-      return 'info'
-    }
-    default: {
-      return 'primary'
+    dt.setData('application/json', JSON.stringify(item))
+    dt.effectAllowed = 'copy'
+  }
+
+  // 字段显示标签：优先使用字段定义里的 title
+  function labelOf (key: string): string {
+    return props.headers.find(h => h.key === key)?.title ?? key
+  }
+
+  // 字段显示值：空值显示 —，数字加千分位；小数最多留两位（8.333 → 8.33，整数不补零）
+  function valueOf (key: string): string {
+    const v = view.value[key]
+    if (v == null || v === '') return '—'
+    if (typeof v === 'number') return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+    return String(v)
+  }
+
+  // 销售状态对应的 chip 颜色
+  function statusColor (s: unknown): string {
+    switch (s) {
+      case '在售': {
+        return 'success'
+      }
+      case '停售': {
+        return 'grey'
+      }
+      case '清仓': {
+        return 'warning'
+      }
+      case '新品': {
+        return 'info'
+      }
+      default: {
+        return 'primary'
+      }
     }
   }
-}
 </script>
 
 <style scoped lang="scss">
@@ -570,6 +638,13 @@ $product-card-bottom: 16px;
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* 分组块：底色/圆角走设计令牌（tokens.scss）—— 原来是 isDark ? '#121212' : '#F6F6F6' 的模板三元，
+ * 改令牌后模板不再持有主题分支，深浅色自动跟随 */
+.group-block {
+  background: var(--app-group-bg);
+  border-radius: var(--app-radius-md);
+}
+
 /*
  * 组内容容器：默认纵向排（与原来 ga-2 的 flex column 等价）；
  * 配了 asideKeys 的组切横向 —— 逐月明细在左（group-main 弹性吃掉剩余宽度），
@@ -599,14 +674,15 @@ $product-card-bottom: 16px;
   min-width: 0;
 }
 
-/* 右份：纵向排字段（column + stretch 两格等宽对齐），padding-left 让内容离分割线留出距离 */
+/* 右份：纵向排字段（column + stretch 两格等宽对齐），padding-left 让内容离分割线留出距离；
+ * 分割线走令牌描边色（原来模板 :style 按 isDark 绑） */
 .group-aside {
   display: flex;
   flex-direction: column;
   gap: 8px;
   flex: 0 0 auto;
   padding-left: 12px;
-  border-left: 1px solid;
+  border-left: 1px solid var(--app-card-border);
 }
 
 /* 与字段名那行（12px）对齐，标题才不会浮在上下两块中间 */

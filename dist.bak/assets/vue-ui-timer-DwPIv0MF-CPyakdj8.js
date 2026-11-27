@@ -1,0 +1,66 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/PackageVersion-oJIULP4E-C7aagxGc.js","assets/vue.runtime.esm-bundler-ehAiHVja.js","assets/rolldown-runtime-B0Z9INg1.js","assets/rolldown-runtime-DK3Fl9T5-DK3Fl9T5.js"])))=>i.map(i=>d[i]);
+import{$t as e,C as t,Ct as n,F as r,K as i,M as a,O as o,Q as s,S as c,Tt as l,U as u,Y as d,b as f,en as p,ht as m,jt as h,k as ee,rn as g,st as te,x as ne,y as _,z as v,zt as y}from"./vue.runtime.esm-bundler-ehAiHVja.js";import{Ci as re}from"./index-UsUIZiv-.js";import{t as b}from"./rolldown-runtime-DK3Fl9T5-DK3Fl9T5.js";import{B as ie,E as ae,Rt as x}from"./lib-BaWaqwnJ-C8RLxquG.js";import{t as S}from"./_plugin-vue_export-helper-BDNMzG2s-BDNMzG2s.js";import{n as C}from"./BaseIcon-CQFjKDhE-CC84hde9.js";import{t as oe}from"./useNestedProp-ri-deXpG-wtqmWd6N.js";import{n as se}from"./Title-DlhGIAWX-BQxsyddS.js";import{n as ce,t as le}from"./useHints-C-TwxM0Y-B-SWfr6U.js";import{t as ue}from"./useConfig-DsyqxkCV-_S056hp9.js";import{t as de}from"./canvas-lib-22VpOI4_-BkjwJVA5.js";import{t as fe}from"./useResponsive-CENUxfEL-CENUxfEL.js";import{t as pe}from"./DefGrad-DKMq1REY-CmoZM8Nt.js";import{t as me}from"./useChartAccessibility-DOMuYJfm-Bj2jgkPQ.js";r(),y(),m();var he=class{constructor(e,t,n,r=!0,i=!0){this.interval=t,this.elapsed=0,this.isPaused=!1;let a=new Blob([`
+            let interval;
+            let elapsed = 0;
+            let paused = false;
+            let startTime;
+            let tickInterval;
+
+            onmessage = function(e) {
+                const { action, data } = e.data;
+
+                switch(action) {
+                    case 'start':
+                        clearInterval(interval);
+                        startTime = Date.now();
+                        tickInterval = data.interval;
+                        elapsed = 0;
+                        paused = false;
+                        interval = setInterval(() => {
+                            elapsed += tickInterval;
+                            postMessage({ elapsed, timestamp: Date.now() });
+                        }, tickInterval);
+                        break;
+                    
+                    case 'pause':
+                        paused = true;
+                        clearInterval(interval);
+                        elapsed = Date.now() - startTime;
+                        break;
+
+                    case 'resume':
+                        if (paused) {
+                            startTime = Date.now() - elapsed;
+                            interval = setInterval(() => {
+                                elapsed += tickInterval;
+                                postMessage({ elapsed, timestamp: Date.now() });
+                            }, tickInterval);
+                        }
+                        paused = false;
+                        break;
+
+                    case 'stop':
+                        clearInterval(interval);
+                        elapsed = 0;
+                        postMessage({ elapsed });
+                        break;
+
+                    case 'reset':
+                        elapsed = 0;
+                        clearInterval(interval);
+                        postMessage({ elapsed });
+                        break;
+
+                    case 'lap':
+                        postMessage({
+                            elapsed,
+                            timestamp: Date.now(),
+                            action: 'lap'
+                        });
+                        break;
+
+                    default:
+                        break;
+                }
+            };
+        `],{type:`application/javascript`}),o=URL.createObjectURL(a),s;try{s=new Worker(o)}finally{URL.revokeObjectURL(o)}let c=!1,l=new Set,u=e=>{c||s.postMessage(e)};this.destroy=()=>{c||(c=!0,l.forEach(e=>s.removeEventListener(`message`,e)),l.clear(),s.onmessage=null,s.onerror=null,s.terminate())};function d(e){let t=Math.floor(e/1e3),n=Math.floor(e%1e3/10),a=Math.floor(t/3600),o=Math.floor(t%3600/60),s=t%60,c=``;return i&&(c+=String(a).padStart(2,`0`)+`:`),c+=String(o).padStart(2,`0`)+`:`,c+=String(s).padStart(2,`0`),r&&(c+=`.`+String(n).padStart(2,`0`)),c}this.start=()=>{this.isPaused=!1,u({action:`start`,data:{interval:this.interval}})},this.pause=()=>{this.isPaused?this.resume():(this.isPaused=!0,u({action:`pause`}))},this.resume=()=>{this.isPaused&&=(u({action:`resume`}),!1)},this.stop=()=>{u({action:`stop`}),this.isPaused=!1},this.reset=()=>{u({action:`reset`}),this.elapsed=0,this.isPaused=!1},this.restart=()=>{this.stop(),this.start()},this.lap=()=>new Promise(e=>{u({action:`lap`});let t=n=>{if(l.delete(t),c)return;let{elapsed:r,timestamp:i,action:a}=n.data;if(a===`lap`){let t=d(r);e({timestamp:i||0,elapsed:r,formatted:t})}};c||(l.add(t),s.addEventListener(`message`,t,{once:!0}))}),s.onmessage=t=>{if(c)return;let{elapsed:n,timestamp:r}=t.data;this.elapsed=n,e({timestamp:r||0,elapsed:this.elapsed,formatted:d(this.elapsed)})},s.onerror=e=>{c||n&&n(e)}}},w=b({default:()=>T}),ge=[`xmlns`,`viewBox`],_e=[`width`,`height`],ve={key:1},ye=[`cx`,`cy`,`r`,`fill`,`stroke`,`stroke-width`],be=[`d`,`stroke`,`stroke-width`],xe=[`r`,`fill`,`stroke`,`stroke-width`],Se=[`r`,`fill`,`stroke`,`stroke-width`],Ce=[`x`,`y`],we={key:5},Te=[`x`,`y`,`font-size`,`fill`,`font-weight`],Ee={key:0,class:`vue-ui-timer-controls`},De=[`title`],Oe=[`title`],ke=[`title`],Ae=[`title`],je=[`title`],T=S({__name:`vue-ui-timer`,props:{config:{type:Object,default(){return{}}}},emits:[`start`,`pause`,`reset`,`restart`,`lap`],setup(r,{expose:m,emit:y}){let b=ee(()=>re(()=>import(`./PackageVersion-oJIULP4E-C7aagxGc.js`).then(e=>e.t),__vite__mapDeps([0,1,2,3]))),{vue_ui_timer:S}=ue(),w=r,T=y,E=n(null),D=n(null),O=n(null),k=l(null),A=l(null),j=n(ae()),M=n(0);i(()=>{N()});function N(){if(P.value.responsive){let e=de(()=>{let{width:e,height:t}=fe({chart:E.value,title:P.value.style.title.text?D.value:null,legend:O.value});requestAnimationFrame(()=>{B.value.width=e,B.value.height=t,P.value.responsiveProportionalSizing?(B.value.tracker.core=x({relator:Math.min(e,t),adjuster:P.value.style.width,source:6*I.value.radiusRatio,threshold:1,fallback:1}),B.value.tracker.aura=x({relator:Math.min(e,t),adjuster:P.value.style.width,source:12*I.value.aura.radiusRatio,threshold:1,fallback:1}),B.value.label=x({relator:Math.min(e,t),adjuster:P.value.style.width,source:F.value.label.fontSize,threshold:10,fallback:10})):B.value.label=F.value.label.fontSize})});k.value&&(A.value&&k.value.unobserve(A.value),k.value.disconnect()),k.value=new ResizeObserver(e),A.value=E.value.parentNode,k.value.observe(A.value)}}u(()=>{H.destroy(),k.value&&(A.value&&k.value.unobserve(A.value),k.value.disconnect())});let P=_({get:()=>z(),set:e=>e}),F=_(()=>P.value.stopwatch),I=_(()=>P.value.stopwatch.tracker),L=_(()=>P.value.stopwatch.legend);ce({config:()=>P.value,dataset:()=>[],component:`VueUiTimer`,rules:[le.noHint]});let R=_(()=>P.value.useCursorPointer),{svgRef:Me}=me({config:P.value.style.title});function z(){return oe({userConfig:w.config,defaultConfig:S})}te(()=>w.config,e=>{P.value=z(),N(),M.value+=1},{deep:!0});let Ne=_(()=>{if(F.value.showHours&&F.value.showHundredth)return`00:00:00.00`;if(F.value.showHours&&!F.value.showHundredth)return`00:00:00`;if(!F.value.showHours&&F.value.showHundredth)return`00:00.00`;if(!F.value.showHours&&!F.value.showHundredth)return`00:00`}),B=n({height:P.value.style.height,width:P.value.style.width,tracker:{core:6*I.value.radiusRatio,aura:12*I.value.aura.radiusRatio},label:F.value.label.fontSize}),V=n(0),H=new he(e=>Pe(e),10,``,F.value.showHundredth,F.value.showHours),U=n(!0),W=n(!1),G=n(!1);function K(){T(`start`),U.value&&H.start(),U.value=!1,W.value=!0}function q(){W.value&&=(T(`reset`),H.stop(),X.value=[],U.value=!0,!1)}function J(){G.value=!G.value,T(`pause`,V.value),H.pause()}function Y(){W.value&&(G.value=!1,T(`restart`),X.value=[],H.restart())}let X=n([]);async function Z(){if(!W.value||G.value)return;let e=await H.lap();e&&(X.value.push(e),T(`lap`,X.value))}function Pe({timestamp:e,elapsed:t,formatted:n}){V.value={timestamp:e,elapsed:t,formatted:n}}let Q=_(()=>Math.min(B.value.width,B.value.height)/2.5*F.value.track.radiusRatio);function Fe(e,t){return e*(360/(t*1e3))%360}function Ie(e){let t=Math.PI/180*e;return{cx:B.value.width/2+Q.value*Math.cos(t),cy:B.value.height/2+Q.value*Math.sin(t)}}let $=_(()=>{let e=Fe(V.value.elapsed,F.value.cycleSeconds),{cx:t,cy:n}=Ie(e-90),r=+(e>180);return{cx:t||B.value.width/2,cy:n||B.value.height/2-Q.value,largeArcFlag:r,sweepFlag:1}});return m({start:K,pause:J,reset:q,restart:Y,lap:Z}),(n,r)=>(d(),t(`div`,{ref_key:`timerChart`,ref:E,class:`vue-data-ui-component vue-ui-timer`,style:p({fontFamily:P.value.style.fontFamily,width:`100%`,height:P.value.responsive?`100%`:`auto`,textAlign:`center`})},[P.value.style.title.text?(d(),t(`div`,{key:0,ref_key:`chartTitle`,ref:D,style:p({width:`100%`,background:P.value.style.backgroundColor})},[(d(),ne(se,{key:`title_${M.value}`,config:{title:{cy:`title`,...P.value.style.title},subtitle:{cy:`subtitle`,...P.value.style.title.subtitle}}},null,8,[`config`]))],4)):c(``,!0),(d(),t(`svg`,{ref_key:`svgRef`,ref:Me,xmlns:h(ie),viewBox:`0 0 ${B.value.width<=0?10:B.value.width} ${B.value.height<=0?10:B.value.height}`,style:p({maxWidth:`100%`,overflow:`visible`,background:P.value.style.backgroundColor})},[o(h(b)),n.$slots[`chart-background`]?(d(),t(`foreignObject`,{key:0,x:0,y:0,width:B.value.width<=0?10:B.value.width,height:B.value.height<=0?10:B.value.height,style:{pointerEvents:`none`}},[s(n.$slots,`chart-background`,{},void 0,!0)],8,_e)):c(``,!0),I.value.gradient.show?(d(),t(`defs`,ve,[o(pe,{t:`radial`,id:`tracker_gradient_${j.value}`,cx:`50%`,cy:`50%`,r:`50%`,fx:`50%`,fy:`50%`,stops:[[`0%`,I.value.gradient.color,1],[`100%`,I.value.fill,1]]},null,8,[`id`,`stops`])])):c(``,!0),f(`circle`,{cx:B.value.width/2,cy:B.value.height/2,r:Q.value,fill:F.value.track.fill,stroke:F.value.track.stroke,"stroke-width":F.value.track.strokeWidth},null,8,ye),F.value.cycleTrack.show?(d(),t(`path`,{key:2,d:`M ${B.value.width/2},${B.value.height/2-Q.value} A ${Q.value},${Q.value} 0 ${$.value.largeArcFlag},${$.value.sweepFlag} ${$.value.cx},${$.value.cy}`,stroke:F.value.cycleTrack.stroke,"stroke-width":F.value.cycleTrack.strokeWidth,"stroke-linecap":`round`,fill:`none`},null,8,be)):c(``,!0),f(`circle`,v($.value,{r:B.value.tracker.core,fill:I.value.gradient.show?`url(#tracker_gradient_${j.value})`:I.value.fill,stroke:I.value.stroke,"stroke-width":I.value.strokeWidth}),null,16,xe),I.value.aura.show?(d(),t(`circle`,v({key:3},$.value,{r:B.value.tracker.aura,fill:`${I.value.aura.fill}`,opacity:.2,stroke:I.value.aura.stroke,"stroke-width":I.value.aura.strokeWidth}),null,16,Se)):c(``,!0),n.$slots.time?(d(),t(`foreignObject`,{key:4,x:B.value.width/2,y:B.value.height/2,height:`0.1`,width:`0.1`,style:{overflow:`visible`}},[s(n.$slots,`time`,e(a({...V.value,...B.value})),void 0,!0)],8,Ce)):n.$slots.timeSvg?(d(),t(`g`,we,[s(n.$slots,`timeSvg`,e(a({...V.value,...B.value})),void 0,!0)])):(d(),t(`text`,{key:6,x:B.value.width/2,y:B.value.height/2+B.value.label/4,"font-size":B.value.label,"text-anchor":`middle`,fill:F.value.label.color,"font-weight":F.value.label.bold?`bold`:`normal`,style:{"font-variant-numeric":`tabular-nums !important`}},g(V.value.formatted||Ne.value),9,Te))],12,ge)),f(`div`,{ref_key:`chartLegend`,ref:O,style:p({width:`100%`,backgroundColor:L.value.backgroundColor})},[n.$slots.controls?c(``,!0):(d(),t(`div`,Ee,[L.value.buttons.start?(d(),t(`button`,{key:0,title:L.value.buttonTitles.start,onClick:K,class:`vue-ui-timer-button`,style:p({opacity:W.value?.2:1,cursor:W.value?`default`:R.value?`pointer`:`default`})},[o(C,{name:`play`,stroke:L.value.buttons.iconColor},null,8,[`stroke`])],12,De)):c(``,!0),L.value.buttons.pause?(d(),t(`button`,{key:1,title:G.value?L.value.buttonTitles.resume:L.value.buttonTitles.pause,onClick:J,class:`vue-ui-timer-button`,style:p({opacity:W.value?1:.2,cursor:W.value&&R.value?`pointer`:`default`})},[o(C,{name:`pause`,stroke:L.value.buttons.iconColor},null,8,[`stroke`])],12,Oe)):c(``,!0),L.value.buttons.reset?(d(),t(`button`,{key:2,title:L.value.buttonTitles.reset,onClick:q,class:`vue-ui-timer-button`,style:p({opacity:W.value?1:.2,cursor:W.value&&R.value?`pointer`:`default`})},[o(C,{name:`stop`,stroke:L.value.buttons.iconColor},null,8,[`stroke`])],12,ke)):c(``,!0),L.value.buttons.restart?(d(),t(`button`,{key:3,title:L.value.buttonTitles.restart,onClick:Y,class:`vue-ui-timer-button`,style:p({opacity:W.value?1:.2,cursor:W.value&&R.value?`pointer`:`default`})},[o(C,{name:`restart`,stroke:L.value.buttons.iconColor},null,8,[`stroke`])],12,Ae)):c(``,!0),L.value.buttons.lap?(d(),t(`button`,{key:4,title:L.value.buttonTitles.lap,onClick:Z,class:`vue-ui-timer-button`,style:p({opacity:W.value&&!G.value?1:.2,cursor:W.value&&!G.value&&R.value?`pointer`:`default`})},[o(C,{name:`lap`,stroke:L.value.buttons.iconColor},null,8,[`stroke`])],12,je)):c(``,!0)])),s(n.$slots,`controls`,e(a({start:K,pause:J,reset:q,restart:Y,lap:Z,laps:X.value,isRunning:W.value,isPaused:G.value,...V.value})),void 0,!0),s(n.$slots,`laps`,e(a({laps:X.value,lap:Z,isRunning:W.value,isPaused:G.value,...V.value})),void 0,!0)],4)],4))}},[[`__scopeId`,`data-v-3660ed59`]]);export{w as n};

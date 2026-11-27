@@ -1,10 +1,10 @@
 import type { ApprovalChain, ApprovalChainItem, ApprovalFlow } from '@/types/approval'
 import { sendFeishuCard } from '@/api/api'
 import { collectApprovalSteps, collectNotifySteps } from '@/types/approval'
-// 测试闸门（⚠️ 临时，见该文件头）：测试期把所有到达通知**改发**给指定的人
-import { notifyTestRecipient } from '@/utils/notifyGate'
 // 到达通知的纯逻辑（文案 / 位置计算）：不依赖 PB 客户端，能被 tsx 直接跑断言
 import { arrivedFrom, buildArrivalText, previousApprovalText } from '@/utils/arrivalNotice'
+// 测试闸门（⚠️ 临时，见该文件头）：测试期把所有到达通知**改发**给指定的人
+import { notifyTestRecipient } from '@/utils/notifyGate'
 // 纯函数单独成模块（不依赖 PB 客户端），这样它能被 tsx 直接跑断言，见该文件顶部说明
 import { renderNotifyText } from '@/utils/notifyText'
 // 推送规则里的白名单：名单内的人不推送 —— 与定时催办同一份规则、同一个过滤口径

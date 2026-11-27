@@ -10,9 +10,9 @@
  *      会被打进产物、任何人可见；
  *   3) 服务端写的是本机 PB，不受浏览器超时/切页中断影响，可以放心分页拉、分批写。
  *
- * ⚠️ 下面这套归一化逻辑（BI_FIELD_ALIAS / BI_VALUE_MAP / DIMENSION_FIELDS）
- *    在 src/api/api.ts 里还有一份 —— 服务端拿不到 import.meta.env，也没法直接
- *    import 那个模块。**改一处必须同步改另一处**，否则前端显示的字段名和库里存的会对不上。
+ * ⚠️ BI_VALUE_MAP 的**唯一来源**是 src/utils/productFields.ts（前端消费方
+ *    —— workStream 固定筛选、setDatas/detail 的值判断——都按它转出来的中文取值）。
+ *    服务端这份必须与它保持一致：库里存的值若有两种写法，唯一键和页面筛选全会失灵。
  */
 
 // 配置统一从 server/config.ts 取：所有 env 只在那里读一次、默认值只有那一份
@@ -176,28 +176,35 @@ const BI_FIELD_ALIAS: Record<string, string> = {
   '一年以上(金额)': '一年以上[365+](金额)',
 }
 
-/** 见 src/api/api.ts 的同名表，必须保持一致 */
-const BI_VALUE_MAP: Record<string, Record<string, string>> = {
+/** 见 src/utils/productFields.ts 的同名表，必须保持一致 */
+/** 导出供 uploadRows 与一次性修复脚本共用：值口径必须只有这一份 */
+export const BI_VALUE_MAP: Record<string, Record<string, string>> = {
   是否属于灯具: { 灯具: '是', 非灯具: '否' },
   /*
-   * 呆滞：统一成 **0 = 呆滞 / 1 = 无需评估（未呆滞）**。
+   * 待评估：统一成 **待评估 / 无需评估** 两个中文词（值本身就是可读的，不再折算成 0/1）。
    *
-   * ⚠️ 这张表的键是**BI 返回的原始列名**（查表处是 `BI_VALUE_MAP[f.name]`），
-   *    与前端同名表（键是页面字段名）不同 —— 名字按 BI 的叫法写。
+   * ⚠️ 这列**参与唯一键**（SYNC_KEY_FIELDS 的最后一段），库里必须只有一种写法：
+   *    历史取值 0/1（呆滞/未呆滞时代）在这里转成中文 —— 库里存 '0'/'1' 会让
+   *    workStream 固定筛选（is_dead = '待评估'）查 0 行、setDatas/detail 的
+   *    '待评估' 判断全部失效（PB 不报错，只返回空，极难排查）。
    *
-   * 为什么必须有：这列**参与唯一键**（SYNC_KEY_FIELDS 的最后一段），
-   * 不归一化就会把「待评估」这种原文直接拼进键里，与库里的 '0'/'1' 对不上。
+   * 与前端唯一来源 src/utils/productFields.ts 的 BI_VALUE_MAP 同款：BI 返回的
+   * 0/1 与 Excel 原文「待评估/无需评估」在这里汇成同一种写法。
    */
-  是否属于待评估库存: { 待评估: '0', 无需评估: '1', 呆滞: '0', 未呆滞: '1', 是: '0', 否: '1' },
+  是否属于待评估库存: {
+    待评估: '待评估', 无需评估: '无需评估',
+    呆滞: '待评估', 未呆滞: '无需评估', 是: '待评估', 否: '无需评估',
+    0: '待评估', 1: '无需评估',
+  },
 }
 
 /**
- * 65 个业务列的中文列名 → PB 列名的映射，唯一来源是 src/utils/biRowFields.ts。
+ * 70 个业务列的中文列名 → PB 列名的映射，唯一来源是 src/utils/biRowFields.ts。
  *
  * 表结构（pocketbase/pb_migrations/1789660100_updated_bi_rows.js）由
  * scripts/gen-bi-rows-migration.ts 从**同一份映射**生成，所以两边不会对不上。
  *
- * ⚠️ biRowFields.ts 在模块加载时会跑几组断言（字段数 65、类型分布 22/43、
+ * ⚠️ biRowFields.ts 在模块加载时会跑几组断言（字段数 70、类型分布 22/48、
  * 与 productFields.ts 逐一对应），有问题会直接抛错 —— 服务启动时就能发现，
  * 而不是等同步把数据写歪了才发现。
  *
@@ -523,7 +530,7 @@ export interface DedupeResult {
  * 比较「内容是否一致」时要忽略的键。
  *
  * `id` 是**同步过程补的行号**（normalizeBiRows 与 parseExcelSheet 都会加），
- * 不属于 65 个业务字段，而且**每次拉取都会变**（BI 翻页不稳定，同一逻辑行
+ * 不属于 70 个业务字段，而且**每次拉取都会变**（BI 翻页不稳定，同一逻辑行
  * 每次落在不同位置）。不排除它会同时踩两个坑：
  *   1) 判重：BI 翻页重复返回的同一行会被算成「同键不同内容」的**冲突**，
  *      而它们除 id 外逐列一致，属于可以安全丢弃的重复 ——
@@ -645,7 +652,7 @@ export interface UpsertResult {
  * 把「唯一键 → 行」写进 bi_rows：读现有 → 只比 data 字段 → 新增 / 更新（可选删除）。
  *
  * 为什么只比 `data`：其余列（sku / 平台 / 部门 …）都是从 data 派生出来的，
- * data 没变就整行没变 —— 不用去比 65 列，重复同步几乎零写入。
+ * data 没变就整行没变 —— 不用去比 70 列，重复同步几乎零写入。
  *
  * @param opts.dryRun 只算差异不写库（读是只读的，没有副作用）
  * @param opts.prune  删除「库里存在但本批没有」的行。**默认 false**：删数据是破坏性的，
@@ -984,13 +991,28 @@ export async function uploadRows (
   const dryRun = opts.dryRun === true
   const fetched = rawRows.length
 
+  /*
+   * 值归一：Excel 路径必须与 BI 拉取路径（fetchBiRows 的 normalize 层）**共用同一张
+   * BI_VALUE_MAP**。Excel 单元格与 BI 返回的写法（0/1、呆滞、待评估……）不归一就会
+   * 原样进 is_dead 列与 sync_key —— 与库里统一的「待评估 / 无需评估」对不上，之后
+   * 每次同步都会「新增一整套 + 库里的行全部 orphan」（2026-11-24 全库 8412 行旧键的来历）。
+   * 这正是本文件反复强调的原则：两条路的判等规则必须出自同一处。
+   */
+  const normalizedRows = rawRows.map(r => {
+    const item: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(r)) {
+      item[k] = BI_VALUE_MAP[k]?.[String(v)] ?? v
+    }
+    return item
+  })
+
   // 上传的行里用到的列，若映射表里没有，就进不了真列（数据仍保留在 data 快照里）。
   // 和 BI 那条路一样要报出来，否则「Excel 里有这列、库里却查不到」会无从解释。
   // 排除 id：那是 Excel 解析时补的行号，不是业务列。
-  const unmappedColumns = [...new Set(rawRows.flatMap(r => Object.keys(r)))]
+  const unmappedColumns = [...new Set(normalizedRows.flatMap(r => Object.keys(r)))]
     .filter(k => k !== 'id' && !BI_ROW_FIELD_BY_KEY[k])
 
-  const dedupe = dedupeBySyncKey(rawRows)
+  const dedupe = dedupeBySyncKey(normalizedRows)
   const conflictList = [...dedupe.conflicts.entries()].map(([key, count]) => ({ key, count }))
   const upsert = await upsertBySyncKey(dedupe.byKey, componentId, { dryRun, prune: opts.prune === true })
 

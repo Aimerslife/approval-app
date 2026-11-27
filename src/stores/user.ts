@@ -1,6 +1,6 @@
+import type { ApprovalChainItem } from '@/types/approval'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
-import type { ApprovalChainItem } from '@/types/approval'
 import pb from '@/pocketbase.ts'
 import { resolveAvatar } from '@/utils/avatar'
 import { normalizeRole } from '@/utils/permissions'
@@ -337,7 +337,7 @@ export const useUserStore = defineStore('user', () => {
        */
       throw error
     }
-    }
+  }
 
   /**
      * 更新账号字段（目前「基本设置」里只有邮箱可编辑）。

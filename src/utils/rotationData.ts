@@ -1,8 +1,8 @@
 import type { ApprovalFlow, ConditionExpr, RotationSpec } from '@/types/approval'
-import { matchBranch } from '@/types/approval'
 import pb from '@/pocketbase.ts'
+import { matchBranch } from '@/types/approval'
 import { toFlowContext } from '@/utils/approvalFlow'
-import { collectRotations, ROTATION_DEFAULTS, rotationLabel, type RotationGroup } from '@/utils/approvalRotation'
+import { collectRotations, ROTATION_DEFAULTS, type RotationGroup, rotationLabel } from '@/utils/approvalRotation'
 import { BI_ROW_FIELD_BY_KEY } from '@/utils/biRowFields'
 import { sameTeamGroups } from '@/utils/groupApprovers'
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
@@ -87,10 +87,10 @@ function buildRowFilter (
        *      占位符**不能**翻译，否则参数名对不上）。
        */
       return pb.filter(translateFilterFields(raw), bindFilterParams(raw, ctx))
-    } catch (e) {
+    } catch (error) {
       // 绑定失败是**配置/数据问题**（列名写错、该列没值），不是"没有符合条件的组"：
       // 报出来判这一条建单失败，别静默当成空集合
-      throw new Error(`${label}：${e instanceof Error ? e.message : String(e)}`)
+      throw new Error(`${label}：${error instanceof Error ? error.message : String(error)}`)
     }
   }
 

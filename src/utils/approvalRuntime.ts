@@ -265,7 +265,7 @@ export function queueCursorOf (
    * 不能拿队尾当「下一个」，那等于指回队列里。
    */
   if (at === -1) {
-    return { prev: queue[queue.length - 1], next: undefined }
+    return { prev: queue.at(-1), next: undefined }
   }
   return {
     prev: at > 0 ? queue[at - 1] : undefined,
@@ -309,7 +309,7 @@ export function legacyFlowEndOf (order: ApprovalOrder): FlowEndInfo | undefined 
     return {
       kind: 'closed',
       reason: `本环节的结论「${label}」是终结类结论，流程到此结束`,
-      ...(Object.keys(facts).length ? { facts } : {}),
+      ...(Object.keys(facts).length > 0 ? { facts } : {}),
     }
   }
   // ③ 其余按"所有环节都办完了"算：拿不到分支线，就不假装知道
@@ -317,7 +317,7 @@ export function legacyFlowEndOf (order: ApprovalOrder): FlowEndInfo | undefined 
     kind: 'finished',
     reason: '所有环节都已办完，流程结束',
     ...(label ? { detail: `最后一个环节的结论：${label}` } : {}),
-    ...(Object.keys(facts).length ? { facts } : {}),
+    ...(Object.keys(facts).length > 0 ? { facts } : {}),
   }
 }
 
@@ -538,7 +538,7 @@ export function rotationReceiptsOf (
     const qty = qtyOf(who.extra?.qty)
     byGroup.set(group, {
       group,
-      ...(qty !== undefined ? { qty } : {}),
+      ...(qty === undefined ? {} : { qty }),
       result: String(who.result),
       resultLabel: who.result_label || APPROVAL_RESULTS.find(r => r.value === who.result)?.label || String(who.result),
       ...(who.name ? { byName: who.name } : {}),
@@ -611,7 +611,7 @@ export function discardMarksOf (
    * 段首挂「进入弃置流程」标志、段首段尾留圆角、中间的直角首尾相接拼成一整块背景
    * （见 ApprovalNode 的 discardZoneStyle）。
    */
-  const marks: Array<DiscardMark | undefined> = new Array(chain.length).fill(undefined)
+  const marks: Array<DiscardMark | undefined> = Array.from({ length: chain.length }, () => undefined)
   for (let i = 0; i < flags.length; i++) {
     if (!flags[i]) {
       continue
@@ -686,7 +686,7 @@ function discardFlags (
  * 而普通审批结论上的「弃置/处置」子树可能是正常流程（美一组关卡审批：审批结论「弃置」
  * 下面接的是仓位判断 + 数据查询 + 部门轮询），一律算入口会把正常环节染成弃置段。
  */
-const DISCARD_ENTRY_RESULTS = ['discard', 'lack_demand']
+const DISCARD_ENTRY_RESULTS = new Set(['discard', 'lack_demand'])
 
 /** 建单期从「引用模板」搬进来的内容，id 上带这个标记（见 utils/templateRef 的 prefixFlow） */
 const REF_STEP_MARK = ':ref:'
@@ -819,7 +819,7 @@ function branchEntersDiscard (b: ApprovalBranch, groupId?: unknown): boolean {
   if (code === 'dispose') {
     return isRefExitsGroupId(groupId)
   }
-  return DISCARD_ENTRY_RESULTS.includes(code)
+  return DISCARD_ENTRY_RESULTS.has(code)
 }
 
 /**

@@ -633,6 +633,8 @@ export const PICK_TEAM_RESULT = 'pick_team'
  * 与它们一样计入「已接收数量」（见 RECEIVE_RESULTS），所以条件里的
  * 「剩余接收数量 > 0」照常按它扣减。
  */
+// 值与 utils/approvalResultColor.ts 里的 'receive_qty' 字面量同源（那边为避免与
+// 本文件的循环依赖没有 import），改这个值必须两处一起改。
 export const RECEIVE_QTY_RESULT = 'receive_qty'
 
 /** 审批结论选项：value 与运行时办理结论（result 码）保持一致，供「审批结果分支」配置与校验 */
@@ -730,6 +732,15 @@ export const APPROVAL_RESULTS: ReadonlyArray<{ value: string, label: string }> =
   { value: 'cat_dev', label: '开发类' },
   { value: 'cat_supply', label: '供应链类' },
 ]
+
+/**
+ * 结论码 → 人话文案（内置码如 pass → 「通过」；自定义码原样显示）。
+ * 之前在 flow/ApprovalNode（optionLabelOf）与 /singleJudge（optionLabel）各复制一份
+ * `.find(...)?.label ?? code`，收编到这里与码表同处 —— 改码表不会漏掉文案映射。
+ */
+export function approvalResultLabel (result: string): string {
+  return APPROVAL_RESULTS.find(r => r.value === result)?.label ?? result
+}
 
 /**
  * 「独立审批」容器拍平 0 环时的**一次性警告**登记表（模块级：同一容器整个会话只警告一次，
@@ -1690,8 +1701,12 @@ function evalCondition (c: BranchCondition, raw: unknown, form: Record<string, u
     if (expectV === undefined || expectV === null || expectV === '') {
       return false
     }
-    if (c.op === 'eq') { return fallbackRaws.some(v => String(v) === String(expectV)) }
-    if (c.op === 'ne') { return fallbackRaws.every(v => String(v) !== String(expectV)) }
+    if (c.op === 'eq') {
+      return fallbackRaws.some(v => String(v) === String(expectV))
+    }
+    if (c.op === 'ne') {
+      return fallbackRaws.every(v => String(v) !== String(expectV))
+    }
     return false
   }
   if (raw === undefined || raw === null || raw === '') {
@@ -3448,9 +3463,9 @@ export function rebuildChain (
       // 这里必须留痕：静默少一环，用户只会看到"独立审批没开启"，排查时没有任何线索。
       if (!EMPTY_CONTAINER_WARNED.has(containerId)) {
         EMPTY_CONTAINER_WARNED.add(containerId)
-        console.warn(`[独立审批] 容器 ${containerId} 按办理流水拍平后 0 环，已跳过（未发起）。` +
-          '常见原因：内部首层分支条件依赖的字段（如二级原因 second_reason）要等后续环节办理才产生，' +
-          '但独立审批在模板里被摆在了那个环节之前 —— 请调整模板分支内的节点顺序')
+        console.warn(`[独立审批] 容器 ${containerId} 按办理流水拍平后 0 环，已跳过（未发起）。`
+          + '常见原因：内部首层分支条件依赖的字段（如二级原因 second_reason）要等后续环节办理才产生，'
+          + '但独立审批在模板里被摆在了那个环节之前 —— 请调整模板分支内的节点顺序')
       }
       return
     }
@@ -4461,16 +4476,70 @@ export function chainToFlow (chain: ApprovalChain): ApprovalFlow {
  * （见 pocketbase/pb_migrations/1788230497_created_approval_chain.js）
  * 除 id 外，collection 中其余字段均为非必填，故声明为可选。
  */
+/** 损耗测算快照的单方案行（LossCalcSnapshot.plans 项） */
+export interface LossCalcPlanRow {
+  key: 'sell' | 'liquid' | 'dispose'
+  /** 方案名（如「方案 A · 售卖」） */
+  label: string
+  /** 当前分布件数 */
+  qty: number
+  /** 单件损益（USD）；费表未取到（计费重量缺失）时为 null */
+  unit: number | null
+  /** 该方案合计损益（USD）；同上 */
+  total: number | null
+}
+
+/**
+ * 损耗测算回写快照（approval_chain.loss_calc，json 字段）。
+ *
+ * 由测算页（/lossCalc）的「回写审批单」动作生成：按单的 relation（bi_rows id）
+ * 圈定审批单，把当前测算结论原样落库；同参数可反复覆盖（保留最新一次测算）。
+ * 加字段之前的历史单 / 从未回写的单为空，读取侧整块隐藏（详情页 ApprovalDetailView）。
+ * 金额统一 USD（fxRate 只存参数里，展示侧不折算）。
+ */
+export interface LossCalcSnapshot {
+  version: 1
+  /** 测算回写时间（ISO） */
+  at: string
+  sku: string
+  name: string
+  /** 总库存件数 */
+  totalQty: number
+  /** 当前分布下的总净损益（USD） */
+  totalPnl: number
+  /** 最优方案（全部库存给单件损益最高的方案）；参数不足时为 null */
+  best: { label: string, total: number } | null
+  plans: LossCalcPlanRow[]
+  /** 测算参数原样留存（复盘口径用，展示侧一般不展开） */
+  params: {
+    price: number
+    discount: number
+    /** 方案 A 参与求解实际采用的折扣档（5折/8折取优）；历史快照缺该键按 discount 单档口径 */
+    sellDiscount?: number | null
+    commission: number
+    costUnit: number
+    headFreight: number
+    billWeightG: number
+    fbaTier: string
+    recoverRate: number
+    fxRate: number
+    /** 方案 B 回款基数 ASP（USD）；历史快照可能缺该键（按 0 回款计） */
+    aspPrice?: number | null
+  }
+}
+
 export interface ApprovalOrder {
   id: string
   /** 审批单号 */
   order_no?: string
   /** 审批状态 */
   status?: number
-  /** 查询时带了 `expand: 'relation'` 才会有：被展开的 bi_rows 记录（PB 原始记录，
-     *  含 snake_case 列与 data 快照）。交给 toProductView 即可转成界面用的中文 key 对象。
-     *  没关联数据、或调用方未登录（bi_rows.viewRule 要求已登录）时为空。 */
-  expand?: { relation?: Record<string, unknown> | null }
+  /** 查询时带了 `expand: 'relation,creator'` 才会有。relation = 被展开的 bi_rows 记录（PB 原始
+     *  记录，含 snake_case 列与 data 快照），交给 toProductView 即可转成界面用的中文 key 对象，
+     *  没关联数据、或调用方未登录（bi_rows.viewRule 要求已登录）时为空。
+     *  creator = 建单人的 users 记录（表格「发起人」列取姓名用）。users.viewRule 只放行
+     *  superAdmin 与本人，普通角色展开别人发起的单时 PB 会直接省略这一项。 */
+  expand?: { relation?: Record<string, unknown> | null, creator?: { name?: string } | null }
   /** 关联的 `bi_rows` 记录 id（指向 bi_rows 的 relation 字段）。
      *  单值：该字段 maxSelect = 0，按 PB 约定等价于 single，值就是字符串。
      *  见 pocketbase/pb_migrations/1789548325_updated_approval_chain.js */
@@ -4530,6 +4599,10 @@ export interface ApprovalOrder {
      */
     types?: Record<string, ApprovalTypeTemplate>
   }
+  /** 损耗测算回写快照（json 字段）。测算页「回写审批单」按 relation 写入、可反复覆盖；
+   *  历史单 / 从未回写的单为空 → 详情页整块隐藏。见 LossCalcSnapshot 与
+   *  pb_migrations/1795760000_updated_approval_chain_loss_calc.js */
+  loss_calc?: LossCalcSnapshot | null
   created?: string
   updated?: string
 }

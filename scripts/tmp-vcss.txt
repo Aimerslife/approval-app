@@ -1,0 +1,155 @@
+==== VIconBtn/VIconBtn.css ====
+  .v-icon-btn 
+    => border-color: rgba(var(--v-border-color), var(--v-border-opacity)); | border-style: solid; | border-width: 0;
+  .v-icon-btn--border 
+    => border-width: thin;
+  .v-icon-btn 
+    => border-radius: 50%;
+  .v-icon-btn--variant-outlined 
+    => border: thin solid currentColor;
+  .v-icon-btn--variant-tonal .v-icon-btn__underlay 
+    => border-radius: inherit;
+  .v-icon-btn::after 
+    => border: 2px solid currentColor; | border-radius: inherit;
+  .v-icon-btn__overlay,
+  .v-icon-btn__underlay 
+    => border-radius: inherit;
+==== VField/VField.css ====
+  .v-field 
+    => border-radius: 4px;
+  .v-field--variant-solo, .v-field--variant-solo-filled 
+    => border-color: transparent;
+  .v-field--variant-solo-inverted 
+    => border-color: transparent;
+  .v-field--variant-filled 
+    => border-bottom-left-radius: 0; | border-bottom-right-radius: 0;
+  .v-field--variant-plain, .v-field--variant-underlined 
+    => border-radius: 0;
+  .v-field--rounded 
+    => border-radius: 24px;
+  .v-field__input input, input.v-field__input, textarea.v-field__input, select.v-field__input) 
+    => border-style: none;
+  .v-field__outline 
+    => border-width: 1px; | border-opacity: 0.38;
+  .v-field:hover .v-field__outline 
+    => border-opacity: var(--v-high-emphasis-opacity);
+  .v-field.v-field--focused .v-field__outline, .v-input.v-input--error .v-field__outline 
+    => border-opacity: 1;
+  .v-field--variant-outlined.v-field--focused .v-field__outline 
+    => border-width: 2px;
+  .v-field--variant-filled .v-field__outline::before, .v-field--variant-underlined .v-field__outline::before 
+    => border-color: currentColor; | border-style: solid; | border-width: 0 0 var(--v-field-border-width); | border-opacity);
+  .v-field--variant-filled .v-field__outline::after, .v-field--variant-underlined .v-field__outline::after 
+    => border-color: currentColor; | border-style: solid; | border-width: 0 0 2px;
+  .v-field--variant-outlined .v-field__outline 
+    => border-radius: inherit;
+==== VCard/VCard.css ====
+  .v-card 
+    => border-color: rgba(var(--v-border-color), var(--v-border-opacity)); | border-style: solid; | border-width: 0;
+  .v-card--border 
+    => border-width: thin;
+  .v-card 
+    => border-radius: 4px;
+  .v-card--variant-outlined 
+    => border: thin solid currentColor;
+  .v-card--variant-tonal .v-card__underlay 
+    => border-radius: inherit;
+  .v-card--hover::before, .v-card--hover::after 
+    => border-radius: inherit;
+  .v-card__content 
+    => border-radius: inherit;
+  .v-card__loader .v-progress-linear 
+    => border: none;
+  .v-card__overlay 
+    => border-radius: inherit;
+  .v-card:not(.v-card--variant-text, .v-card--variant-plain) 
+    => border: thin solid;
+==== VSnackbar/VSnackbar.css ====
+  .v-snackbar__wrapper 
+    => border-radius: 4px;
+  .v-snackbar--variant-outlined 
+    => border: thin solid currentColor;
+  .v-snackbar--variant-tonal .v-snackbar__underlay 
+    => border-radius: inherit;
+  .v-snackbar__wrapper 
+    => border: thick solid;
+==== VOverlay/VOverlay.css ====
+  .v-overlay 
+    => border-radius: inherit;
+  .v-overlay__scrim 
+    => border-radius: inherit;
+==== VMenu/VMenu.css ====
+  .v-overlay__content 
+    => border-radius: 4px;
+  .v-list 
+    => border-radius: inherit;
+==== VDialog/VDialog.css ====
+  .v-sheet 
+    => border-radius: 4px;
+  .v-overlay__content 
+    => border-radius: 0;
+  .v-sheet 
+    => border-radius: 0;
+==== VDataTable/VDataTable.css ====
+  .v-data-table__table 
+    => border-collapse: separate; | border-spacing: 0;
+  .v-data-table__tr--focus 
+    => border: 1px dotted black;
+  .v-data-table-column--last-fixed 
+    => border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  .v-data-table-column--first-fixed-end 
+    => border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  .v-data-table-header__sort-badge 
+    => border-radius: 50%; | border-color), var(--v-border-opacity));
+==== VList/VList.css ====
+  .v-list 
+    => border-color: rgba(var(--v-border-color), var(--v-border-opacity)); | border-style: solid; | border-width: 0;
+  .v-list--border 
+    => border-width: thin;
+  .v-list 
+    => border-radius: 0;
+  .v-list--rounded 
+    => border-radius: 4px;
+  .v-list-img 
+    => border-radius: inherit;
+  .v-list__overlay 
+    => border-radius: inherit;
+==== VChip/VChip.css ====
+  .v-chip 
+    => border-color: rgba(var(--v-border-color), var(--v-border-opacity)); | border-style: solid; | border-width: 0;
+  .v-chip 
+    => border-radius: 9999px;
+  .v-chip--variant-outlined 
+    => border: thin solid currentColor;
+  .v-chip--variant-tonal .v-chip__underlay 
+    => border-radius: inherit;
+  .v-chip--border 
+    => border-width: thin;
+  .v-chip--label 
+    => border-radius: 4px;
+  .v-chip__close 
+    => border-style: none;
+  .v-chip__overlay 
+    => border-radius: inherit;
+  .v-chip--label 
+    => border-radius: 4px;
+  .v-chip:not(.v-chip--variant-text, .v-chip--variant-plain) 
+    => border: thin solid;
+==== VTabs/VTabs.css ====
+  .v-tabs--inset 
+    => border-color), var(--v-border-opacity)); | border-radius: calc(var(--v-tabs-inset-radius) + var(--v-tabs-inset-padding));
+  .v-tabs--inset .v-tab.v-tab.v-btn 
+    => border-radius: var(--v-tabs-inset-radius);
+  .v-tabs--inset .v-tab:focus-visible 
+    => border-color));
+  .v-tabs--inset .v-tab__slider 
+    => border-radius: var(--v-tabs-inset-radius);
+==== VSheet/VSheet.css ====
+  .v-sheet 
+    => border-color: rgba(var(--v-border-color), var(--v-border-opacity)); | border-style: solid; | border-width: 0;
+  .v-sheet--border 
+    => border-width: thin;
+  .v-sheet 
+    => border-radius: 0;
+  .v-sheet--rounded 
+    => border-radius: 4px;

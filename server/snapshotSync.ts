@@ -26,7 +26,7 @@ import { type AdminCaller, adminToken, assertSuperAdmin, PB_URL } from './pbAdmi
  *
  * ## 做什么 / 不做什么
  *
- * 做：把映射表里那 65 个字段的**列值**写进 `data` 对应的中文 key
+ * 做：把映射表里那 70 个字段的**列值**写进 `data` 对应的中文 key
  *     （类型按字段声明的 number / text 归一），`data` 里**映射表之外的键原样保留**
  *     （那些列没建成真列，只能靠快照带着）。
  * 不做：不改列、不改 `sync_key`、不碰审批单；`data` 算下来没变化的行**根本不写**

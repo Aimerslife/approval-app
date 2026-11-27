@@ -42,12 +42,12 @@ const openId = String(import.meta.env.VITE_NOTIFY_TEST_OPEN_ID ?? '').trim()
  */
 export const TEST_RECIPIENT: NotifyTestRecipient | null = openId
   ? {
-    name: String(import.meta.env.VITE_NOTIFY_TEST_NAME ?? '').trim() || '测试收件人',
-    open_id: openId,
-    ...(String(import.meta.env.VITE_NOTIFY_TEST_EMAIL ?? '').trim()
-      ? { email: String(import.meta.env.VITE_NOTIFY_TEST_EMAIL ?? '').trim() }
-      : {}),
-  }
+      name: String(import.meta.env.VITE_NOTIFY_TEST_NAME ?? '').trim() || '测试收件人',
+      open_id: openId,
+      ...(String(import.meta.env.VITE_NOTIFY_TEST_EMAIL ?? '').trim()
+        ? { email: String(import.meta.env.VITE_NOTIFY_TEST_EMAIL ?? '').trim() }
+        : {}),
+    }
   : null
 
 export const NOTIFY_TEST_GATE = {

@@ -94,9 +94,11 @@
 
               <div v-for="row in section.rows" :key="row.group" class="team-matrix__row flex-row items-center">
                 <span class="team-matrix__name">{{ row.group }}</span>
+
                 <div class="flex-1">
                   <v-chip color="info" size="x-small">{{ row.manager || '（未维护负责人）' }}</v-chip>
                 </div>
+
                 <v-text-field
                   class="picked-qty"
                   density="compact"
@@ -125,11 +127,13 @@
             单看每一行都不越界，加起来超额只有在这一行才看得出来。
           -->
           <span class="field-side">
-            已填 <b>{{ chosenCountOf(field.key) }}</b> 个团队 · 合计 <b>{{ totalQtyTextOf(field.key) }}</b> 件
+            已填 <b>{{ chosenCountOf(field.key) }}</b> 个团队 · 合计 <b>{{ totalQtyTextOf(field.key) }}</b>
+            件
             <template v-if="receiveCapValueOf() !== undefined">
               · 尚未分配 <b>{{ unassignedTextOf(field.key) }}</b> 件 · 可新增 <b>{{ remainingAfterTextOf(field.key) }}</b> 件
             </template>
           </span>
+
           <span v-if="qtyOverflowTextOf(field.key)" class="field-side field-side--error">
             {{ qtyOverflowTextOf(field.key) }}
           </span>
@@ -171,7 +175,7 @@
   // 数量框右侧的「价值」：总金额 ÷ 总数量 × 数量（纯函数，零依赖，见 utils/number）
   import { shareValueText } from '@/utils/number'
   // 「选择接收团队」的候选 = 团队表（与 TeamPicker 同一个来源，别在这里另抄一份）
-  import { teamRowsForReceiver, type TeamGroupRow } from '@/utils/organazation'
+  import { type TeamGroupRow, teamRowsForReceiver } from '@/utils/organazation'
 
   /**
    * 办理表单渲染器（见模板里的说明）。
@@ -591,7 +595,7 @@
     if (!qtyEditableOf(field)) return []
     return [
       v => v === '' || v === undefined || /^\d+$/.test(String(v)) || '只能填正整数',
-      (v) => {
+      v => {
         if (v === '' || v === undefined) {
           return true
         }

@@ -8,7 +8,6 @@ export interface ConditionFieldOption {
   label: string
 }
 
-
 export const CONDITION_FIELD_OPTIONS: readonly ConditionFieldOption[] = [
   ...PRODUCT_FIELDS.map(f => ({ value: f.key, label: f.title })),
   { value: DERIVED_KEYS.grossMargin, label: '派生指标（SKU3月前毛利润 ÷ SKU3月前回款 × 100）' },

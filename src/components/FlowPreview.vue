@@ -13,10 +13,10 @@
       v-model:nodes="nodes"
       :edges-focusable="false"
       :elements-selectable="false"
-      :min-zoom="0.2"
-      :max-zoom="1.6"
-      :nodes-connectable="false"
       fit-view-on-init
+      :max-zoom="1.6"
+      :min-zoom="0.2"
+      :nodes-connectable="false"
       :nodes-draggable="false"
       :zoom-on-double-click="false"
     >

@@ -1,5 +1,6 @@
 <template>
-  <v-container class="p-8" fluid>
+  <div class="ig-page edit-rule-page">
+    <v-container class="p-8" fluid>
     <div class="d-flex align-center gap-1 mb-3 justify-between">
       <BackNode :title="id ? '修改文档' : '新增文档'"/>
 
@@ -45,14 +46,18 @@
         :theme="isDark ? 'dark' : 'light'" :toolbars-exclude="['github']" />
     </v-sheet>
 
-    <v-layout min-height="100">
-      <v-snackbar v-model="loading" contained loading text="保存中" :timeout="-1" />
+    <!--
+      提示统一挂视口顶部（location="top"，Vuetify 会 teleport 到 overlay 层，z-index 2400+）。
+      ⚠️ 不要再包 v-layout + contained：contained 是相对父元素定位，
+      而本页 87vh 编辑器把文档撑得比视口高，提示会被钉在编辑器下方屏幕外 —— 表现就是
+      "点了发布没有任何成功/失败提示"（实际弹了，只是整条都在折叠线以下）。
+    -->
+    <v-snackbar v-model="loading" loading location="top" text="保存中" :timeout="-1" />
 
-      <v-snackbar v-model="success" color="success" contained prepend-icon="$complete" text="已保存!" :timeout="2000" />
+    <v-snackbar v-model="success" color="success" location="top" prepend-icon="$complete" text="已保存!" timeout="2000" />
 
-      <!-- 发布 / 未发布等结果提示（与其它页同款 snackbar 形状） -->
-      <v-snackbar v-model="hint.show" :color="hint.color" contained :text="hint.text" :timeout="3000" />
-    </v-layout>
+    <!-- 发布 / 未发布等结果提示（与其它页同款 snackbar 形状） -->
+    <v-snackbar v-model="hint.show" :color="hint.color" location="top" :text="hint.text" timeout="3000" />
 
     <!--
       发布弹窗：标题 + 简略信息（对应库里的 title / subscribe）。
@@ -83,14 +88,16 @@
       </v-card>
     </v-dialog>
   </v-container>
+  </div>
 </template>
 <script setup lang="ts">
 import { type Footers, MdEditor } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
 import { useTheme } from 'vuetify'
 import BackNode from '@/components/BackNode.vue'
-import { type DocumentModel, getDocumentByOne, publishDocument, saveDocument } from '@/utils/collection'
+import { createDocument, type DocumentModel, getDocumentByOne, publishDocument, saveDocument } from '@/utils/collection'
 const route = useRoute()
+const router = useRouter()
 const data = ref<DocumentModel>({} as DocumentModel)
 const loading = ref(false)
 const success = ref(false)
@@ -167,13 +174,22 @@ function onUploadImg(files: File[], callback: (urls: string[]) => void) {
  */
 async function onSave(text: string) {
   const targetId = targetIdOf()
-  if (!targetId) {
-    showHint('这篇文档还没有保存过（没有可写入的记录）：请从列表页进入已有文档再改', 'warning')
-    return
-  }
   loading.value = true
   success.value = false
   try {
+    if (!targetId) {
+      // 新增流程：列表页「新增」进来时还没有记录，首次保存直接落库创建
+      const created = await createDocument(text)
+      if (!created) {
+        showHint('创建文档失败，请重试', 'error')
+        return
+      }
+      data.value = created
+      // 新 id 回写地址栏：之后 Ctrl+S 走更新、刷新页面也能续编同一篇
+      router.replace({ query: { ...route.query, id: created.id } })
+      showHint('已创建文档草稿（发布并填标题后才会出现在列表）', 'success')
+      return
+    }
     const res = await saveDocument(text, targetId, data.value.published)
     if (res.code !== 0) {
       showHint(res.message, 'error')
@@ -243,6 +259,7 @@ async function confirmPublish() {
   const targetId = targetIdOf()
   if (!targetId) {
     publishOpen.value = false
+    showHint('这篇文档还没有保存过（没有可发布的记录）：先在编辑器里按 Ctrl+S 保存', 'warning')
     return
   }
   const title = publishForm.value.title.trim()

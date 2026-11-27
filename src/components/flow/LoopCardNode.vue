@@ -134,7 +134,7 @@
         <span class="role-tag role-rotate">轮完</span>
 
         <select
-          v-if="afterLoopOptions.length"
+          v-if="afterLoopOptions.length > 0"
           class="rotation-select rotation-select--full nodrag"
           title="所有组都轮完、一直没人跳出轮询时去哪个环节（不配 = 继续卡片后面那个环节）"
           :value="dataRef().afterLoop ?? ''"

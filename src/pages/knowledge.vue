@@ -1,70 +1,71 @@
 <template>
-  <v-container fluid>
-    <div class="mb-4 mt-3">
-      <div class="block-title">文档列表</div>
-      <div class="m-2 text-[12px] text-[#8D8D8D]">本页面包含</div>
-    </div>
-
-    <div class="d-flex align-center gap-2 flex-wrap">
-      <v-card v-for="item in data" :key="item.id" border class="p-1" max-width="400" min-width="300" rounded="5px"
-        variant="flat">
-        <v-card-title class="text-[13px] d-flex align-center gap-2">
-          <div class="card-border p-1 rounded-2">
-            <v-icon size="25">mdi-podium-silver</v-icon>
-          </div>
-
-          <div class="d-flex flex-col gap-0.5">
-            <span>{{ item.title }}</span>
-            <span class="text-[11px] text-[#8D8D8D]">{{ formatDate(item.created) }}</span>
-          </div>
-
-          <v-spacer />
-          <v-icon>mdi-dots-vertical</v-icon>
-        </v-card-title>
-
-        <v-card-text>
-          <div class="text-[12px] text-[#8D8D8D]">{{ item.subscribe }}</div>
-        </v-card-text>
-
-        <v-divider />
-
-        <v-card-actions class="d-flex justify-between">
-          <!-- 详情：带上这一篇的 id 跳 /logic，那边按 query.id 读它（见 pages/logic.vue） -->
-          <v-btn size="small" text="详情" @click="goDetail(item)" />
-
-          <!-- 删除：先弹确认（删掉不可恢复），确认后走 utils/collection 的 deleteDocument -->
-          <v-btn color="error" icon="mdi-trash-can" size="small" @click="askDelete(item)" />
-        </v-card-actions>
-      </v-card>
-
-      <div v-if="data.length === 0" class="m-2 text-[12px] text-[#8D8D8D]">
-        {{ loading ? '正在读文档…' : '还没有文档' }}
+  <div class="ig-page">
+    <v-container fluid>
+      <div class="ig-header ig-header--dense">
+        <div class="ig-eyebrow">审批中心</div>
+        <div class="ig-title ig-title--sm">文档</div>
       </div>
-    </div>
 
-    <v-fab app color="primary" location="right bottom" size="default" @click="goAdd">新增</v-fab>
+      <div class="d-flex align-center gap-2 flex-wrap mt-2">
+        <v-card v-for="item in data" :key="item.id" border class="p-1" max-width="400" min-width="300"
+          variant="flat">
+          <v-card-title class="text-[13px] d-flex align-center gap-2">
+            <div class="card-border p-1 rounded-2">
+              <v-icon size="25">mdi-podium-silver</v-icon>
+            </div>
+            <div class="d-flex flex-col gap-0.5">
+              <span>{{ item.title }}</span>
+              <span class="text-[11px] ig-faint">{{ formatDate(item.created) }}</span>
+            </div>
 
-    <!-- 删除确认：库里删掉就没了，所以不提供"误点即删" -->
-    <v-dialog v-model="confirmDelete" max-width="420">
-      <v-card>
-        <v-card-title class="text-[15px]">删除这篇文档？</v-card-title>
+            <v-spacer />
+            <v-icon>mdi-dots-vertical</v-icon>
+          </v-card-title>
 
-        <v-card-text class="text-[13px]">
-          「{{ pending?.title || '(未命名文档)' }}」删除后不能恢复。
-        </v-card-text>
+          <v-card-text>
+            <div class="text-[12px] ig-faint h-[30px] overflow-hidden">{{ item.subscribe }}</div>
+          </v-card-text>
 
-        <v-card-actions>
-          <v-spacer />
-          <v-btn variant="text" @click="confirmDelete = false">取消</v-btn>
-          <v-btn color="error" :loading="deleting" variant="flat" @click="runDelete">删除</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+          <v-divider />
 
-    <v-snackbar v-model="hint.show" :color="hint.color" location="top" timeout="3000" variant="tonal">
-      {{ hint.text }}
-    </v-snackbar>
-  </v-container>
+          <v-card-actions class="d-flex justify-between">
+            <!-- 详情：带上这一篇的 id 跳 /logic，那边按 query.id 读它（见 pages/logic.vue） -->
+            <v-btn size="small" text="详情" @click="goDetail(item)" />
+
+            <!-- 删除：先弹确认（删掉不可恢复），确认后走 utils/collection 的 deleteDocument -->
+            <v-btn color="error" icon="mdi-trash-can" size="small" @click="askDelete(item)" />
+          </v-card-actions>
+        </v-card>
+
+        <div v-if="data.length === 0" class="m-2 text-[12px] ig-faint">
+          {{ loading ? '正在读文档…' : '还没有文档' }}
+        </div>
+      </div>
+
+      <v-fab app color="primary" location="right bottom" size="default" @click="goAdd">新增</v-fab>
+
+      <!-- 删除确认：库里删掉就没了，所以不提供"误点即删" -->
+      <v-dialog v-model="confirmDelete" max-width="420">
+        <v-card>
+          <v-card-title class="text-[15px]">删除这篇文档？</v-card-title>
+
+          <v-card-text class="text-[13px]">
+            「{{ pending?.title || '(未命名文档)' }}」删除后不能恢复。
+          </v-card-text>
+
+          <v-card-actions>
+            <v-spacer />
+            <v-btn variant="text" @click="confirmDelete = false">取消</v-btn>
+            <v-btn color="error" :loading="deleting" variant="flat" @click="runDelete">删除</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
+      <v-snackbar v-model="hint.show" :color="hint.color" location="top" timeout="3000" variant="tonal">
+        {{ hint.text }}
+      </v-snackbar>
+    </v-container>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -153,3 +154,9 @@ async function runDelete() {
   }
 }
 </script>
+
+<style lang="scss" scoped>
+.ig-faint {
+  color: var(--ig-text-faint);
+}
+</style>

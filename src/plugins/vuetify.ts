@@ -6,11 +6,11 @@
 
 // Composables
 import { createVuetify } from 'vuetify'
+// 中文语言包（Vuetify 自带的一套文案）
+import { zhHans } from 'vuetify/locale'
 // Styles
 import '@mdi/font/css/materialdesignicons.css'
 import 'vuetify/styles'
-// 中文语言包（Vuetify 自带的一套文案）
-import { zhHans } from 'vuetify/locale'
 
 // 品牌色：主色取顶部品牌蓝 #1055C9；暗色下提亮保证对比度与可读性。
 // 页面内请优先使用主题变量（rgb(var(--v-theme-*))）与 color="primary"，

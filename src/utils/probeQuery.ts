@@ -31,8 +31,8 @@ export async function resolveProbes (
       try {
         // 占位符从**当前单**取值：与轮转行条件共用同一套绑定与报错
         filter = pb.filter(raw, bindFilterParams(raw, ctx))
-      } catch (e) {
-        throw new Error(`${label}：${e instanceof Error ? e.message : String(e)}`)
+      } catch (error) {
+        throw new Error(`${label}：${error instanceof Error ? error.message : String(error)}`)
       }
     }
     try {
@@ -47,9 +47,9 @@ export async function resolveProbes (
         requestKey: probeQueryKey(collection),
       })
       answers[id] = res.totalItems > 0
-    } catch (e) {
+    } catch (error) {
       // PB 的 400 文案对配置者没有意义（通常是列名不对），把原始信息带上便于定位
-      const why = e instanceof Error ? e.message : String(e)
+      const why = error instanceof Error ? error.message : String(error)
       throw new Error(`${label}：查询失败 —— ${why}`)
     }
   }

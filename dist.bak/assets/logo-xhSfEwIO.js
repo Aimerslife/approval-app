@@ -1,0 +1,1 @@
+var e=`/assets/logo-SUT9GqC9.png`;export{e as t};

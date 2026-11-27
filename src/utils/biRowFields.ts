@@ -4,7 +4,7 @@
  * BI 行数据「中文字段名 → PocketBase 列名」的**唯一映射表**。
  *
  * 为什么需要它：PB 的字段名只允许字母、数字、下划线，**不能用中文**
- * （65 个列名全是中文，直接用会被 PB 拒绝）。所以每个中文列都要有一个 ASCII 列名。
+ * （70 个列名全是中文，直接用会被 PB 拒绝）。所以每个中文列都要有一个 ASCII 列名。
  *
  * 这份表是「映射 → 建表结构 → 同步写入」三处的共同来源：
  *   - scripts/gen-bi-rows-migration.ts 用它生成 bi_rows 的迁移
@@ -16,12 +16,15 @@
  * BI 给的就是 'YYYY-MM-DD' 字符串，字典序即时间序，可以直接比大小；
  * 转成 PB 的 date 反而要额外处理空值，还会把时区问题引进来。
  *
- * 分类依据：BI 实测该组件共 65 列，类型分布是 `string×20 / date×2 / number×43`。
- * 本表把 2 个日期并进 text，于是应为 **text（含 2 个日期串）22 个 + number 43 个 = 65**。
+ * 分类依据：BI 实测该组件共 70 列（2026-11 新 Excel 在品类后追加 5 个 number 规格列），
+ * 类型分布是 `string×20 / date×2 / number×48`。
+ * 本表把 2 个日期并进 text，于是应为 **text（含 2 个日期串）22 个 + number 48 个 = 70**。
  * 文件末尾有断言校验这个分布 —— 对不上就说明表写错了。
  */
 
 /** [中文字段名(BI/前端用的 key), PB 列名, 类型, 界面标题(供对照 productFields.ts)] */
+import { PRODUCT_FIELDS } from './productFields'
+
 type Row = [key: string, field: string, type: 'text' | 'number', title: string]
 
 const RAW: Row[] = [
@@ -51,6 +54,13 @@ const RAW: Row[] = [
   ['一级品类', 'category1', 'text', '一级品类'],
   ['二级品类', 'category2', 'text', '二级品类'],
   ['是否属于灯具', 'is_lamp', 'text', '产品类型'],
+
+  // ===== 规格与售价（2026-11 新 Excel 新增 5 列，均为 number）=====
+  ['包装尺寸-长(CM)', 'pack_length_cm', 'number', '包装尺寸-长'],
+  ['包装尺寸-宽(CM)', 'pack_width_cm', 'number', '包装尺寸-宽'],
+  ['包装尺寸-高(CM)', 'pack_height_cm', 'number', '包装尺寸-高'],
+  ['单品毛重(g)', 'unit_weight_g', 'number', '单品毛重'],
+  ['售价', 'price', 'number', '售价'],
 
   // ===== 库存数量 =====
   ['采购中', 'qty_purchasing', 'number', '采购中'],
@@ -110,8 +120,6 @@ const RAW: Row[] = [
   ['SPU近一年月平均销量', 'spu_sales_avg_12m', 'number', 'SPU近一年月平均销量'],
 ]
 
-import { PRODUCT_FIELDS } from './productFields'
-
 export interface BiRowField {
   /** 中文字段名（页面上 `row['xxx']` 用的就是它） */
   key: string
@@ -140,7 +148,7 @@ export const BI_ROW_KEY_BY_FIELD: Record<string, string> = Object.fromEntries(
   BI_ROW_FIELDS.map(f => [f.field, f.key]),
 )
 
-/** bi_rows 里**除 65 个业务列之外**的列（同步脚本自己维护，不要手改） */
+/** bi_rows 里**除 70 个业务列之外**的列（同步脚本自己维护，不要手改） */
 export const BI_ROW_META_FIELDS = [
   'component_id',
   'sync_key',
@@ -179,8 +187,9 @@ export const BI_ROW_META_FIELDS = [
  *   新键跟它们对不上 → 同一批数据会被当成新行再插一遍，旧行留着变成 orphan
  *   （表里于是出现两份数据）。所以改键之后，要么先清空该 component 的行，
  *   要么用 `?prune=1` 跑一次**完整批次**（prune 删的正是「库里存在但本批没有」的行）。
- *   本轮改名同理：库里 is_dead 还存着 '0'/'1'、键里那一段也对不上，
- *   **必须清空该 component 的行后重新全量同步一次**。
+ *   2026-11-24 待评估列改名（'0'/'1' → 中文）即按「一次性改写存量」收尾：
+ *   is_dead、data 快照同键、sync_key 三处一起重算，8500 行全部刷成新口径，
+ *   之后 BI 同步 / Excel 上传才不会把同一行拆成两条。
  *
  * ⚠️ 为什么不能用 normalizeBiRows 生成的 `id`，也不能用「整行 hash」：
  *   `id` 是「累积行号 + 页内下标」，而 BI 的分页不稳定
@@ -195,19 +204,21 @@ export const BI_ROW_META_FIELDS = [
 export const SYNC_KEY_FIELDS = ['SKU', '团队', '仓位', '是否属于待评估库存', '店铺'] as const
 
 /** 计算 sync_key。第一段 SKU 必须有值，否则返回 ''（调用方应跳过该行） */
-export function makeSyncKey(row: Record<string, unknown>): string {
+export function makeSyncKey (row: Record<string, unknown>): string {
   const parts = SYNC_KEY_FIELDS.map(f => String(row[f] ?? '').trim())
-  if (!parts[0]) return ''
+  if (!parts[0]) {
+    return ''
+  }
   return parts.join('|')
 }
 
 // ==================== 自检 ====================
-// 这几条断言是「防手滑」用的：65 个中文列名里挑错一个（比如把某列的类型写反、
+// 这几条断言是「防手滑」用的：70 个中文列名里挑错一个（比如把某列的类型写反、
 // 或者复制粘贴时漏了一行），后面生成的表结构和同步逻辑会一起错，而且不会报错。
-// 类型分布必须与 BI 实测的 `string×20 / date×2 / number×43` 吻合。
-const EXPECTED_TOTAL = 65
+// 类型分布必须与 BI 实测的 `string×20 / date×2 / number×48` 吻合。
+const EXPECTED_TOTAL = 70
 const EXPECTED_TEXT = 22 // 20 个字符串 + 2 个日期串
-const EXPECTED_NUMBER = 43
+const EXPECTED_NUMBER = 48
 
 const textCount = BI_ROW_FIELDS.filter(f => f.type === 'text').length
 const numberCount = BI_ROW_FIELDS.filter(f => f.type === 'number').length
@@ -219,8 +230,8 @@ if (BI_ROW_FIELDS.length !== EXPECTED_TOTAL) {
 }
 if (textCount !== EXPECTED_TEXT || numberCount !== EXPECTED_NUMBER) {
   throw new Error(
-    `[biRowFields] 类型分布应为 text ${EXPECTED_TEXT} / number ${EXPECTED_NUMBER}，` +
-      `实际 text ${textCount} / number ${numberCount} —— 有列的类型写错了`,
+    `[biRowFields] 类型分布应为 text ${EXPECTED_TEXT} / number ${EXPECTED_NUMBER}，`
+    + `实际 text ${textCount} / number ${numberCount} —— 有列的类型写错了`,
   )
 }
 if (new Set(BI_ROW_FIELDS.map(f => f.key)).size !== EXPECTED_TOTAL) {
@@ -231,8 +242,8 @@ if (new Set(BI_ROW_FIELDS.map(f => f.field)).size !== EXPECTED_TOTAL) {
 }
 if (!BI_ROW_FIELDS.every(f => /^[a-z][a-z0-9_]*$/.test(f.field))) {
   throw new Error(
-    '[biRowFields] 有列名不符合 PB 的命名规则（小写字母开头，只含小写字母数字下划线）: ' +
-      BI_ROW_FIELDS.filter(f => !/^[a-z][a-z0-9_]*$/.test(f.field)).map(f => f.field).join(', '),
+    '[biRowFields] 有列名不符合 PB 的命名规则（小写字母开头，只含小写字母数字下划线）: '
+    + BI_ROW_FIELDS.filter(f => !/^[a-z][a-z0-9_]*$/.test(f.field)).map(f => f.field).join(', '),
   )
 }
 if (BI_ROW_FIELDS.some(f => BI_ROW_META_FIELDS.includes(f.field as never))) {
@@ -245,25 +256,25 @@ if (BI_ROW_FIELDS.some(f => BI_ROW_META_FIELDS.includes(f.field as never))) {
 const declaredKeys = PRODUCT_FIELDS.map(f => f.key)
 if (declaredKeys.length !== BI_ROW_FIELDS.length) {
   throw new Error(
-    `[biRowFields] 与 productFields.ts 字段数不一致：` +
-      `productFields ${declaredKeys.length} 个，本映射 ${BI_ROW_FIELDS.length} 个`,
+    `[biRowFields] 与 productFields.ts 字段数不一致：`
+    + `productFields ${declaredKeys.length} 个，本映射 ${BI_ROW_FIELDS.length} 个`,
   )
 }
 const badIndex = declaredKeys.findIndex((k, i) => k !== BI_ROW_FIELDS[i]?.key)
-if (badIndex >= 0) {
+if (badIndex !== -1) {
   throw new Error(
-    `[biRowFields] 与 productFields.ts 第 ${badIndex + 1} 个字段对不上：` +
-      `productFields 是「${declaredKeys[badIndex]}」，本映射是「${BI_ROW_FIELDS[badIndex]?.key}」`,
+    `[biRowFields] 与 productFields.ts 第 ${badIndex + 1} 个字段对不上：`
+    + `productFields 是「${declaredKeys[badIndex]}」，本映射是「${BI_ROW_FIELDS[badIndex]?.key}」`,
   )
 }
 const titleMismatch = BI_ROW_FIELDS.filter(
   f => PRODUCT_FIELDS.find(x => x.key === f.key)?.title !== f.title,
 )
-if (titleMismatch.length) {
+if (titleMismatch.length > 0) {
   // 标题只是文档信息，不一致不拦，提示一下即可
   console.warn(
-    '[biRowFields] 界面标题与 productFields.ts 不一致（不影响建表）: ' +
-      titleMismatch.map(f => `${f.key}（本表「${f.title}」）`).join(', '),
+    '[biRowFields] 界面标题与 productFields.ts 不一致（不影响建表）: '
+    + titleMismatch.map(f => `${f.key}（本表「${f.title}」）`).join(', '),
   )
 }
 
@@ -279,9 +290,11 @@ const PB_META = ['id', 'component_id', 'sync_key', 'data', 'fetched_at', 'create
  * 把 PB 的 bi_rows 记录（snake_case 列）还原成中文 key 的对象。
  * 只映射映射表里声明过的列 —— 元字段（id / sync_key / fetched_at …）会被丢掉。
  */
-export function pbRowToProduct(row: Record<string, unknown>): Record<string, unknown> {
+export function pbRowToProduct (row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {}
-  for (const f of BI_ROW_FIELDS) out[f.key] = row[f.field] ?? ''
+  for (const f of BI_ROW_FIELDS) {
+    out[f.key] = row[f.field] ?? ''
+  }
   return out
 }
 
@@ -296,8 +309,10 @@ export function pbRowToProduct(row: Record<string, unknown>): Record<string, unk
  * 判据 2 之所以要求「中文 key 一个都没有」，是为了避免误判：
  * 一旦对象里已经出现中文 key，说明它本来就是界面形状，再映射一次反而会把它清空。
  */
-export function toProductView(row: Record<string, unknown> | null | undefined): Record<string, unknown> {
-  if (!row || typeof row !== 'object') return {}
+export function toProductView (row: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  if (!row || typeof row !== 'object') {
+    return {}
+  }
 
   const hasData = row.data && typeof row.data === 'object' && !Array.isArray(row.data)
   const view = hasData
@@ -329,20 +344,26 @@ export function toProductView(row: Record<string, unknown> | null | undefined): 
  *    另外它**不改名**：白板与已生成模板里写的都是「海外仓库存金额」。
  */
 export const DERIVED_KEYS = {
-    /** SKU3月前毛利润 / SKU3月前回款 × 100（百分数）——这个是算出来的 */
-    grossMargin: '毛利率(SKU3月前)',
-    /** 取值 = 「总库存金额」（业务方口径，见上） */
-    overseasAmount: '海外仓库存金额',
+  /** SKU3月前毛利润 / SKU3月前回款 × 100（百分数）——这个是算出来的 */
+  grossMargin: '毛利率(SKU3月前)',
+  /** 取值 = 「总库存金额」（业务方口径，见上） */
+  overseasAmount: '海外仓库存金额',
 } as const
 
 /** 宽松取数：数字、'1,234' 这类千分位串都认；取不到返回 null（不是 0） */
-function numOf(v: unknown): number | null {
-    if (typeof v === 'number') return Number.isFinite(v) ? v : null
-    if (typeof v !== 'string') return null
-    const s = v.replace(/,/g, '').trim()
-    if (!s) return null
-    const n = Number(s)
-    return Number.isFinite(n) ? n : null
+function numOf (v: unknown): number | null {
+  if (typeof v === 'number') {
+    return Number.isFinite(v) ? v : null
+  }
+  if (typeof v !== 'string') {
+    return null
+  }
+  const s = v.replace(/,/g, '').trim()
+  if (!s) {
+    return null
+  }
+  const n = Number(s)
+  return Number.isFinite(n) ? n : null
 }
 
 /**
@@ -359,24 +380,24 @@ function numOf(v: unknown): number | null {
  * 取不到值一律返回 null 而不是 0：`evalCondition` 把 null/undefined 视为「不命中」，
  * 于是「毛利率 > 0」在数据缺失时不会误判为成立 —— 未知不该被当成「大于 0」。
  */
-export function deriveFlowFields(row: Record<string, unknown>): Record<string, unknown> {
-    const profit = numOf(row['SKU3月前毛利润'])
-    const refund = numOf(row['SKU3月前回款'])
+export function deriveFlowFields (row: Record<string, unknown>): Record<string, unknown> {
+  const profit = numOf(row['SKU3月前毛利润'])
+  const refund = numOf(row['SKU3月前回款'])
 
-    const margin = profit === null || refund === null
-        ? null
-        : refund === 0
-            // 回款为 0：毛利也是 0 → 毛利率记 0；毛利非 0 → 分母没有意义，记 null（无法计算）
-            ? (profit === 0 ? 0 : null)
-            : Math.round((profit / refund) * 10000) / 100
+  const margin = profit === null || refund === null
+    ? null
+    : refund === 0
+    // 回款为 0：毛利也是 0 → 毛利率记 0；毛利非 0 → 分母没有意义，记 null（无法计算）
+      ? (profit === 0 ? 0 : null)
+      : Math.round((profit / refund) * 10_000) / 100
 
-    // ⚠️ 口径变更（业务方 2026-09）：白板条件里的「海外仓库存金额」「呆滞金额」
-    //    **就是总库存金额本身**，不需要再用单价折算 —— 所以这里直接取该列，
-    //    不再乘「海外仓在仓」。留着这个 key 是为了让已经配好的条件继续可用。
-    const amount = numOf(row['总库存金额'])
+  // ⚠️ 口径变更（业务方 2026-09）：白板条件里的「海外仓库存金额」「呆滞金额」
+  //    **就是总库存金额本身**，不需要再用单价折算 —— 所以这里直接取该列，
+  //    不再乘「海外仓在仓」。留着这个 key 是为了让已经配好的条件继续可用。
+  const amount = numOf(row['总库存金额'])
 
-    return {
-        [DERIVED_KEYS.grossMargin]: margin,
-        [DERIVED_KEYS.overseasAmount]: amount === null ? null : amount,
-    }
+  return {
+    [DERIVED_KEYS.grossMargin]: margin,
+    [DERIVED_KEYS.overseasAmount]: amount === null ? null : amount,
+  }
 }

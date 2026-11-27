@@ -28,6 +28,7 @@
             全部办完才算独立审批完成。结论选项在**卡片上**配（所有环节共用）。
             改完点「保存」，点「返回」则这次修改不生效。
           </template>
+
           <template v-else>
             轮询条件（组字段、排序、行条件、统计范围…）在画布上的**卡片**里直接修改；
             这里画的是"每个组各走一遍"的那段子流程。改完点「保存」，点「返回」则这次修改不生效。
@@ -114,9 +115,9 @@
   const emit = defineEmits<{
     close: []
     /** 内部引用模板卡片点「预览」：继续往上传，父级弹 RefPreviewDialog */
-    'preview': [templateId: string]
+    preview: [templateId: string]
     /** 内部引用模板卡片点「打开」：继续往上传，父级新开源模板编辑页 */
-    'open': [templateId: string]
+    open: [templateId: string]
   }>()
 
   /** 取卡片数据引用（绕开"直接改 prop"的告警，见项目里 roleOf / rotationOf 的同一写法） */

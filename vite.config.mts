@@ -79,6 +79,24 @@ export default defineConfig({
        */
       'xlsx',
       'pinyin',
+      /*
+       * v-empty-state 同款坑（2026-11-26）：analyze.vue 用了 v-empty-state，
+       * vite-plugin-vuetify 按需转换出的 import 在**运行时**才被发现 → 中途重新预构建
+       * → 旧 hash 的 dep URL 一律 504（Outdated Optimize Dep），且新 chunk 没落盘
+       * → 懒加载 /analyze 失败，路由导航中断，表象是「侧边栏点分析跳不过去」。
+       * 以后凡新增 Vuetify 组件出现「页面跳不过去/白屏 + 504 Outdated Optimize Dep」，
+       * 都是同一个原因：把组件加进这份 include 清单 + 删 node_modules/.vite 重启。
+       */
+      'vuetify/components/VEmptyState',
+      /*
+       * apexcharts 同款坑（2026-11-26）：analyze.vue 局部 import VueApexCharts，
+       * 该依赖此前从未被任何页面引用，首次进 /analyze 时才被发现 → 中途重新预构建
+       * → 旧 hash dep URL 504，页面挂掉。预防性列入，与上面批次一起预构建。
+       * 注意：apexcharts v4+ 的样式是独立 CSS（apexcharts/dist/apexcharts.css），
+       * 需要在页面里单独 import（见 main.ts 注释——刻意不挂全局）。
+       */
+      'apexcharts',
+      'vue3-apexcharts',
     ],
   },
   server: {

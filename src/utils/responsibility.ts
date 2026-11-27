@@ -58,27 +58,27 @@ export const DEFAULT_RESPONSIBILITY_ROWS: ResponsibilityRow[] = [
   { reason: '市场需求分析不足/运营策略不当', category: '运营类', ratios: { '运营/销售': 0.6, '开发': 0.4 } },
   { reason: '运营-其他因素', category: '运营类', ratios: { '运营/销售': 1 } },
   { reason: '销量预测偏差', category: '库存管理类', ratios: { '运营/销售': 0.6, 'PMC': 0.4 } },
-  { reason: '库存尾数弃置', category: '库存管理类', ratios: { '公司': 1 } },
-  { reason: '库存保管不善', category: '库存管理类', ratios: { '工厂': 1 } },
-  { reason: '产品侵权-外观专利侵权（产品员自查）', category: '产品侵权类', ratios: { '开发': 0.8, '合规管理': 0.2 } },
-  { reason: '产品侵权-外观专利侵权（产品合规中心承接）', category: '产品侵权类', ratios: { '开发': 0.3, '合规管理': 0.7 } },
-  { reason: '产品侵权-外观专利侵权（产品合规中心承接）', category: '产品侵权类', ratios: { '开发': 0.6, '合规管理': 0.4 } },
-  { reason: '产品侵权-发明专利侵权', category: '产品侵权类', ratios: { '公司': 0.4, '开发': 0.2, '研发': 0.2, '合规管理': 0.2 } },
-  { reason: '产品侵权-常规技术/常规外观竞对恶意专利抢注', category: '产品侵权类', ratios: { '公司': 0.7, '合规管理': 0.3 } },
-  { reason: '产品侵权-专利公示时间晚于检索时间', category: '产品侵权类', ratios: { '公司': 0.6, '开发': 0.2, '合规管理': 0.2 } },
-  { reason: '产品侵权-其他', category: '产品侵权类', ratios: { '开发': 0.3, '合规管理': 0.7 } },
-  { reason: '产品侵权-版权', category: '产品侵权类', ratios: { '设计部': 1 } },
-  { reason: '产品质量问题', category: '开发类', ratios: { '开发': 1, '研发': 1, '合规管理': 1, '采购部': 1, '工厂': 1 } },
-  { reason: '包装及设计问题', category: '开发类', ratios: { '开发': 1, '合规管理': 1, '采购部': 1, '工厂': 1 } },
-  { reason: '开发/研发-其他因素', category: '开发类', ratios: { '开发': 1, '研发': 1 } },
+  { reason: '库存尾数弃置', category: '库存管理类', ratios: { 公司: 1 } },
+  { reason: '库存保管不善', category: '库存管理类', ratios: { 工厂: 1 } },
+  { reason: '产品侵权-外观专利侵权（产品员自查）', category: '产品侵权类', ratios: { 开发: 0.8, 合规管理: 0.2 } },
+  { reason: '产品侵权-外观专利侵权（产品合规中心承接）', category: '产品侵权类', ratios: { 开发: 0.3, 合规管理: 0.7 } },
+  { reason: '产品侵权-外观专利侵权（产品合规中心承接）', category: '产品侵权类', ratios: { 开发: 0.6, 合规管理: 0.4 } },
+  { reason: '产品侵权-发明专利侵权', category: '产品侵权类', ratios: { 公司: 0.4, 开发: 0.2, 研发: 0.2, 合规管理: 0.2 } },
+  { reason: '产品侵权-常规技术/常规外观竞对恶意专利抢注', category: '产品侵权类', ratios: { 公司: 0.7, 合规管理: 0.3 } },
+  { reason: '产品侵权-专利公示时间晚于检索时间', category: '产品侵权类', ratios: { 公司: 0.6, 开发: 0.2, 合规管理: 0.2 } },
+  { reason: '产品侵权-其他', category: '产品侵权类', ratios: { 开发: 0.3, 合规管理: 0.7 } },
+  { reason: '产品侵权-版权', category: '产品侵权类', ratios: { 设计部: 1 } },
+  { reason: '产品质量问题', category: '开发类', ratios: { 开发: 1, 研发: 1, 合规管理: 1, 采购部: 1, 工厂: 1 } },
+  { reason: '包装及设计问题', category: '开发类', ratios: { 开发: 1, 合规管理: 1, 采购部: 1, 工厂: 1 } },
+  { reason: '开发/研发-其他因素', category: '开发类', ratios: { 开发: 1, 研发: 1 } },
   { reason: '供应链-起订量限制', category: '供应链类', ratios: { '运营/销售': 0.55, '开发': 0.15, '采购部': 0.15, '工厂': 0.15 } },
-  { reason: '供应链-采购因素', category: '供应链类', ratios: { '采购部': 1 } },
-  { reason: '供应链-物流因素', category: '供应链类', ratios: { '物流部': 1 } },
-  { reason: '政策与法规变化', category: '外部环境类', ratios: { '公司': 1 } },
-  { reason: '自然灾害与突发事件导致产品不可售', category: '外部环境类', ratios: { '公司': 1 } },
-  { reason: '平台限制、政策调整等', category: '外部环境类', ratios: { '公司': 1 } },
-  { reason: '历史遗留库存', category: '外部环境类', ratios: { '公司': 1 } },
-  { reason: '其他客观因素', category: '外部环境类', ratios: { '公司': 1 } },
+  { reason: '供应链-采购因素', category: '供应链类', ratios: { 采购部: 1 } },
+  { reason: '供应链-物流因素', category: '供应链类', ratios: { 物流部: 1 } },
+  { reason: '政策与法规变化', category: '外部环境类', ratios: { 公司: 1 } },
+  { reason: '自然灾害与突发事件导致产品不可售', category: '外部环境类', ratios: { 公司: 1 } },
+  { reason: '平台限制、政策调整等', category: '外部环境类', ratios: { 公司: 1 } },
+  { reason: '历史遗留库存', category: '外部环境类', ratios: { 公司: 1 } },
+  { reason: '其他客观因素', category: '外部环境类', ratios: { 公司: 1 } },
 ]
 
 /** 原因类别的候选：默认清单里出现过的（编辑弹窗的 combobox 直接可输新的） */
@@ -91,8 +91,12 @@ export function responsibilityCategories (
 /** 比率落库形状：合法数字且 > 0 才保留（0 与缺席同义：不承担），并钳制到 0~1 */
 function cleanRatio (v: unknown): number | undefined {
   const n = typeof v === 'string' ? Number(v) : v
-  if (typeof n !== 'number' || !Number.isFinite(n)) return undefined
-  if (n <= 0) return undefined
+  if (typeof n !== 'number' || !Number.isFinite(n)) {
+    return undefined
+  }
+  if (n <= 0) {
+    return undefined
+  }
   return Math.min(1, n)
 }
 
@@ -101,7 +105,9 @@ export function cleanResponsibilityRow (row: ResponsibilityRow): ResponsibilityR
   const ratios: Partial<Record<ResponsibilityDept, number>> = {}
   for (const dept of RESPONSIBILITY_DEPTS) {
     const v = cleanRatio(row.ratios?.[dept])
-    if (v !== undefined) ratios[dept] = v
+    if (v !== undefined) {
+      ratios[dept] = v
+    }
   }
   return { reason: String(row.reason ?? '').trim(), category: String(row.category ?? '').trim(), ratios }
 }
@@ -114,7 +120,9 @@ export function responsibilitySum (row: ResponsibilityRow): number {
 /** 比率 → 展示文案：0.6 → '60%'、0.15 → '15%'；没有比率返回 '—' */
 export function formatRatio (v: unknown): string {
   const n = typeof v === 'string' ? Number(v) : v
-  if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) return '—'
+  if (typeof n !== 'number' || !Number.isFinite(n) || n <= 0) {
+    return '—'
+  }
   // 先四舍五入到 0.1% 再去尾零：避开 0.55*100 = 55.000…01 这类浮点尾巴
   return `${String(Math.round(n * 1000) / 10)}%`
 }
@@ -129,7 +137,9 @@ export function normalizeResponsibilities (rows: readonly ResponsibilityRow[]): 
   const out: ResponsibilityRow[] = []
   for (const raw of rows ?? []) {
     const row = cleanResponsibilityRow(raw)
-    if (!row.reason) continue
+    if (!row.reason) {
+      continue
+    }
     out.push(row)
   }
   return out

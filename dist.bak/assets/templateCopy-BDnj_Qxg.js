@@ -1,0 +1,1 @@
+var e=/-\s*副本/g,t=/-\s*副本/;function n(e){return t.test(String(e??``))}function r(t){let n=String(t??``);return n.replace(e,``).trim()||n.trim()}function i(e){let t=r(e);return t?`${t} - 副本`:``}export{n,r,i as t};

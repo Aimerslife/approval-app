@@ -1,5 +1,5 @@
 <template>
-  <v-container :class="{ 'screen-full': fullSceen }" fluid>
+  <v-container :class="{ 'ig-page': true, 'screen-full': fullSceen }" fluid>
     <BackNode title="审批模板">
       <span v-if="streamName.trim()" class="text-[13px] font-weight-medium text-medium-emphasis ml-1">
         / {{ streamName }}
@@ -1031,7 +1031,7 @@
 
           <!-- 审批类型清单预览：办理选项的统一下发来源（enabled 全集，见 utils/approvalTypes） -->
           <v-dialog v-model="typeDialog" max-width="560" scrollable>
-            <v-card rounded="lg">
+            <v-card>
               <v-card-title class="text-h6">审批类型（办理选项自动匹配）</v-card-title>
 
               <v-card-text>
@@ -1076,12 +1076,12 @@
     </v-row>
 
     <v-dialog v-model="isActive" max-width="500">
-      <v-card rounded="lg">
+      <v-card>
         <v-card-text>
           <div class="d-flex justify-space-between">
             <v-btn class="text-none font-weight-bold ms-n4 mt-2" color="primary" text="审批流命名" variant="text" />
 
-            <v-switch v-model="status" color="#1867C0" false-icon="mdi-close" true-icon="mdi-check">
+            <v-switch v-model="status" color="primary" false-icon="mdi-close" true-icon="mdi-check">
               <template #label>
                 <span class="text-[12px]">{{ status ? '开启' : '关闭' }}</span>
               </template>
@@ -1098,19 +1098,18 @@
             variant="outlined"
           />
 
-          <span class="text-[12px] text-grey">创建后将于审批模板处查看</span>
+          <span class="text-[12px] ig-dim">创建后将于审批模板处查看</span>
         </v-card-text>
 
         <v-divider />
 
         <v-card-actions class="my-1 d-flex justify-end">
-          <v-btn class="text-none" rounded="xl" text="取消" @click="isActive = false" />
+          <v-btn class="text-none" text="取消" @click="isActive = false" />
 
           <v-btn
             class="text-none"
             color="primary"
             :loading="saving"
-            rounded="xl"
             :text="editId ? '保存' : '创建'"
             variant="flat"
             @click="saveStream"
@@ -2946,6 +2945,11 @@
 @import '@vue-flow/core/dist/theme-default.css';
 @import '@vue-flow/controls/dist/style.css';
 @import '@vue-flow/minimap/dist/style.css';
+
+/* ig 令牌类（弹窗提示灰字） */
+.ig-dim {
+  color: var(--ig-text-dim);
+}
 
 /* ===== 「其他」板块菜单：小字号 + 紧行距（菜单 teleport 到 body，这里必须全局块） ===== */
 .more-menu {

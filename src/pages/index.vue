@@ -1,32 +1,35 @@
 <template>
-  <v-container class="quick-nav fill-height d-flex flex-column justify-center" max-width="1040">
-    <div class="w-100">
-      <!-- 顶部品牌区：限宽居中，避免 logo 随容器被拉满整行 -->
-      <v-img alt="logo" class="mx-auto mb-3" height="96" max-width="240" src="@/assets/logo.png" />
+  <div class="ig-page quick-nav-page">
+    <v-container class="fill-height d-flex flex-column justify-center" max-width="1040">
+      <div class="w-100">
+        <!-- 顶部品牌区：限宽居中，避免 logo 随容器被拉满整行 -->
+        <v-img alt="logo" class="mx-auto mb-3" height="96" max-width="240" src="@/assets/logo.png" />
 
-      <div class="mb-10 text-center">
-        <div class="text-[26px] font-weight-bold">快速导航</div>
+        <div class="mb-10 text-center">
+          <div class="ig-eyebrow">审批中心</div>
+          <div class="ig-title">快速导航</div>
+        </div>
+        <v-row v-for="(item,index) in links" :key="index">
+          <v-col v-for="link in item" :key="link.href" cols="12" sm="6">
+            <v-card class="nav-card" :href="link.href" rel="noopener noreferrer" rounded="lg" variant="flat">
+              <template #title>
+                <span class="text-[19px] font-bold">{{ link.title }}</span>
+              </template>
+              <template #prepend>
+                <v-avatar class="nav-avatar ml-2 mr-1" color="primary" :icon="link.icon" size="44" variant="tonal" />
+              </template>
+              <template #subtitle>
+                <span class="underline decoration-dashed">{{ link.subtitle }}</span>
+              </template>
+              <v-card-actions class="justify-end px-4 pb-3 pt-0">
+                <v-icon class="nav-arrow" color="primary" icon="mdi-arrow-right" size="18" />
+              </v-card-actions>
+            </v-card>
+          </v-col>
+        </v-row>
       </div>
-      <v-row v-for="(item,index) in links" :key="index">
-        <v-col v-for="link in item" :key="link.href" cols="12" sm="6">
-          <v-card class="nav-card" :href="link.href" rel="noopener noreferrer" rounded="lg" variant="flat">
-            <template #title>
-              <span class="text-[19px] font-bold">{{ link.title }}</span>
-            </template>
-            <template #prepend>
-              <v-avatar class="nav-avatar ml-2 mr-1" color="primary" :icon="link.icon" size="44" variant="tonal" />
-            </template>
-            <template #subtitle>
-              <span class="underline decoration-dashed">{{ link.subtitle }}</span>
-            </template>
-            <v-card-actions class="justify-end px-4 pb-3 pt-0">
-              <v-icon class="nav-arrow" color="primary" icon="mdi-arrow-right" size="18" />
-            </v-card-actions>
-          </v-card>
-        </v-col>
-      </v-row>
-    </div>
-  </v-container>
+    </v-container>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -62,22 +65,20 @@ const links = [
 </script>
 
 <style lang="scss" scoped>
-/*
- * 卡片边框/hover 用 Vuetify 主题变量（rgba(var(--v-theme-xxx), α)），
- * 这样浅色/深色主题都会自动跟着变，不写死颜色。
- */
-.quick-nav {
+/* ig：页面网格背景由 .ig-page 承担；卡片视觉走 ig 令牌 */
+.quick-nav-page {
+  min-height: 100%;
+
   .nav-card {
     height: 100%;
-    border: 1px solid rgba(var(--v-theme-on-surface), 0.08);
+    border: 1px solid var(--ig-line);
     transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
   }
 
   .nav-card:hover {
     transform: translateY(-3px);
-    border-color: rgba(var(--v-theme-primary), 0.35);
-    /* 阴影用固定值：主题变量里没有合适的阴影色 */
-    box-shadow: 0 12px 26px rgb(0 0 0 / 12%);
+    border-color: var(--ig-primary);
+    box-shadow: var(--ig-shadow);
   }
 
   .nav-arrow,

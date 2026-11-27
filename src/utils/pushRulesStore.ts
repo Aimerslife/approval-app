@@ -3,9 +3,9 @@ import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
 // 规则的类型 / 默认值 / 收敛与字段映射都在 pushRules（纯函数，服务端跑批读的是同一份）
 import {
   DEFAULT_PUSH_RULES,
+  type PushRules,
   pushRulesFromRecord,
   pushRulesToRecord,
-  type PushRules,
 } from '@/utils/pushRules'
 
 /**

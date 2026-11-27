@@ -1,5 +1,5 @@
-import dayjs from 'dayjs'
 import type { ApprovalChain, ApprovalChainItem } from '@/types/approval'
+import dayjs from 'dayjs'
 // "从链路里认最后一条已办"的口径与表格共用（纯函数，不拉 PocketBase 客户端）
 import { lastHandledIn } from '@/utils/approvalRuntime'
 

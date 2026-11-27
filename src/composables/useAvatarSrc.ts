@@ -41,7 +41,7 @@ export function useAvatarSrc () {
     }
     const list = avatarSources(key)
     const next = (level[key] ?? 0) + 1
-    level[key] = next < list.length ? next : list.length
+    level[key] = Math.min(next, list.length)
   }
 
   /** 让它重新从第一个候选开始（换账号 / 手动刷新列表时用） */

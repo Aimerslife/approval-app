@@ -1,0 +1,1 @@
+import{C as e,F as t,Y as n}from"./vue.runtime.esm-bundler-ehAiHVja.js";import{t as r}from"./_plugin-vue_export-helper-BDNMzG2s-BDNMzG2s.js";t();var i={},a={class:`vue-data-ui-scanner`};function o(t,r){return n(),e(`div`,a)}var s=r(i,[[`render`,o],[`__scopeId`,`data-v-8c8b2e12`]]);export{s as t};

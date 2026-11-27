@@ -8,6 +8,7 @@
   -->
   <div v-if="items.length > 0" class="rotation-receipts text-[11px] text-medium-emphasis">
     <span>{{ label }}</span>
+
     <span v-for="r in items" :key="r.group" :title="titleOf(r)">
       {{ r.group }} <b>{{ qtyTextOf(r) }}</b>
     </span>
@@ -33,7 +34,7 @@
    */
   function qtyTextOf (r: RotationReceipt) {
     // 件数是浮点累加出来的，小数只留两位（0.30000000000000004 → 0.3）
-    return r.qty !== undefined ? `${trimTextDecimals(r.qty)} 件` : trimTextDecimals(r.resultLabel)
+    return r.qty === undefined ? trimTextDecimals(r.resultLabel) : `${trimTextDecimals(r.qty)} 件`
   }
 
   /** 悬浮说明：谁、什么时候办的（时间线/详情里"为什么是这个数"要能追） */

@@ -1,0 +1,1 @@
+import{F as e,U as t}from"./vue.runtime.esm-bundler-ehAiHVja.js";e();function n(){let e=null,n=0,r=!1;function i(){n+=1,e!==null&&cancelAnimationFrame(e),e=null}function a(t){if(i(),r)return;let a=n;e=requestAnimationFrame(i=>{r||a!==n||(e=null,t(i))})}return t(()=>{r=!0,i()}),{request:a,cancel:i,isDisposed:()=>r}}export{n as t};

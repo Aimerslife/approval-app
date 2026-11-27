@@ -7,9 +7,9 @@
     v-if="visible && scope"
     class="flow-scope-chip"
     :color="scope === 'internal' ? 'teal' : 'orange'"
-    :title="tip"
     label
     size="x-small"
+    :title="tip"
     variant="tonal"
   >
     {{ scope === 'internal' ? '内部流转' : '外部流转' }}
@@ -17,23 +17,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-// 可见范围（口径收紧 2026-11-16）：只有团队表（角色设置 → 人员配置，data/people.json）
-// 里登记过的人 —— 即业务相关人员 —— 才能看到；其他人员（含不在表里的管理员）一律不显示
-import { isMaintainedMember } from '@/utils/organazation'
-import { useUserStore } from '@/stores/user'
-import type { FlowScope } from '@/utils/approvalRuntime'
+  import type { FlowScope } from '@/utils/approvalRuntime'
+  import { computed } from 'vue'
+  import { useUserStore } from '@/stores/user'
+  // 可见范围（口径收紧 2026-11-16）：只有团队表（角色设置 → 人员配置，data/people.json）
+  // 里登记过的人 —— 即业务相关人员 —— 才能看到；其他人员（含不在表里的管理员）一律不显示
+  import { isMaintainedMember } from '@/utils/organazation'
 
-const props = defineProps<{ scope?: FlowScope | null }>()
+  const props = defineProps<{ scope?: FlowScope | null }>()
 
-const userStore = useUserStore()
-const visible = computed(() => isMaintainedMember(userStore.user?.name))
+  const userStore = useUserStore()
+  const visible = computed(() => isMaintainedMember(userStore.user?.name))
 
-const tip = computed(() =>
-  props.scope === 'internal'
-    ? '内部流转：整条办理流程都在同一部门内进行'
-    : '外部流转：办理流程中出现过跨部门流转',
-)
+  const tip = computed(() =>
+    props.scope === 'internal'
+      ? '内部流转：整条办理流程都在同一部门内进行'
+      : '外部流转：办理流程中出现过跨部门流转',
+  )
 </script>
 
 <style scoped>

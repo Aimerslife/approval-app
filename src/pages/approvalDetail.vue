@@ -1,8 +1,14 @@
 <template>
-  <v-container class="page-bg" fluid>
-    <v-sheet class=" border-dashed border-accent p-3">
-      <div class="block-title">审批单号</div>
-      <v-divider class="my-3" />
+  <div class="ig-page">
+    <v-container fluid>
+      <div class="ig-header ig-header--dense">
+        <div class="ig-eyebrow">审批中心</div>
+        <div class="ig-title ig-title--sm">审批单详情</div>
+      </div>
+
+      <v-sheet class="ad-panel" rounded="lg">
+        <div class="ig-header ig-header--dense">审批单号</div>
+        <v-divider class="my-3" />
 
       <v-data-table class="text-body-small" density="compact" :headers="headers" hide-default-footer item-value="name"
         hover :items="chians">
@@ -25,7 +31,7 @@
             </td>
 
             <td class="text-start">
-              <v-btn class="pe-2 mr-3" color="#1055C9" size="small" variant="tonal">
+              <v-btn class="pe-2 mr-3" color="primary" size="small" variant="tonal">
                 <span class="">通过</span>
 
                 <v-dialog activator="parent" max-width="500">
@@ -82,7 +88,8 @@
         </template>
       </v-card>
     </v-dialog>
-  </v-container>
+    </v-container>
+  </div>
 </template>
 
 <script lang="ts" setup>
@@ -166,4 +173,11 @@ function goEdit() {
 onMounted(() => { })
 </script>
 
-<style scoped></style>
+<style lang="scss" scoped>
+/* ig 面板：surface 底 + 细边 + ig 圆角（原为虚线边框 v-sheet） */
+.ad-panel {
+  background: var(--ig-surface);
+  border: 1px solid var(--ig-line);
+  padding: 16px;
+}
+</style>

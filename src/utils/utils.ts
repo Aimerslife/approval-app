@@ -1,14 +1,14 @@
 import dayjs from 'dayjs'
 import duration from 'dayjs/plugin/duration'
 import relativeTime from 'dayjs/plugin/relativeTime'
-import { branchTerminalMapOf, compactBranchTerminal, compactFlowSnapshot, flowToChain, renameBranchTerminalKeys, slimFlowMembers } from '@/types/approval'
-// 通讯录索引：给"只有邮箱/姓名"的成员补 open_id（见 utils/orgDirectory）；与建单主路径同一口径
-import { buildOrgDirectory, memberOpenId } from '@/utils/orgDirectory'
-import { createApprocalModel, getApprovalFirstByFilter } from '@/utils/collection'
 // 组织架构缓存：建测试单时按它给成员补 open_id（取不到就退化成不补，建单不受影响）
 import { fetchOrgTreeCache } from '@/api/api'
+import { branchTerminalMapOf, compactBranchTerminal, compactFlowSnapshot, flowToChain, renameBranchTerminalKeys, slimFlowMembers } from '@/types/approval'
+import { createApprocalModel, getApprovalFirstByFilter } from '@/utils/collection'
 // 建单期展开（数据查询 / 组间轮询）：与 pages/workStream 同一口径
 import { expandFlowForOrder } from '@/utils/expandFlowForOrder'
+// 通讯录索引：给"只有邮箱/姓名"的成员补 open_id（见 utils/orgDirectory）；与建单主路径同一口径
+import { buildOrgDirectory, memberOpenId } from '@/utils/orgDirectory'
 
 /*
  * ⚠️ 本文件里**不要**再静态 import 重型库。

@@ -1,0 +1,1 @@
+import{C as e,F as t,Y as n,ht as r,jt as i,rn as a,zt as o}from"./vue.runtime.esm-bundler-ehAiHVja.js";import{t as s}from"./rolldown-runtime-DK3Fl9T5-DK3Fl9T5.js";var c=`3.29.6`;t(),o(),r();var l=s({default:()=>d}),u={"aria-hidden":`true`},d={__name:`PackageVersion`,setup(t){return(t,r)=>(n(),e(`desc`,u,`Composed with Vue Data UI `+a(i(c)),1))}};export{d as n,l as t};

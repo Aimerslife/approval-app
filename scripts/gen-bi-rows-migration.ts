@@ -5,7 +5,7 @@
  *
  * 用法：npx tsx scripts/gen-bi-rows-migration.ts
  *
- * 为什么用生成而不是手写迁移：65 个字段 × 每个约 12 行 JSON，
+ * 为什么用生成而不是手写迁移：70 个字段 × 每个约 12 行 JSON，
  * 手写既长又必然出错（漏列、字段 id 重复、类型写反都只有 PB 启动时才报）。
  * 改字段的顺序应该是：改 src/utils/biRowFields.ts → 重跑本脚本。
  *
@@ -78,7 +78,8 @@ const fields: string[] = [`      {
         "type": "text"
       }`]
 
-// 1) id 主键
+// 1) id 主键
+
 // 2) 同步用的元字段。
 // ⚠️ id 前缀刻意用 `meta` 而不是 `txt`：业务列的 id 是 txt178966<4位序号>，
 //    序号从 0000 起 —— 如果元字段也用 txt1789660001，就会和序号 1 的业务列撞 id，
@@ -99,7 +100,7 @@ fields.push(
   ),
 )
 
-// 3) 65 个业务列，按映射表顺序
+// 3) 70 个业务列，按映射表顺序
 for (const [i, f] of BI_ROW_FIELDS.entries()) {
   const help = `${f.title}（BI 中文字段名：${f.key}）`
   fields.push(
@@ -111,7 +112,7 @@ for (const [i, f] of BI_ROW_FIELDS.entries()) {
 
 // 4) 整行快照 + 拉取时间
 fields.push(`      {
-        "help": "整行原始数据（65 个字段原样保留）。BI 新增了尚未入库的列时，可以从这里取，不用立刻改表。",
+        "help": "整行原始数据（70 个字段原样保留）。BI 新增了尚未入库的列时，可以从这里取，不用立刻改表。",
         "hidden": false,
         "id": "meta1789669001",
         "maxSize": 100000,

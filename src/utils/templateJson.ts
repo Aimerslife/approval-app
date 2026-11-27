@@ -102,7 +102,7 @@ export function downloadTemplateJson (
   const a = document.createElement('a')
   a.href = url
   a.download = templateFileName(json.name)
-  document.body.appendChild(a)
+  document.body.append(a)
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -163,7 +163,7 @@ export function parseTemplateJson (raw: string): TemplatePayload {
   }
 
   if (!Array.isArray(chain)) {
-    throw new Error('流程数据（chain）格式不对：应为数组')
+    throw new TypeError('流程数据（chain）格式不对：应为数组')
   }
   if (flow !== undefined && flow !== null && !Array.isArray(flow)) {
     throw new Error('流程结构（flow）格式不对：应为数组')

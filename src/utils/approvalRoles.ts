@@ -146,7 +146,7 @@ function resolveOne (
   const tree = org?.tree ?? []
 
   if (role.kind === 'tenant_admin') {
-    if (!tree.length) {
+    if (tree.length === 0) {
       return { members: [], reason: '组织架构缓存为空（去「组织架构」页点一次刷新）' }
     }
     const admins = allUsers(tree).filter(u => u.is_tenant_manager)
@@ -177,7 +177,7 @@ function resolveOne (
    */
   const leader = teamManagerOf(want) ?? parentManagerOf(want)
   if (leader) {
-    const found = tree.length ? findUserByName(tree, leader) : undefined
+    const found = tree.length > 0 ? findUserByName(tree, leader) : undefined
     return {
       members: [found
         ? toMember(found.user, role, found.hit)
@@ -186,7 +186,7 @@ function resolveOne (
     }
   }
 
-  if (!tree.length) {
+  if (tree.length === 0) {
     return { members: [], reason: '组织架构缓存为空（去「组织架构」页点一次刷新）' }
   }
 
