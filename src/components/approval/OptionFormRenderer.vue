@@ -2,7 +2,7 @@
   <div class="option-form-renderer">
     <template v-for="field in visibleFields" :key="field.key">
       <!-- 数字 / 单行文本：与同一份预览里的下拉 / 多行文本同款（outlined + 后缀 + 旁注） -->
-      <div v-if="field.control === 'number' || field.control === 'text'" class="field-row">
+      <div v-if="field.control === 'number' || field.control === 'text'" class="field-row mb-1">
         <v-text-field
           class="field-number"
           density="compact"
@@ -73,18 +73,9 @@
           :rules="rulesFor(field)"
           @update:model-value="v => setValue(field.key, v)"
         >
-          <v-radio v-for="opt in field.options ?? []" :key="opt.value" :label="opt.label" :value="opt.value" />
+          <v-radio v-for="opt in field.options ?? []" :key="opt.value" class="text-[14px]" :label="opt.label" :value="opt.value" />
         </v-radio-group>
       </div>
-
-      <!--
-        选接收方分两种粒度，交互完全不同：
-
-        · 「选择接收团队」—— 把**所有候选团队直接平铺**出来，每个团队后面跟一个接收数量框。
-          为什么要摊开：一批货分给几个团队时，逐个"点按钮 → 面板里挑一个"既慢又容易漏
-          （面板一关就看不见还剩哪些团队没分配），摊成一张清单才能一眼核对"谁接多少、还有谁没填"。
-        · 「选择接收部门」—— 整批交给某一个部门，仍保持"点按钮 → 面板里挑一个"的一对一交接。
-      -->
       <div v-else-if="field.control === 'team'" class="field-row field-team">
         <template v-if="qtyEditableOf(field)">
           <div class="team-matrix">
@@ -776,6 +767,18 @@
 .option-form-renderer :deep(.v-field__suffix) {
   font-size: 10px;
   opacity: 0.7;
+}
+
+/*
+ * underlined 输入框的下划线恢复正常粗度（视觉）：
+ * Vuetify 4 里 underlined 的静态线画在 .v-field__outline::before 上，用的是
+ * `--v-field-border-width`（1px）× `--v-field-border-opacity`（默认 0.38）——
+ * 1px 的线再叠 0.38 透明度，看上去比旁边的 outlined 边框明显虚一档。
+ * 这里只把**不透明度拉回 1**（线宽维持 1px 不变）；聚焦/报错时的加深由 Vuetify
+ * 自己的规则管（.v-field--focused / .v-input--error 会把同一变量提到 1，不冲突）。
+ */
+.option-form-renderer :deep(.v-field--variant-underlined .v-field__outline) {
+  --v-field-border-opacity: 1;
 }
 
 .field-input {

@@ -239,7 +239,7 @@
                 <div class="text-[12px] text-medium-emphasis mb-1">结论</div>
 
                 <v-radio-group v-model="indResult" density="compact" hide-details inline>
-                  <v-radio v-for="o in independentOptions" :key="o" :label="independentOptionLabel(o)" :value="o" />
+                  <v-radio v-for="o in independentOptions" :key="o" class="text-[14px]" :label="independentOptionLabel(o)" :value="o" />
                 </v-radio-group>
               </div>
 

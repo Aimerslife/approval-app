@@ -303,6 +303,7 @@
               <v-radio
                 v-for="opt in activeRow.options"
                 :key="opt"
+                class="text-[14px]"
                 :color="approvalResultColor(opt)"
                 :label="approvalResultLabel(opt)"
                 :value="opt"

@@ -1,7 +1,5 @@
 <template>
-  <!-- 损耗分析看板（docs/损耗数据分析文档.md §5 看板区块；演示数据 mockDiscardRows）
-       图表组件按 main.ts 约定页面局部引入（不挂全局），apexcharts v4+ 样式独立 CSS 也要单独 import -->
-  <div class="ig-page an-page">
+  <v-container class="ig-page" fluid>
     <!-- 设计系统页头（紧凑档） -->
     <header class="ig-header ig-header--dense">
       <div class="ig-header-main">
@@ -10,10 +8,6 @@
           <h1 class="ig-title ig-title--sm">损耗<span class="ig-hl">数据分析</span></h1>
           <span class="ig-eyebrow"><span class="ig-pulse" />数据分析</span>
         </div> 
-        <div class="ig-meta-row">
-          <span class="ig-tag">演示数据 · mockDiscardRows（种子 20261126）</span>
-          <span class="ig-tag">口径层 discardAnalytics · 纯函数</span>
-        </div>
       </div>
     </header>
 
@@ -198,7 +192,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </v-container>
 </template>
 
 <script setup lang="ts">
@@ -411,11 +405,9 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
-    padding: 8px 20px 28px;
   }
 
   .an-inner {
-    max-width: 1180px;
     margin: 0 auto;
     display: flex;
     flex-direction: column;

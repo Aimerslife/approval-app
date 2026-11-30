@@ -33,7 +33,7 @@
 
     <v-alert
       v-if="waitingNext && !chained"
-      class="mb-3"
+      class="text-[13px]"
       density="compact"
       type="info"
       variant="tonal"
@@ -41,27 +41,15 @@
       已提交，正在进入下一环节（还是你办理）…
     </v-alert>
 
-    <v-form v-if="radios == 'deal'" ref="handleForm" @submit.prevent="handleConfirm">
-
-      <!--
-        单子的总量**只在开头说一次**（总件数 / 已接收 / 总金额）：
-        以前它散在「接收数量」右侧（（总 12869，已接收 110））和「回收」结论文案里各一份，
-        同一个数在同一个弹窗里出现两三次，反而看不出哪个是整单的、哪个是本环的。
-        本环还能接多少仍然标在数量框旁边（价值 …（剩余 12759 件）），两者分工明确。
-      -->
+    <v-form v-if="radios == 'deal'" ref="handleForm" class="form-stack" @submit.prevent="handleConfirm">
       <!-- 整单总量只在最外层说一次：下一环节子表单里再列一遍纯属重复 -->
-      <div v-if="!chained && (stockQtyText || stockAmountText)" class="approval-total mb-3 text-[11px] text-medium-emphasis">
+      <div v-if="!chained && (stockQtyText || stockAmountText)" class="approval-total text-[11px] text-medium-emphasis">
         <span v-if="stockQtyText">总件数 <b>{{ stockQtyText }}</b> 件</span>
         <span v-if="receivedQtyText">已接收 <b>{{ receivedQtyText }}</b> 件</span>
         <span v-if="stockAmountText">总金额 <b>￥{{ stockAmountText }}</b></span>
       </div>
 
-      <!--
-        轮询卡片后面接的审批：把前面各团队接了多少列出来（只看合计看不出是谁接的，
-        而"哪个组接了多少"往往才是这一环的判断依据）。
-        没有轮询环（或都还没办）时 receipts 为空，这一行不显示。
-      -->
-      <RotationReceipts v-if="rotationReceipts.length > 0" class="mb-3" :items="rotationReceipts" />
+      <RotationReceipts v-if="rotationReceipts.length > 0" :items="rotationReceipts" />
 
       <template v-if="!hasNodeLevelTree">
         <div class="d-flex align-center ga-3">
@@ -70,11 +58,11 @@
           <v-radio-group
             v-if="useOptionRadios"
             v-model="selectedOptionKey"
-            class="flex-grow-1"
+            class="flex-grow-1 mb--2"
             hide-details
             inline
           >
-            <v-radio v-for="opt in selectItems" :key="opt.key" :color="approvalResultColor(opt.result)" :value="opt.key">
+            <v-radio v-for="opt in selectItems" :key="opt.key" :color="approvalResultColor(opt.result)" :value="opt.key" class="text-[14px]">
               <template #label>
                 <span class="text-[13px]">{{ opt.text }}</span>
               </template>
@@ -102,7 +90,7 @@
         </div>
       </template>
 
-      <div v-if="pickedGroups.length > 0" class="mt-2 d-flex align-center ga-3">
+      <div v-if="pickedGroups.length > 0" class="d-flex align-center ga-3 mb--1">
         <span class="field-label shrink-0">办理选项</span>
 
         <v-select
@@ -155,17 +143,7 @@
           @pick="startPick"
         />
       </div>
-
-      <!--
-        「价值 ￥xx」不在这里画了：它属于「接收数量」那个框，已经挪到渲染器里紧跟数量框右侧
-        （见 OptionFormRenderer 的 valueNoteOf）—— 挂在结论外面时，选个原因也会冒出来一句与结论无关的金额。
-
-        「总件数 / 总金额」也搬走了：现在只在表单开头说一次（见上面的 approval-total）——
-        回收类这里再写一遍，同一个数就会出现两次。
-      -->
-
-      <!-- 选接收方：渲染器只画"按钮 + 已选 chip"，面板由这里给（候选是团队表，不是整棵通讯录） -->
-      <div v-if="pickingField" class="mb-2 remark-row">
+      <div v-if="pickingField" class="remark-row">
         <v-divider class="my-2" />
 
         <TeamPicker
@@ -175,19 +153,8 @@
         />
       </div>
     </v-form>
-
-    <!--
-      同一人连续多环的「中间态」：选完结论立即把后续环节**全部铺出来**（可填），
-      但都只是本地状态 —— 点「提交」时按顺序一起推进审批流（见 submitQueue）。
-
-      · 不画「下一环节 / 同一审批人 / 提交后自动进入」这类标题：业务要求直接接着上面表单项往下排；
-      · 多环靠 previewSteps 逐层推演（子表单选完结论，后面自动再铺一环），中间不需要再点提交；
-      · **环与环之间不画分割线**（业务要求整块看着像一张表，别切成几段）：区分靠 mt-3 的留白，
-        `chained` 那一层自己的标题区也不再额外加线；
-      · 必须放在外层 v-form 之外：子表单自带 v-form，嵌套 form 标签不合法。
-    -->
     <template v-if="!chained">
-      <div v-for="(step, si) in previewSteps" :key="`${step.index}-${si}`" class="mt-3">
+      <div v-for="(step, si) in previewSteps" :key="`${step.index}-${si}`">
         <ApprovalHandleForm
           :ref="el => setChildRef(si, el)"
           :allowed-options="step.allowedOptions"
@@ -207,7 +174,7 @@
     </template>
 
     <!-- 备注 / 审批意见：连续多环**共用最下面这一份**（子表单不再各带一个） -->
-    <div v-if="!chained" class="mt-2 d-flex align-center ga-3">
+    <div v-if="!chained" class="d-flex align-center ga-3">
       <span class="field-label shrink-0 self-start">意见/备注<span v-if="opinionRequired" class="text-error">
         *</span></span>
 
@@ -263,7 +230,7 @@
     <!-- 提交被拦下的原因（没选办理选项 / 结论在模板里没有后置环节）：贴在按钮上方，别只弹一下 snackbar -->
     <v-alert
       v-if="formError && !chained"
-      class="mb-2"
+      class="text-[13px]"
       density="compact"
       type="warning"
       variant="tonal"
@@ -271,6 +238,7 @@
       {{ formError }}
     </v-alert>
 
+    <!-- 提交按钮区（驳回入口在 HandleDock 标题行） -->
     <div v-if="!chained" class="d-flex align-center ga-2">
       <v-spacer />
       <!-- 驳回（回退上级）的入口在办理条标题行的「办理」旁边（HandleDock），表单里不再重复摆 -->
@@ -1355,6 +1323,16 @@
     return list
   })
 
+  /** 选项树扁平清单里的**第一个可选项**（跳过分组标题）：「办理选项」的默认值取它 */
+  function firstLeafOf (list: Array<ApprovalOptionLeaf | { type: 'subheader', text: string }>): ApprovalOptionLeaf | null {
+    for (const item of list) {
+      if ((item as { type?: string }).type !== 'subheader') {
+        return item as ApprovalOptionLeaf
+      }
+    }
+    return null
+  }
+
   /** 二级候选项：**只有选中了带二级的一级选项才有值** */
   const leafChildren = computed(() => pickedLeaf.value?.children ?? [])
 
@@ -1447,10 +1425,9 @@
   /**
    * 处理方式一变（或它带的树变了）就**校正**一级 / 二级 —— 但只在"当前选择已经失效"时校正。
    *
-   * 口径（2026-11-16 需求）：**办理选项默认不填，只留 placeholder** ——
-   * 下拉里躺着一个办理人没选过的结论，容易看一眼就顺手提交错（见 handleConfirm 的必选兜底）。
-   * 失效时清空而不是重置成第一个叶子；选完办理选项，预演的下一环才会铺出来
-   * （option-change 在 result 为空时发 null，HandleDock 据此停住）。
+   * 口径（办理选项默认为**第一项**）：树异步到达 / 换到下一环时，一级叶子自动选中
+   * 首个可选项；用户的选择只要在这棵树里还找得到（按文案 + 链路比，不按对象身份）就
+   * 原样保留，不会被任何重算打回去。
    *
    * ⚠️ 这里的判断是**必须的**：`selectedOption` 是 computed，`selectItems` 一旦重算就会返回
    * 新对象 —— 任何"无条件重置"都会把办理人**刚选的**叶子打回去，
@@ -1468,13 +1445,17 @@
       if (stillValid) {
         return
       }
-      pickedLeaf.value = null
+      // 失效 / 还没选 → 默认选第一个叶子（树为空时保持空）
+      pickedLeaf.value = firstLeafOf(leaves)
       pickedChild.value = ''
     },
     { immediate: true, deep: true },
   )
 
-  /** 换选一级叶子时二级**清空**（与办理选项同口径：默认空、只有 placeholder），必选拦截见 handleConfirm */
+  /**
+   * 换选一级叶子时二级**清空**（办理选项默认第一项，但二级仍默认空、只留 placeholder），
+   * 必选拦截见 handleConfirm。
+   */
   watch(pickedLeaf, leaf => {
     const cur = pickedChild.value
     if (!leaf?.children?.includes(cur)) {
@@ -1548,8 +1529,8 @@
      * （pickedGroups 取的就是选中项的 groups），下一环要等 props 变化才恢复。
      */
     selectedOptionKey.value = selectItems.value[0]?.key ?? ''
-    // 一级 / 二级与挂载时同一口径：默认不填，只留 placeholder（2026-11-16，办理人自己选）
-    pickedLeaf.value = null
+    // 一级与挂载时同一口径：默认选第一个叶子；二级默认不填，只留 placeholder
+    pickedLeaf.value = firstLeafOf(optionMenuItems.value)
     pickedChild.value = ''
     // 审批类型表单整份清空：下一环要填的字段可能完全不同（渲染器会按新结论重新预填）
     typeValues.value = {}
@@ -1913,8 +1894,8 @@
    */
   async function validateSelf (): Promise<string> {
     /*
-     * 选项树必选：办理选项默认不填（2026-11-16 口径，见上面处理那条 watch）——
-     * 没选就提交会发空结论（result 为空 → 流程里没有分支命中 → 停在原地），拦下来说清楚。
+     * 选项树必选：办理选项默认选第一项（见上面处理那条 watch），正常到不了这里的空选 ——
+     * 但树为空 / 被外部清掉时仍可能没有值，没选就提交会发空结论（流程停在原地），拦下来说清楚。
      * 选了带二级的叶子还要把二级选上：它是对结论的细分（不填会丢 option_child）。
      */
     if (hasNodeLevelTree.value && !pickedLeaf.value) {
@@ -2075,6 +2056,23 @@
 </script>
 
 <style scoped lang="scss">
+/*
+ * 办理表单的纵向行距：所有顶层行（总量摘要 / 轮询 / 处理方式 / 办理选项 / 类型字段 /
+ * 预览环 / 意见 / 附件 / 提示与按钮）统一 4px，不再用各行的 mb-3 / mt-2 拼凑。
+ */
+.handle-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* v-form 不吃 .handle-form 的 gap（它是普通块级流），单独补同一套 */
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* ig 令牌类：弱文字 */
 .ig-dim {
   color: var(--ig-text-dim);

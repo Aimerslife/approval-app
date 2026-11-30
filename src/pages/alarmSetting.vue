@@ -143,6 +143,7 @@
               @click="draft.receiverMode = opt.value"
             >
               <v-radio
+                class="text-[14px]"
                 color="primary"
                 density="compact"
                 hide-details

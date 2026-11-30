@@ -1,6 +1,7 @@
 <template>
   <v-container class="ig-page pt-0 px-0" fluid>
     <v-sheet
+      ref="headerBarRef"
       class="sticky top-8 z-10 mt-0 px-5 py-3 d-flex justify-between"
       :class="{ 'tabs-scrolled': scrolled }"
       :style="{ width: barWidth + 'px', left: barLeft + 'px' }"
@@ -64,7 +65,7 @@
     </v-sheet>
 
     <v-row gap="0">
-      <v-col ref="leftColRef" class="relative" cols="4">
+      <v-col ref="leftColRef" class="relative" cols="6">
         <!-- 底部留白跟固定办理面板的实测高度走（展开时面板变高，留白同步增加） -->
         <v-container class="pb-10" :style="{ paddingBottom: timelinePaddingBottom }">
           <ApprovalSummaryTable v-if="orderFinished" class="mb-3" :order="orderDatas" />
@@ -170,9 +171,12 @@
         </v-sheet>
       </v-col>
 
-      <v-col cols="8">
+      <v-col cols="6">
         <!-- 损耗测算展示在产品卡顶部（基本信息上方，ProductInfoCard 内），与详情弹窗同一口径（快照优先、实时兜底） -->
-        <v-sheet class="product-pane pl-3 mt--11">
+        <v-sheet
+          class="product-pane pr-0"
+          :style="{ top: 30 + 'px', left: paneLeft + 'px' }"
+        >
           <ProductInfoCard
             :calc-relation="calcRelation"
             :headers="headers"
@@ -320,6 +324,8 @@
   function onScroll () {
     // 向上滚动（scrollTop > 0）时显示阴影
     scrolled.value = (window.scrollY || document.documentElement.scrollTop) > 4
+    // 页头 sticky 钉住后底边位置在滚动瞬间会变 → 固定产品面板的 top 同步
+    syncBottomBar()
   }
 
   interface NodeTarget {
@@ -397,6 +403,17 @@
   const barLeft = ref(0)
   let resizeObserver: ResizeObserver | null = null
 
+  /*
+   * 固定产品面板（.product-pane）的定位实测值：
+   *   top  = 页头（sticky，可能换行变高）的底边
+   *   left = 左列右边界 + 12（补偿左列 padding-right，与原 sticky 布局同一视觉位置）
+   * 右缘 / 底边不需要量：right:0 / bottom:0 直接贴视口边。
+   */
+  const headerBarRef = ref<{ $el: HTMLElement } | null>(null)
+  const paneTop = ref(0)
+  const paneLeft = ref(0)
+  let headerObserver: ResizeObserver | null = null
+
   /**
    * 底部固定办理条（`.handle-panel`）的实测高度。
    *
@@ -415,11 +432,17 @@
     : '40px'))
 
   function syncBottomBar () {
+    // 页头底边 = 固定产品面板的 top（页头换行变高时跟着走）
+    const header = headerBarRef.value?.$el as HTMLElement | undefined
+    if (header) paneTop.value = Math.ceil(header.getBoundingClientRect().bottom)
+
     const el = leftColRef.value?.$el as HTMLElement | undefined
     if (!el) return
     const rect = el.getBoundingClientRect()
     barWidth.value = rect.width + 23
     barLeft.value = rect.left
+    // 固定产品面板的左缘：左列右边界 + 12（对齐右列原本的内容起点；面板自身 pl-3 再让卡片离线 12）
+    paneLeft.value = rect.right + 12
   }
 
   const orderDatas = ref<ApprovalOrder | null>(null)
@@ -933,6 +956,12 @@
       resizeObserver = new ResizeObserver(syncBottomBar)
       resizeObserver.observe(el)
     }
+    // 页头高度变化（窄屏换行）→ 固定产品面板的 top 跟着走
+    const header = headerBarRef.value?.$el as HTMLElement | undefined
+    if (header) {
+      headerObserver = new ResizeObserver(syncBottomBar)
+      headerObserver.observe(header)
+    }
     /*
      * 底部办理面板的高度变化（点「办理」展开 / 收起、换单后内容变高）→ 更新留白。
      * 用 getBoundingClientRect 而不是 contentRect：面板的内边距也算在占位里。
@@ -953,6 +982,8 @@
     window.removeEventListener('resize', syncBottomBar)
     resizeObserver?.disconnect()
     resizeObserver = null
+    headerObserver?.disconnect()
+    headerObserver = null
     dockObserver?.disconnect()
     dockObserver = null
   })
@@ -970,16 +1001,17 @@
 /* 面板本体的样式（圆角 / 限高 / 内部滚动）在 HandleDock 里，这里只管固定定位与阴影 */
 
 /*
- * 右栏产品卡：sticky 停在页头下方，卡片自己滚（字段区内部滚动，滚动条在卡片左侧）。
+ * 右栏产品卡：fixed 钉在视口上 —— top 量页头底边、left 量左列右边界（JS 实测，见 syncBottomBar），
+ * 右缘 right:0、底边 bottom:0 直接贴视口边，四周没有留白；卡片自己滚（字段区内部滚动，无滚动条）。
  *
- * 高度不在这里给 —— 由卡片自己算（ProductInfoCard 的 .product-card = 100vh − 上下留白）。
- * top 必须与卡片里 $product-card-top 是同一个值（96 = 页头 sticky top 32 + 页头 56 + 间隙 8），
- * 否则卡片会被页头压住一截，或者底部白留一条。
+ * 高度不在这里给 —— 由 top/bottom 夹出来，ProductInfoCard 的 .product-card height:100% 吃满面板。
  */
 .product-pane {
-  position: sticky;
-  top: 50px;
-  /* sticky 需要有高度上限才谈得上"内部滚动"：高度由卡片给 */
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  /* sticky 需要有高度上限才谈得上"内部滚动"：高度由 top/bottom 夹定 */
   overflow: hidden;
 }
 

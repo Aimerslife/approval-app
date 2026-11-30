@@ -131,13 +131,13 @@
                     hide-details
                     inline
                   >
-                    <v-radio color="#5BB65E" value="manager">
+                    <v-radio class="text-[14px]" color="#5BB65E" value="manager">
                       <template #label>
                         <strong class="text-success text-[11px]">审批人</strong>
                       </template>
                     </v-radio>
 
-                    <v-radio color="#2670C4" value="cc">
+                    <v-radio class="text-[14px]" color="#2670C4" value="cc">
                       <template #label>
                         <strong class="text-primary text-[11px]">抄送</strong>
                       </template>

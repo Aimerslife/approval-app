@@ -757,7 +757,7 @@
                 @click="currentRole = r.key"
               >
                 <v-radio
-                  class="ma-0"
+                  class="ma-0 text-[14px]"
                   color="primary"
                   hide-details
                   :ripple="false"

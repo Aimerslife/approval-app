@@ -1,5 +1,5 @@
 <template>
-  <v-card class="product-card" variant="flat">
+  <v-card class="product-card border" variant="flat" >
     <!-- 产品概览：图片 / 名称 / 关键标签 -->
     <div class="d-flex align-center ga-4 pa-4">
       <v-img
@@ -17,12 +17,12 @@
       </v-avatar>
 
       <div class="flex-grow-1 min-w-0">
-        <div class="text-h6 font-weight-bold">
+        <div class="text-[18px] font-weight-bold">
           <span class="line-clamp-2">{{ view['产品名称'] || '未命名产品' }}</span>
-          <span class="text-grey-darken-1 text-[12px] ml-2">[{{ view['是否属于灯具'] == '是' ? '灯具' : '非灯具' }}]</span>
         </div>
 
         <div class="d-flex flex-wrap ga-2 mt-1">
+          <span class="text-grey-darken-1 text-[12px] mr-2 font-weight-bold">[{{ view['是否属于灯具'] == '是' ? '灯具' : '非灯具' }}]</span>
           <v-chip color="primary" size="x-small" variant="flat">{{ view['SKU'] || '—' }}</v-chip>
           <v-chip color="secondary" size="x-small" variant="tonal">{{ view['SPU'] || '—' }}</v-chip>
 
@@ -489,22 +489,13 @@
 </script>
 
 <style scoped lang="scss">
-/* ==================== 卡片自身滚动（滚动条在左侧） ==================== */
+/* ==================== 卡片自身滚动 ==================== */
 
 /*
- * 卡片高度 = 视口高度 − 上下留白，**固定写在卡片自己身上**：
- * 卡片自己滚，只要它高度确定，字段区就能内部滚动；外层只管把它 sticky 到同一位置，
- * 不用再测页头高度再传下来（以前那套一旦量晚了会先铺满整屏再跳一下）。
+ * 卡片高度不在自己身上算 —— 外层 .product-pane（approvalPage）是 fixed 定位面板：
+ * top 量页头、bottom 钉视口底，面板高度由 top/bottom 夹出来；卡片 height:100% 吃满面板。
+ * 卡片自己滚，只要高度确定，字段区就能内部滚动；外层只管把它钉在同一位置。
  *
- * 数值口径（与 approvalPage 里 .product-pane 的 sticky top 一致，否则会压住页头）：
- *   顶部 96px = 页头 sticky top 32 + 页头高 56 + 与卡片之间的 8px 间隙
- *   底部 16px = 与视口底边的视觉间隙
- * 页头变高（窄屏换行、催办按钮变大）时改这两个值，卡片高度与停靠位置一起跟着走。
- */
-$product-card-top: 96px;
-$product-card-bottom: 16px;
-
-/*
  * 卡片 = 定高的 flex 列：概览行 + 分隔线固定，字段区吃掉剩下的高度并滚动。
  * `overflow: hidden` 不能省：否则字段区再高也会把卡片自己撑开（父容器限高也不管用），
  * 内部滚动就变成了"卡片被裁掉"。
@@ -512,17 +503,13 @@ $product-card-bottom: 16px;
 .product-card {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 70px);
+  height: 100%;
   min-height: 0;
   overflow: hidden;
 }
 
 /*
- * 字段区：**滚动条放左边**。
- *
- * 垂直滚动条贴哪一边由 inline 方向决定 —— 容器 `direction: rtl` 就会画到左侧；
- * 所以容器 rtl、里面的内容再逐个 `ltr` 还原，否则文字、缩略图、换行方向全会跟着右对齐。
- * 这是唯一不改 DOM 结构的做法（`overflow` / `scrollbar-gutter` 都挪不了滚动条）。
+ * 字段区：卡片里唯一可滚动的区域，滚动条**隐藏**（滚轮/触控照常，不占宽度）。
  */
 .product-scroll {
   flex: 1 1 auto;
@@ -530,29 +517,7 @@ $product-card-bottom: 16px;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  direction: rtl;
-}
-
-.product-scroll > * {
-  direction: ltr;
-}
-
-/* 细滚动条（同 OrgTree 的 .org-scroll 口径），跟着主题走 */
-.product-scroll::-webkit-scrollbar {
-  width: 6px;
-}
-
-.product-scroll::-webkit-scrollbar-thumb {
-  background: rgb(var(--v-theme-on-surface) / 30%);
-  border-radius: 3px;
-}
-
-.product-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgb(var(--v-theme-on-surface) / 45%);
-}
-
-.product-scroll::-webkit-scrollbar-track {
-  background: transparent;
+  scrollbar-width: none;
 }
 
 // 字段条目：浅色底 + 悬浮反馈
