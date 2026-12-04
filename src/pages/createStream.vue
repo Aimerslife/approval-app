@@ -8,7 +8,7 @@
       <span v-else class="text-[13px] text-disabled ml-1">/ 未命名模板</span>
     </BackNode>
 
-    <v-row align="stretch" class="flow-grid" density="compact">
+    <v-row align="stretch" class="flow-grid mt-2" density="compact">
       <v-col class="min-w-0 flow-col-left" :class="{ 'flow-col-left--collapsed': leftCollapsed }" cols="2">
         <v-icon-btn
           class="flow-col-left__toggle mr-5 mt-5"
@@ -186,7 +186,7 @@
                 @click="setFullScreen"
               />
               <!-- </v-btn-group> -->
-              <v-btn color="error" size="small" variant="tonal" @click="resetAll">重置</v-btn>
+              <v-btn color="error" size="small" variant="tonal" @click="openResetConfirm">重置</v-btn>
               <v-btn color="primary" size="small" variant="flat" @click="isActive = true">保存</v-btn>
             </div>
           </div>
@@ -1014,6 +1014,7 @@
             v-if="editingIndData"
             :data="editingIndData"
             :open="indCardDialog"
+            :parallel="editingIndParallel"
             :templates="refTemplateChoices"
             variant="independent"
             @close="closeIndCardDialog"
@@ -1130,16 +1131,28 @@
       @save="applyMath"
     />
 
-    <v-snackbar v-model="snackbar.show" :color="snackbar.color" location="top" timeout="3000">
-      {{ snackbar.text }}
-      <template #actions>
-        <v-btn variant="text" @click="snackbar.show = false">关闭</v-btn>
-      </template>
-    </v-snackbar>
+    <!-- 重置二次确认：明确会删多少节点 / 连线，并清空撤销历史 -->
+    <v-dialog v-model="resetConfirmOpen" max-width="460">
+      <v-card>
+        <v-card-title class="text-[15px]">确认重置画布？</v-card-title>
+
+        <v-card-text class="text-[13px]">
+          将删除当前 {{ nodes.length }} 个节点、{{ edges.length }} 条连线，并清空撤销 / 重做历史；审批流名称也会被清空。此操作不可撤销。
+        </v-card-text>
+
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="resetConfirmOpen = false">取消</v-btn>
+          <v-btn color="error" variant="flat" @click="confirmResetAll">确认重置</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-container>
 </template>
 
 <script lang="ts" setup>
+  import { useAppStore } from '@/stores/app'
+  import { devLog } from '@/utils/devLog'
   import type { OrgSelectPayload } from '@/components/OrgTree.vue'
   import type {
     ApprovalChainItem,
@@ -1197,6 +1210,7 @@
   // 仓库清单（含"写进条件"的口径：分类 → 子仓库、追加单个）都是纯逻辑，放在 utils/warehouse 里
   import { appendWarehouseValue, applyWarehouseGroup, groupWarehouses, selectedWarehouseValues } from '@/utils/warehouse'
 
+  const appStore = useAppStore()
   const route = useRoute()
   const router = useRouter()
   const { setViewport, addSelectedEdges, setCenter, findNode, updateNodeInternals } = useVueFlow()
@@ -1205,14 +1219,21 @@
   const status = ref(false)
   const saving = ref(false)
   const streamName = ref<string>('')
+  /** 画布 / 名称是否有未保存改动：用于离开拦截与重置提示 */
+  const isDirty = ref(false)
+  /** 保存 / 加载 / 重置时临时抑制脏标记，避免「写入基准态」被自己误判为改动 */
+  let pauseDirtyWatch = false
+  const resetConfirmOpen = ref(false)
+  /** 把当前状态记为干净基准；等 watch 跑完再解除抑制 */
+  function markClean () {
+    pauseDirtyWatch = true
+    isDirty.value = false
+    // 深 watch 在本轮 flush 中先于 nextTick 回调执行
+    void nextTick(() => { pauseDirtyWatch = false })
+  }
   const radios = ref('manager')
   /** 编辑模式：加载已有模板时记录其 id，保存走 update */
   const editId = ref('')
-  const snackbar = ref<{ show: boolean, text: string, color: string }>({ show: false, text: '', color: 'success' })
-  function showMsg (text: string, color: 'success' | 'error' | 'warning' | 'info' = 'success') {
-    snackbar.value = { show: true, text, color }
-  }
-
   const saveError = ref<{ message: string, nodeId?: string, edgeId?: string } | null>(null)
 
   /** 该环节要显示的错误文案（绑到节点组件的 error prop 上） */
@@ -1830,6 +1851,11 @@
     { deep: true },
   )
 
+  // 节点 / 连线 / 名称任一变更即未保存；历史栈口径不变（仍只跟节点和连线，见上面的 watch）
+  watch([nodes, edges, streamName], () => {
+    if (!pauseDirtyWatch) isDirty.value = true
+  }, { deep: true })
+
   // Backspace 删除的连线可能就是当前选中的分支：连线消失后同步关闭配置面板，避免残留选中态
   watch(edges, list => {
     if (selectedEdge.value && !list.some(e => e.id === selectedEdge.value.id)) {
@@ -1890,19 +1916,19 @@
   function copyPickedNode () {
     const node = nodes.value.find(n => n.id === pickedNodeId.value)
     if (!node || node.type === 'start' || node.type === 'end') {
-      showMsg('先点一下要复制的卡片（开始 / 结束节点不用复制）', 'warning')
+      appStore.notify('先点一下要复制的卡片（开始 / 结束节点不用复制）', 'warning')
       return
     }
     copiedNode.value = { id: String(node.id), type: String(node.type), data: copyNodeData(node.data) }
     pasteCount = 0
-    showMsg(`已复制「${cardNameOf(node)}」—— 按 Ctrl+V 粘贴`, 'success')
+    appStore.notify(`已复制「${cardNameOf(node)}」—— 按 Ctrl+V 粘贴`, 'success')
   }
 
   /** Ctrl+V：粘贴一张副本（不带连线） */
   function pasteCopiedNode () {
     const copied = copiedNode.value
     if (!copied) {
-      showMsg('剪贴板里还没有卡片：先点一张卡片，按 Ctrl+C 复制', 'warning')
+      appStore.notify('剪贴板里还没有卡片：先点一张卡片，按 Ctrl+C 复制', 'warning')
       return
     }
     pasteCount += 1
@@ -1925,7 +1951,7 @@
       addNodeToCanvas(node)
     }
     pickedNodeId.value = node.id
-    showMsg(`已粘贴「${cardNameOf(node)}」—— 拖到合适位置，再拖线接上下游`, 'success')
+    appStore.notify(`已粘贴「${cardNameOf(node)}」—— 拖到合适位置，再拖线接上下游`, 'success')
   }
 
   function onKeydown (e: KeyboardEvent) {
@@ -2272,7 +2298,7 @@
       selected.targetHandle = params.targetHandle ?? undefined
       const targetName
         = nodes.value.find(n => n.id === params.target)?.data?.title || '结束'
-      showMsg(`「${selected.label || '未命名分支'}」已改连到「${targetName}」`, 'success')
+      appStore.notify(`「${selected.label || '未命名分支'}」已改连到「${targetName}」`, 'success')
       return
     }
 
@@ -2287,7 +2313,7 @@
         if (exist.target === params.target) return
         exist.target = params.target
         exist.targetHandle = params.targetHandle ?? undefined
-        showMsg('飞书提醒节点的出线已改连到新目标', 'success')
+        appStore.notify('飞书提醒节点的出线已改连到新目标', 'success')
         return
       }
     }
@@ -2375,7 +2401,7 @@
       // 自动选中新分支，画布高亮 + 上方面板展开，供命名与选择审批结论
       selectedEdge.value = edges.value.at(-1)
       addSelectedEdges([selectedEdge.value])
-      showMsg('已创建审批结果分支：在上方命名并选择对应审批结论（原主线保留「通过」兜底）', 'success')
+      appStore.notify('已创建审批结果分支：在上方命名并选择对应审批结论（原主线保留「通过」兜底）', 'success')
     }
     // 轮询卡片的出线：给「轮完」那条补个名字，一眼看出哪条是轮完、哪条是提前跳出
     if (sourceNode?.type === 'loop' && outCount >= 1) {
@@ -2383,13 +2409,13 @@
       if (done && !done.label) done.label = '轮完'
       selectedEdge.value = edges.value.at(-1)
       addSelectedEdges([selectedEdge.value])
-      showMsg('已创建「提前跳出」出线：可以继续拖出多条，环内那条「提前结束轮询」的线自己选跳到哪一条', 'success')
+      appStore.notify('已创建「提前跳出」出线：可以继续拖出多条，环内那条「提前结束轮询」的线自己选跳到哪一条', 'success')
     }
     // 引用卡片的出线：建完就选中，面板直接就是这条"可编辑的分流"
     if (newRefBranch) {
       selectedEdge.value = edges.value.at(-1)
       addSelectedEdges([selectedEdge.value])
-      showMsg(
+      appStore.notify(
         outCount === 0
           ? '已创建引用分流：在上方面板选一个结论，就是"命中继续、其它结论整单结束"（不选则这一段走完继续下一环）'
           : '已创建引用分流：在上方命名并选择对应结论（原「默认」线继续兜底）',
@@ -2686,6 +2712,12 @@
     const node = nodes.value.find(n => n.id === editingIndId.value)
     return node ? (node.data as { title: string, graph?: { nodes: any[], edges: any[] } }) : null
   })
+  /**
+   * 正在编辑的独立审批卡片是否处于**并行会签**模式（data.parallel，卡片上就地切换）：
+   * 透传给 LoopCardDialog —— 对话框文案与内部画布的可放节点都按它区分。
+   */
+  const editingIndParallel = computed(() =>
+    nodes.value.find(n => n.id === editingIndId.value)?.data?.parallel === true)
 
   function openIndCardDialog (id: string) {
     // 旧卡片的 data 没有 graph（早于子流程模式创建）：打开前补一对开始/结束锚点，
@@ -2740,19 +2772,28 @@
     const node = nodes.value.find(n => n.id === nodeId)
     if (!node || (node.type !== 'approval' && node.type !== 'notify' && node.type !== 'independent')) return
     if (!selectedUser.value) {
-      showMsg('请先在左侧选择员工', 'warning')
+      appStore.notify('请先在左侧选择员工', 'warning')
       return
     }
     const data = node.data as ApprovalNodeData
     if (data.members.some((item: ApprovalChainItem) => item.email && item.email === selectedUser.value!.email)) {
-      showMsg('该员工已在此环节中，请勿重复添加', 'warning')
+      appStore.notify('该员工已在此环节中，请勿重复添加', 'warning')
       return
     }
     // 独立审批没有「抄送」语义：每位成员都是办理人（各自提交结论），恒按 manager 加入
     const memberType = node.type === 'independent' ? 'manager' : radios.value
     data.members.push({ ...selectedUser.value, type: memberType })
-    showMsg(`已将 ${selectedUser.value.name} 加入「${data.title || '未命名环节'}」`, 'success')
+    appStore.notify(`已将 ${selectedUser.value.name} 加入「${data.title || '未命名环节'}」`, 'success')
   // selectedUser.value = null
+  }
+
+  function openResetConfirm () {
+    resetConfirmOpen.value = true
+  }
+
+  function confirmResetAll () {
+    resetConfirmOpen.value = false
+    resetAll()
   }
 
   function resetAll () {
@@ -2769,6 +2810,8 @@
     resetHistory()
     // 整批换图：同 loadGraph，补一次重量
     remeasureNodes()
+    // 重置后的空画布是干净基准
+    markClean()
   }
 
   function graphToFlow (): ReturnType<typeof graphToFlowFrom> {
@@ -2826,7 +2869,7 @@
     const record = await getApprovalOne(id)
     const graph = record?.chain?.graph
     if (!record || !graph) {
-      showMsg('该模板没有画布数据，无法还原', 'warning')
+      appStore.notify('该模板没有画布数据，无法还原', 'warning')
       return
     }
     editId.value = id
@@ -2868,6 +2911,8 @@
     remeasureNodes()
     // 加载完成即新基准，撤销不会越过「刚加载」状态
     resetHistory()
+    // 刚加载的模板是干净基准
+    markClean()
   }
 
   // ===== 保存 =====
@@ -2876,7 +2921,7 @@
 
   async function saveStream () {
     if (!streamName.value.trim()) {
-      showMsg('请输入审批流名称', 'warning')
+      appStore.notify('请输入审批流名称', 'warning')
       return
     }
     // 办理选项已改「审批类型自动匹配」（不再读逐环节配的选项树），树残留数据的
@@ -2886,7 +2931,7 @@
       saveError.value = { message: error, ...(errorNodeId ? { nodeId: errorNodeId } : {}), ...(errorEdgeId ? { edgeId: errorEdgeId } : {}) }
       // 文案里带上环节名：画布上有几十个框，只说「请检查连线」等于没说
       const title = errorNodeId ? String(findNode(errorNodeId)?.data?.title ?? '') : ''
-      showMsg(title ? `环节「${title}」：${error}` : error, 'warning')
+      appStore.notify(title ? `环节「${title}」：${error}` : error, 'warning')
       // 等标记渲染出来再定位，否则新节点尺寸还没算、居中会偏
       await nextTick()
       locateError()
@@ -2902,7 +2947,7 @@
       // flow 是带分支与条件的完整结构；graph 是画布快照，供下次编辑还原。
       const chain = flowToChain(flow)
       const payload = { chain, flow, graph: serializeGraph() }
-      console.log(payload)
+      devLog(payload)
       await (editId.value
         ? updateApprovalModel(editId.value, {
           name: streamName.value,
@@ -2910,15 +2955,29 @@
           chain: payload,
         })
         : addApproval(streamName.value, Number(status.value), payload))
-      showMsg(editId.value ? '审批流保存成功' : '审批流创建成功', 'success')
+      appStore.notify(editId.value ? '审批流保存成功' : '审批流创建成功', 'success')
+      // 落库成功才是干净基准；新建后 resetAll 也会再置一次
+      markClean()
       isActive.value = false
       if (!editId.value) resetAll()
     } catch {
-      showMsg('保存失败，请稍后重试', 'error')
+      appStore.notify('保存失败，请稍后重试', 'error')
     } finally {
       saving.value = false
     }
   }
+
+  function onBeforeUnload (event: BeforeUnloadEvent) {
+    if (!isDirty.value) return
+    event.preventDefault()
+    // Chrome 需要设置 returnValue 才会弹确认框
+    event.returnValue = ''
+  }
+
+  onBeforeRouteLeave(() => {
+    if (!isDirty.value) return true
+    return window.confirm('当前画布有未保存的改动，离开将丢失这些改动。确认离开？')
+  })
 
   onMounted(() => {
     const id = String(route.query.id ?? '')
@@ -2927,6 +2986,11 @@
     loadRefTemplates()
     // 条件面板里「仓库」按钮的候选（同上：拿不到就只剩手动输入）
     loadWarehouseGroups()
+    window.addEventListener('beforeunload', onBeforeUnload)
+  })
+
+  onUnmounted(() => {
+    window.removeEventListener('beforeunload', onBeforeUnload)
   })
 </script>
 

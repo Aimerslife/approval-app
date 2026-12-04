@@ -84,7 +84,18 @@
         <div class="member-row">
           <v-icon color="#EA580C" size="12">mdi-file-tree-outline</v-icon>
           <span class="member-name">内部子流程 · {{ subFlowCount }} 环</span>
-          <span class="role-tag role-approve">依次办理</span>
+          <!-- 模式切换：依次办理 = 上一环全员提交解锁下一环（串行会签）；
+               同时办理 = 全部环节同时解锁、全员办完才走卡片唯一出线（并行会签） -->
+          <button
+            class="mode-toggle"
+            :title="parallelMode
+              ? '当前：同时办理（并行会签）。点击切换为依次办理'
+              : '当前：依次办理（串行会签）。点击切换为同时办理 —— 全部环节同时收到待办，全员办完才进入下一环节'"
+            type="button"
+            @click.stop="toggleParallel"
+          >
+            {{ parallelMode ? '同时办理' : '依次办理' }}
+          </button>
         </div>
 
         <div class="empty-hint">成员在内部流程里配置（点下方「编辑内部流程」）；卡片上的成员列表已停用</div>
@@ -162,7 +173,9 @@
         <button
           v-if="isIndependent"
           class="add-btn"
-          title="放几个审批环节进来，按顺序依次办理（上一环全员提交后解锁下一环）"
+          :title="parallelMode
+            ? '在卡片里放审批 / 飞书提醒节点（不需要连线）：全部环节同时收到待办，所有人办完流程才走卡片唯一出线'
+            : '放几个审批环节进来，按顺序依次办理（上一环全员提交后解锁下一环）'"
           @click.stop="emit('edit')"
         >
           <v-icon class="mr-1" size="11">mdi-file-tree-outline</v-icon>编辑内部流程
@@ -266,6 +279,20 @@
   /** 内部审批环节数（提示用） */
   const subFlowCount = computed(() =>
     (props.data.graph?.nodes ?? []).filter(n => n?.type === 'approval').length)
+
+  /*
+   * ===== 子流程的办理模式（串行会签 / 并行会签）=====
+   * 存在 data.parallel（仅子流程模式有意义）：
+   *   · false / 缺省 = 依次办理 —— 上一环全员提交才解锁下一环（老行为，卡片不变）；
+   *   · true = 同时办理 —— 内部环节不需要连线、全部同时解锁，全员办完主链才走卡片
+   *     唯一出线（语义见 types/approval 的 ApprovalFlowIndependentNode.parallel）。
+   * 就地改 props.data（与 options / graph 的同一写法：卡片数据本来就是画布快照，
+   * 保存期随画布一起编译落库）。
+   */
+  const parallelMode = computed(() => props.data.parallel === true)
+  function toggleParallel () {
+    props.data.parallel = !parallelMode.value
+  }
 
   /*
    * ===== 独立审批的「结论选项」编辑 =====
@@ -766,6 +793,26 @@ input.member-dept:focus {
 .role-cc {
     background: var(--flow-role-cc-bg);
     color: var(--flow-role-cc-text);
+}
+
+/*
+ * 子流程「办理模式」切换（依次办理 / 同时办理）：长得像 role-tag 的胶囊，
+ * 但可点击 —— 悬停描边加亮提示可点，并行态用独立配色一眼区分。
+ */
+.mode-toggle {
+    flex: none;
+    font-size: 9px;
+    line-height: 13px;
+    padding: 0 6px;
+    border-radius: 3px;
+    border: 1px solid var(--flow-role-approve-text, #EA580C);
+    background: transparent;
+    color: var(--flow-role-approve-text, #EA580C);
+    cursor: pointer;
+}
+
+.mode-toggle:hover {
+    background: var(--flow-role-approve-bg, rgba(234, 88, 12, 0.1));
 }
 
 /*

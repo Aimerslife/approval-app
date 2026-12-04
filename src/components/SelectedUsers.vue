@@ -20,9 +20,11 @@
       <v-spacer />
 
       <v-btn
+        :aria-label="`移除 ${u.name}`"
         density="compact"
         icon="mdi-close"
         size="x-small"
+        :title="`移除 ${u.name}`"
         variant="plain"
         @click="emit('remove', u.open_id)"
       />

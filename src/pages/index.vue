@@ -11,7 +11,7 @@
         </div>
         <v-row v-for="(item,index) in links" :key="index">
           <v-col v-for="link in item" :key="link.href" cols="12" sm="6">
-            <v-card class="nav-card" :href="link.href" rel="noopener noreferrer" rounded="lg" variant="flat">
+            <v-card class="nav-card" :to="link.href" rounded="lg" variant="flat">
               <template #title>
                 <span class="text-[19px] font-bold">{{ link.title }}</span>
               </template>

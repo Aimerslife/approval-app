@@ -110,20 +110,21 @@
           >去登录</span>
         </div>
       </v-sheet>
-
-      <v-snackbar-queue ref="snackbarQueue" v-model="messages" closable :total-visible="5" />
     </v-col>
   </v-row>
 </template>
 
 <script lang="ts" setup>
+  import { devLog } from '@/utils/devLog'
 // 原来写的是 `@/assets/backgroud.jpg`（拼错）—— 仓库里没有这个文件，
 // 表现为**生产构建直接失败**（vite:asset ENOENT），开发时也只会静默缺一张图，很难发现。
   import background from '@/assets/background.jpg'
   import logo from '@/assets/logo.png'
+  import { useAppStore } from '@/stores/app'
   import { register } from '@/utils/collection'
 
   const router = useRouter()
+  const appStore = useAppStore()
   const email = ref('')
   const password = ref('')
   const loading = ref(false)
@@ -159,18 +160,18 @@
   const checkbox = ref(false)
   async function submit (event: Event) {
     if (!checkbox.value) {
-      addMessage('error', '请同意使用协议')
+      appStore.notify('请同意使用协议', 'error')
       return
     }
     loading.value = true
     const results: any = await event
     loading.value = false
-    console.log(results)
+    devLog(results)
     const { valid, errors } = results
     if (valid) {
       register(email.value, password.value)
     } else {
-      addMessage('error', errors[0].errorMessages[0])
+      appStore.notify(errors[0].errorMessages[0], 'error')
     }
   }
   function goLogin () {
@@ -178,27 +179,6 @@
   }
   function goAgreement () {
     router.push('/agreement')
-  }
-  interface SnackbarMessage {
-    text: string
-    color: string
-    /** 必须是字面量联合（Vuetify 的 Variant），写 string 会与 v-snackbar-queue 的类型对不上（TS2322） */
-    variant: 'elevated' | 'flat' | 'tonal' | 'outlined' | 'plain' | 'text'
-    onDismiss: (reason: any) => void
-  }
-
-  const messages = ref<SnackbarMessage[]>([])
-  const logs = ref<string[]>([])
-
-  function addMessage (color: string, text: string) {
-    messages.value.push({
-      text,
-      color,
-      variant: 'elevated',
-      onDismiss (reason: any) {
-        logs.value.unshift(`Closed (${reason})`)
-      },
-    })
   }
 </script>
 

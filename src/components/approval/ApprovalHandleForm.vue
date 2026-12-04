@@ -43,7 +43,7 @@
 
     <v-form v-if="radios == 'deal'" ref="handleForm" class="form-stack" @submit.prevent="handleConfirm">
       <!-- 整单总量只在最外层说一次：下一环节子表单里再列一遍纯属重复 -->
-      <div v-if="!chained && (stockQtyText || stockAmountText)" class="approval-total text-[11px] text-medium-emphasis">
+      <div v-if="!chained && (stockQtyText || stockAmountText)" class="approval-total text-[11px] text-medium-emphasis mb-2">
         <span v-if="stockQtyText">总件数 <b>{{ stockQtyText }}</b> 件</span>
         <span v-if="receivedQtyText">已接收 <b>{{ receivedQtyText }}</b> 件</span>
         <span v-if="stockAmountText">总金额 <b>￥{{ stockAmountText }}</b></span>
@@ -193,7 +193,7 @@
     </div>
 
     <!-- 附件：只保留回形针图标，点击文字同样能唤起选择框（只属于本次提交，子表单不带） -->
-    <div v-if="!chained" class="remark-row d-flex align-center ga-1">
+    <div v-if="!chained" class="remark-row d-flex align-center ga-1 mt--4">
       <v-file-input
         ref="fileInputRef"
         v-model="attachment"
@@ -213,9 +213,7 @@
       >
         {{ attachment.name }}
       </span>
-
       <span v-else class="text-[12px] text-medium-emphasis cursor-pointer" @click="fileInputRef?.click()">上传附件</span>
-
       <v-btn
         v-if="attachment"
         density="compact"
@@ -598,21 +596,31 @@
     return `${name}（负责人 ${String(leader)}）`
   }
 
-  function optionPathOf (extra?: Record<string, unknown>) {
+  /*
+   * 分项路径只补结论标签里没写的段（去重复文案）：
+   * 选项树结论的 result_label 本身就是「叶子文本（·二级）」（见 collectResult），
+   * 再把「类别 / 叶子 / 二级」整条拼出来，叶子和二级必然逐字重复；
+   * 连类别也写进了叶子文本（如「产品侵权-外观专利侵权…」）时整条全是重复 → 返回空串整行隐藏。
+   * 非选项树结论没有 option_group，照旧返回空串。
+   */
+  function optionPathAgainst (label: string, extra?: Record<string, unknown>) {
     const group = String(extra?.option_group ?? '').trim()
     if (!group) return ''
     return [group, extra?.option_text, extra?.option_child]
       .map(v => String(v ?? '').trim())
       .filter(Boolean)
+      .filter(seg => !label.includes(seg))
       .join(' / ')
   }
 
   function actionResultOf (step: { data: ApprovalChainItem[] }) {
     const m = mainOf(step.data)
     if (!m?.result) return null
+    // path 按同一条结论的标签补差量（标签已写明的段不再重复），见 optionPathAgainst
+    const label = String(m.result_label || m.result || '')
     return {
-      label: String(m.result_label || m.result || ''),
-      path: optionPathOf(m.extra),
+      label,
+      path: optionPathAgainst(label, m.extra),
       opinion: String(m.opinion ?? '').trim(),
       extras: extraItemsOf(m.extra),
       files: m.files ?? [],

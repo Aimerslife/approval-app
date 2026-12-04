@@ -62,6 +62,8 @@
             block
             class="mt-2"
             color="primary"
+            :disabled="loading"
+            :loading="loading"
             size="large"
             type="submit"
             variant="flat"
@@ -89,10 +91,14 @@
   import { resetPassword } from '@/api/api'
   import background from '@/assets/background.jpg'
   import logo from '@/assets/logo.png'
+  import { useAppStore } from '@/stores/app'
+  import { devLog } from '@/utils/devLog'
+  import { errorMessage } from '@/utils/errorMessage'
 
   const email = ref('')
   const loading = ref(false)
   const router = useRouter()
+  const appStore = useAppStore()
   const emailRules = [
     (value: string) => {
       if (!value) return '邮箱不能为空'
@@ -101,20 +107,31 @@
       return true
     },
   ]
-  async function sendEmail (email: string) {
-    const res = await resetPassword(email)
-    console.log(res)
+  async function sendEmail (mail: string) {
+    try {
+      // resetPassword 内部已 catch 失败并返回 undefined：把它当失败，别谎报成功
+      const res = await resetPassword(mail)
+      devLog(res)
+      if (!res) {
+        appStore.notify('发送失败，请稍后重试', 'error')
+        return
+      }
+      appStore.notify('重置链接已发送，请查收邮件', 'success')
+    } catch (error) {
+      appStore.notify(errorMessage(error, '发送失败，请稍后重试'), 'error')
+    } finally {
+      loading.value = false
+    }
   }
   async function submit (event: Event) {
-    loading.value = true
     const results: any = await event
-    loading.value = false
-    console.log(results)
-    const { valid, errors } = results
+    devLog(results)
+    const { valid, errors } = results ?? {}
     if (valid) {
-      sendEmail(email.value)
+      loading.value = true
+      await sendEmail(email.value)
     } else {
-      console.log(errors)
+      devLog(errors)
     }
   }
   function goLogin () {

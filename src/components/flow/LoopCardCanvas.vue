@@ -12,6 +12,7 @@
       </v-btn>
 
       <v-btn
+        v-if="!parallel"
         color="warning"
         prepend-icon="mdi-source-branch"
         size="small"
@@ -32,6 +33,7 @@
       </v-btn>
 
       <v-btn
+        v-if="!parallel"
         color="teal"
         prepend-icon="mdi-database-search"
         size="small"
@@ -42,7 +44,7 @@
       </v-btn>
 
       <v-btn
-        v-if="!isLoop"
+        v-if="!isLoop && !parallel"
         color="deep-purple"
         prepend-icon="mdi-file-tree-outline"
         size="small"
@@ -52,7 +54,13 @@
         引用模板
       </v-btn>
 
-      <span class="card-canvas__hint">{{ hint || (isLoop ? '这里的环节，每个组各走一遍' : '这里的环节会按顺序依次办理') }}</span>
+      <!-- 默认提示按形态 + 模式区分：并行会签的核心编辑方式就是"摆上去、不连线" -->
+      <span class="card-canvas__hint">
+        {{ hint
+          || (parallel
+            ? '并行会签：环节不需要连线，摆好位置即同时办理（各环节的待办同时发出，全员办完才走卡片唯一出口）'
+            : (isLoop ? '这里的环节，每个组各走一遍' : '这里的环节会按顺序依次办理')) }}
+      </span>
     </div>
 
     <div class="card-canvas__stage flow-canvas">
@@ -445,6 +453,14 @@
      */
     variant?: 'loop' | 'independent'
     /**
+     * **并行会签模式**（独立审批卡片 data.parallel，由 LoopCardDialog 透传）：
+     * 内部环节不需要连线，摆上去即同时办理。编辑器层面同步收口：
+     * ①隐藏「条件分支 / 数据查询 / 引用模板」按钮（并行没有"上一环结论"，分支与查询
+     * 无从求值；嵌套卡片语义未定义 —— 与编译期 independentInnerSteps 的拦截同口径）；
+     * ②默认提示换成"摆好即同时办理"。
+     */
+    parallel?: boolean
+    /**
      * 「引用模板」卡片的下拉候选（`{ id, name, status }`）：由 createStream 传入
      * （库里全量、已排除当前正在编辑的模板）。没传 = 没有候选可挑。
      */
@@ -460,6 +476,9 @@
 
   /** 是不是轮询卡片（独立审批形态下隐藏轮询专属的按钮 / 面板） */
   const isLoop = computed(() => props.variant !== 'independent')
+
+  /** 并行会签模式（prop 布尔，模板里多处用；缺省 false） */
+  const parallel = computed(() => props.parallel === true)
 
   /** 可选的外部目标（缺省空数组，模板里不用到处判 undefined） */
   const outerList = computed(() => props.outerApprovals ?? [])
@@ -547,6 +566,15 @@
    * "往下长"既不会重叠，也符合"流程往下走"的读图习惯。
    */
   function addNode (kind: 'approval' | 'condition' | 'notify' | 'probe' | 'ref') {
+    /*
+     * 并行会签兜底：按钮已按模式隐藏，这里再拦一次 —— 防的是"先摆了分支/查询、
+     * 再切到并行"（卡片上 toggleParallel 是就地改 data.parallel，编辑器不会重开）
+     * 这类存量节点继续添加。拦截口径与编译期 independentInnerSteps 一致。
+     */
+    if (parallel.value && kind !== 'approval' && kind !== 'notify') {
+      say('并行会签的内部流程只能放「审批」和「飞书提醒」节点')
+      return
+    }
     const bottom = Math.max(...nodes.value.map(n => Number(n.position?.y) || 0), 0)
     const id = uid()
     if (kind === 'approval') {

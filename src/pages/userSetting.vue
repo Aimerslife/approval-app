@@ -1,11 +1,20 @@
 <template>
-  <v-container class="ig-page page-bg min-h-screen px-6 py-10" fluid>
+  <v-container class="ig-page page-bg px-30 pb-6" fluid>
     <div class="mx-auto" style="max-width: 920px">
+      <!-- 页头：PageHeader 统一三段式（与角色设置/提醒设置同款），右侧 chip 走 #actions -->
+      <PageHeader
+        class="mb-4"
+        description="查看账号信息，管理字段列显隐"
+        icon="mdi-account-cog-outline"
+        title="设置"
+      >
+        <template #actions>
+          <v-chip color="primary" label size="small" variant="tonal">账号信息</v-chip>
+        </template>
+      </PageHeader>
+
       <!-- 基本设置 -->
-      <div class="d-flex align-center justify-space-between mb-3">
-        <div class="ig-header ig-header--dense">基本设置</div>
-        <v-chip color="primary" label size="small" variant="tonal">账号信息</v-chip>
-      </div>
+      <div class="ig-header ig-header--dense mb-3">基本设置</div>
 
       <v-sheet class="overflow-hidden mb-4 card-border p-4">
         <template v-for="(item, i) in basicListItems" :key="item.key">
@@ -55,7 +64,7 @@
         </template>
       </v-sheet>
 
-      <!-- 字段设置 -->
+      <!-- 字段设置：区块标题带计数 chips（与角色设置各区块工具栏同一写法） -->
       <div class="d-flex align-center flex-wrap ga-2 justify-space-between mb-2">
         <div class="ig-header ig-header--dense">字段设置</div>
 
@@ -72,6 +81,20 @@
         控制「呆滞库存数据」中字段列的展示，关闭后数据列表将隐藏对应列。
       </p>
 
+      <!-- 自动保存失败时的可见提示与重试入口（状态由 persistPreferences 回写） -->
+      <v-alert
+        v-if="prefSaveState === 'error'"
+        class="mb-4"
+        density="compact"
+        type="error"
+        variant="tonal"
+      >
+        {{ prefSaveError || '字段显隐保存失败，请重试' }}
+        <template #append>
+          <v-btn color="error" size="small" variant="text" @click="persistPreferences">重试</v-btn>
+        </template>
+      </v-alert>
+
       <v-sheet class="overflow-hidden mb-4 card-border p-4">
         <div class="d-flex align-center justify-space-between px-5 py-3">
           <div>
@@ -79,7 +102,13 @@
             <span class="text-[13px] font-semibold">字段显隐开关</span>
           </div>
 
-          <v-btn color="primary" size="small" variant="tonal" @click="saveSetting">保存</v-btn>
+          <!-- 开关变更后自动落库；这里只展示状态，不再放空操作的「保存」按钮 -->
+          <span class="text-[12px] text-medium-emphasis">
+            开关变更后自动保存
+            <template v-if="prefSaveState === 'saving'">（保存中…）</template>
+            <template v-else-if="prefSaveState === 'saved'">（已保存）</template>
+            <template v-else-if="prefSaveState === 'error'">（保存失败）</template>
+          </span>
         </div>
 
         <v-divider />
@@ -102,12 +131,16 @@
         </div>
       </v-sheet>
 
+      <!-- 程序信息：与「基本设置」同一套 setting-row 行式布局；版本号取 package.json -->
       <div class="ig-header ig-header--dense mb-2">程序信息</div>
 
       <v-sheet class="overflow-hidden mb-8 card-border p-4">
         <template v-for="(item, i) in appListItems" :key="item.key">
           <div class="setting-row">
             <div class="setting-row-label">{{ item.title }}</div>
+
+            <div class="setting-row-value">{{ appInfoText(item.key) }}</div>
+
             <v-spacer />
           </div>
 
@@ -159,11 +192,15 @@
   </v-container>
 </template>
 <script lang="ts" setup>
+  import { errorMessage, errorDetail } from '@/utils/errorMessage'
   import type { UserInfo } from '@/stores/user'
   import UserAvatar from '@/components/UserAvatar.vue'
+  import PageHeader from '@/components/PageHeader.vue'
   import { useUserStore } from '@/stores/user'
   import { normalizeRole, ROLE_LABELS } from '@/utils/permissions'
   import { DEFAULT_VISUALABLE, PRODUCT_FIELDS } from '@/utils/productFields'
+  // 版本号唯一来源：构建时会内联为常量字符串（不把整个 package.json 打进 bundle）
+  import { version as appVersion } from '../../package.json'
 
   const userStore = useUserStore()
 
@@ -227,6 +264,13 @@
     },
   ]
 
+  /** 程序信息行的展示值：版本号取 package.json；未配置的行给「—」占位 */
+  function appInfoText (key: string): string {
+    if (key === 'version') return appVersion || '—'
+    if (key === 'contact') return '找管理员处理，或在群里 @开发'
+    return '—'
+  }
+
   // 字段清单统一取自 productFields.ts（BI 增 / 删字段只改那一处，三份副本已合并）
   const headers = ref(
     PRODUCT_FIELDS.map(f => ({ title: f.title, key: f.key, visualable: f.visualable })),
@@ -241,7 +285,9 @@
       if (typeof v === 'boolean') item.visualable = v
     }
   }
-  function saveSetting () {}
+  /** 字段显隐自动保存的状态：由 persistPreferences 回写，失败时提供重试入口 */
+  const prefSaveState = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
+  const prefSaveError = ref('')
 
   // —— 账号字段编辑：basicListItems 里目前只有 email 标了 editable ——
   const editDialog = ref(false)
@@ -263,10 +309,10 @@
     try {
       await userStore.updateProfile({ email: editEmail.value.trim() })
       editDialog.value = false
-    } catch (error: any) {
+    } catch (error) {
       console.error('[userSetting] 更新邮箱失败:', error)
       // PocketBase 的字段级校验详情在 err.response.data 里
-      editError.value = error?.response?.data?.message ?? error?.message ?? '保存失败，请稍后重试'
+      editError.value = errorDetail(error, '保存失败，请稍后重试')
     } finally {
       editSaving.value = false
     }
@@ -278,9 +324,16 @@
     for (const item of headers.value) {
       if (item.visualable !== DEFAULT_VISUALABLE[item.key]) diff[item.key] = item.visualable
     }
-    userStore.savePreferences({ columnVisibility: diff }).catch(error => {
-      console.error('[userSetting] 保存字段显隐失败:', error)
-    })
+    // 只加状态回写：防抖与 diff 口径不变，仍由开关变更后自动落库（可手动重试）
+    prefSaveState.value = 'saving'
+    prefSaveError.value = ''
+    return userStore.savePreferences({ columnVisibility: diff })
+      .then(() => { prefSaveState.value = 'saved' })
+      .catch(error => {
+        console.error('[userSetting] 保存字段显隐失败:', error)
+        prefSaveState.value = 'error'
+        prefSaveError.value = errorDetail(error, '保存失败，请稍后重试')
+      })
   }
 
   let saveTimer: ReturnType<typeof setTimeout> | undefined

@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 import './env'
 // 管理员凭据 + 「调用者是不是超级管理员」的校验：与「删除审批单」等特权操作**共用一份**
 // （见 server/pbAdmin.ts 的说明：这类校验最怕两处各写一遍）
@@ -48,14 +49,14 @@ export type PurgeCaller = AdminCaller
 
 /** 某集合现有多少条 */
 async function countOf (collection: string, token: string): Promise<number> {
-  const res = await fetch(
+  const res = await fetchWithTimeout(
     new URL(`/api/collections/${collection}/records?perPage=1&fields=id`, PB_URL).toString(),
     { headers: { Authorization: token } },
   )
   if (!res.ok) {
     return 0
   }
-  const body: { totalItems?: number } = await res.json()
+  const body = await res.json() as { totalItems?: number }
   return Number(body?.totalItems ?? 0)
 }
 
@@ -68,14 +69,14 @@ async function countOf (collection: string, token: string): Promise<number> {
 async function deleteAll (collection: string, token: string): Promise<number> {
   let deleted = 0
   for (;;) {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       new URL(`/api/collections/${collection}/records?perPage=500&fields=id`, PB_URL).toString(),
       { headers: { Authorization: token } },
     )
     if (!res.ok) {
       throw new Error(`读取 ${collection} 失败：HTTP ${res.status}`)
     }
-    const body: { items?: Array<{ id?: string }> } = await res.json()
+    const body = await res.json() as { items?: Array<{ id?: string }> }
     const ids = (body?.items ?? []).map(r => String(r.id ?? '')).filter(Boolean)
     if (ids.length === 0) {
       break
@@ -83,7 +84,7 @@ async function deleteAll (collection: string, token: string): Promise<number> {
     for (let i = 0; i < ids.length; i += 20) {
       const chunk = ids.slice(i, i + 20)
       const oks = await Promise.all(chunk.map(id =>
-        fetch(new URL(`/api/collections/${collection}/records/${id}`, PB_URL).toString(), {
+        fetchWithTimeout(new URL(`/api/collections/${collection}/records/${id}`, PB_URL).toString(), {
           method: 'DELETE',
           headers: { Authorization: token },
         }).then(r => r.ok).catch(() => false),

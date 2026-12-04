@@ -1,3 +1,4 @@
+import { errorMessage } from '@/utils/errorMessage'
 import type { Ref } from 'vue'
 import { ref } from 'vue'
 import { fetchOrgTreeCache, type OrgTreeData } from '@/api/api'
@@ -145,7 +146,7 @@ function withTimeout<T> (task: Promise<T>, ms: number, what: string): Promise<T>
 
 /** 错误 → 给人看的一句话 */
 function errorText (error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
+  return errorMessage(error)
 }
 
 const PB_RECORD_ID_RE = /^[a-z0-9]{15}$/

@@ -5,6 +5,7 @@
     <header class="ig-header ig-header--dense">
       <div class="ig-header-main">
         <div class="ig-hero-line" />
+
         <div class="d-flex gap-3 align-center">
           <h1 class="ig-title ig-title--sm">我的<span class="ig-hl">审批</span></h1>
           <span class="ig-eyebrow"><span class="ig-pulse" />审批中心</span>
@@ -119,6 +120,10 @@
             <template #item.status="{ item }">
               <v-chip :color="item.statusColor" label size="x-small">{{ item.statusText }}</v-chip>
             </template>
+            <!-- 责任划分：本单原因对应的各部门摊责（「运营承担40%，开发承担60%」；没配规则时空） -->
+            <template #item.respText="{ item }">
+              <span :title="item.respText">{{ item.respText }}</span>
+            </template>
             <!-- 最后的审批结论（只有本表有这一列）：悬浮看办理人 / 意见 / 时间 -->
             <template #item.conclusion="{ item }">
               <span :title="item.conclusionDetail">{{ item.conclusion }}</span>
@@ -193,8 +198,12 @@
               :key="row.id"
               class="order-card"
               :class="{ 'order-card--active': row.id === selectedNode?.id }"
+              role="button"
+              tabindex="0"
               variant="flat"
               @click="selectRow(row)"
+              @keydown.enter="selectRow(row)"
+              @keydown.space.prevent="selectRow(row)"
             >
               <v-card-title class="order-card__head d-flex align-start justify-space-between">
                 <span class="order-card__title">{{ row.order_no }}
@@ -241,8 +250,21 @@
             </v-card>
 
             <div v-if="!tabLoading && cardRows.length === 0" class="empty-hint d-flex flex-column align-center justify-center">
-              <v-icon color="medium-emphasis" size="36">mdi-inbox-outline</v-icon>
-              <span class="text-app-body text-medium-emphasis mt-2">{{ emptyText }}</span>
+              <v-icon color="medium-emphasis" size="36">
+                {{ cardFilterActive ? 'mdi-filter-off-outline' : 'mdi-inbox-outline' }}
+              </v-icon>
+
+              <span class="text-app-body text-medium-emphasis mt-2">{{ cardEmptyText }}</span>
+
+              <v-btn
+                v-if="cardFilterActive"
+                class="mt-3"
+                color="primary"
+                prepend-icon="mdi-filter-remove-outline"
+                size="small"
+                variant="tonal"
+                @click="clearCardFilters"
+              >清空筛选</v-btn>
             </div>
           </div>
         </v-sheet>
@@ -267,16 +289,6 @@
       </div>
 
     </div>
-
-    <v-snackbar
-      v-model="snackbar.show"
-      :color="snackbar.color"
-      location="top"
-      timeout="3000"
-      variant="tonal"
-    >
-      {{ snackbar.text }}
-    </v-snackbar>
   </div>
 </template>
 
@@ -298,8 +310,11 @@
   import { useAvatarSrc } from '@/composables/useAvatarSrc'
   // 环节办理的落库逻辑与审批页共用同一份（原先这里只关弹窗+跳页，用户填的内容被丢弃）
   import { useIndependentSubmit, useNodeSubmit } from '@/composables/useNodeSubmit'
+  import { useAppStore } from '@/stores/app'
   // 头像目录：单据快照里不存成员头像，展示时按 open_id / email 现查（见该 store 的文件头）
   import { useAvatarDirectory } from '@/stores/avatarDirectory'
+  // 责任划分规则的全局缓存（历史表「责任划分」列的句子从这里查；进场拉一次，多页共用）
+  import { useResponsibilityStore } from '@/stores/responsibility'
   // 登录者（审批链成员的形状）：三档"我的单"都拿它跟链上成员比（见 orderPendingOn / orderCcTo）
   import { useUserStore } from '@/stores/user'
   import { APPROVAL_STATUS } from '@/types/approval'
@@ -353,6 +368,7 @@
 
   const router = useRouter()
   const userStore = useUserStore()
+  const appStore = useAppStore()
   /*
    * 登录者的 open_id / email / name 不在这里比对了 —— 四档归类都在服务端算
    * （server/mineOrders.ts 用同一个 useUserStore.member 口径的成员对象）。
@@ -366,6 +382,9 @@
    */
   type MineTab = 'pending' | 'approved' | 'cc' | 'created' | 'history'
   const tab = ref<MineTab>('pending')
+
+  // 责任划分摊责句子（toRow 里查；规则走全局缓存，进场 ensure 拉一次）
+  const respStore = useResponsibilityStore()
 
   interface ApprovalRow {
     id: string
@@ -421,6 +440,11 @@
      * 与 utils/approvalRows 的 ApprovalRow 同名字段 —— 两处行对象保持一致。
      */
     flowScope?: 'internal' | 'external' | null
+    /**
+     * 责任划分摊责文案：「运营承担40%，开发承担60%」（与首页表格同名字段同一口径）。
+     * 没选过原因 / 规则表里没配这条原因 → ''（单元格显示空）。
+     */
+    respText: string
   }
 
   /** 与审批页同一套口径：有 flow 就按 flow + decisions 重算，旧单（只有 chain、没有 flow）原样沿用 */
@@ -507,6 +531,8 @@
           department: owner.department,
         }
         : null,
+      // 责任划分摊责句子：「运营承担40%，开发承担60%」；没选原因/没配规则 → ''（列显示空）
+      respText: respStore.sentenceOf(order),
     }
   }
 
@@ -580,7 +606,7 @@
     } catch (error) {
       // 失败必须说出来：静默的话卡片区就是一片空白，看着像"我没有待办"
       console.error('[mine] 读取失败:', error)
-      showMsg(error instanceof Error ? error.message : '读取失败，请稍后重试', 'error')
+      appStore.notify(error instanceof Error ? error.message : '读取失败，请稍后重试', 'error')
     } finally {
       tabLoading.value = false
     }
@@ -684,6 +710,17 @@
     return { from, to }
   })
 
+  /** 当前卡片列表是否叠了搜索 / 日期条件：空态要区分「筛没了」和「真的没有单」 */
+  const cardFilterActive = computed(() => !!keyword.value.trim() || dateRange.value.length > 0)
+  const cardEmptyText = computed(() =>
+    cardFilterActive.value
+      ? '没有符合当前搜索 / 日期条件的审批单，清空筛选后再看看'
+      : emptyText.value)
+  function clearCardFilters () {
+    keyword.value = ''
+    dateRange.value = []
+  }
+
   /** 当前 tab 对应的完整行集（还未叠搜索 / 时间条件） */
   const baseRows = computed(() => {
     // 表格（history）不走这里；其余四档就是服务端刚返回的那一档
@@ -755,6 +792,10 @@
   )
 
   function switchTab (value: MineTab) {
+    if (value !== tab.value) {
+      // 搜索词 / 日期跨 tab 生效会让人以为是新档也没单：切档一律清掉，空态只解释当前档
+      clearCardFilters()
+    }
     tab.value = value
     // 第一次进这一档才请求；已经取过的直接复用缓存
     void loadTab(value)
@@ -880,6 +921,8 @@
     // 「部门」按需求整套去掉：列不显示、也不再有部门筛选下拉（仅在关键字搜索里还能命中它）
     { title: '状态', key: 'status', align: 'center' },
     { title: '进度', key: 'process', align: 'center' },
+    // 责任划分：本单原因对应的各部门摊责（句子形态，没配规则时空）
+    { title: '责任划分', key: 'respText' },
     { title: '创建时间', key: 'created' },
     { title: '审批时长', key: 'duration' },
     { title: '操作', key: 'actions', align: 'center', sortable: false },
@@ -939,11 +982,6 @@
 
   /* ==================== 提交 / 抄送转办 / 删除 ==================== */
 
-  const snackbar = ref<{ show: boolean, text: string, color: string }>({ show: false, text: '', color: 'success' })
-  function showMsg (text: string, color: 'success' | 'error' | 'warning' = 'success') {
-    snackbar.value = { show: true, text, color }
-  }
-
   /**
    * 提交 / 抄送后的回填。
    *
@@ -964,7 +1002,7 @@
 
   const { submitNode } = useNodeSubmit({
     order: selectedOrder,
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: onOrderUpdated,
   })
 
@@ -977,7 +1015,7 @@
     chain: computed(() => (selectedOrder.value ? runtimeOf(selectedOrder.value).chain : [])),
     stepIds: computed(() => (selectedOrder.value ? runtimeOf(selectedOrder.value).stepIds : [])),
     currentStep: computed(() => (selectedOrder.value ? runtimeOf(selectedOrder.value).currentStep : -1)),
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: onOrderUpdated,
   })
 
@@ -991,7 +1029,7 @@
    */
   const { submitIndependent } = useIndependentSubmit({
     order: selectedOrder,
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: onOrderUpdated,
   })
 
@@ -1005,12 +1043,12 @@
     }
     await getDatas()
     // deleted = false 表示它之前就已经不在了（服务端按幂等处理）——提示如实说
-    showMsg(summary.deleted ? '审批单已删除' : '该审批单已经不在了，列表已刷新', summary.deleted ? 'success' : 'warning')
+    appStore.notify(summary.deleted ? '审批单已删除' : '该审批单已经不在了，列表已刷新', summary.deleted ? 'success' : 'warning')
   }
 
   /** 删除失败（多为权限或网络）：把服务端给的原因原样弹出来 */
   function onDeleteFailed (message: string) {
-    showMsg(message, 'error')
+    appStore.notify(message, 'error')
   }
 
   /** 刷新当前档（右上角的刷新按钮；各档缓存在切 tab 时自然复用） */
@@ -1033,6 +1071,8 @@
     void loadTab(tab.value)
     // 进度列的「超时阈值」来自提醒设置：拉一次（失败回落默认规则，不影响列表）
     void loadProgressRules()
+    // 责任划分规则（「责任划分」列的句子）：全局缓存拉一次，与首页/审批页同源
+    void respStore.ensure()
     // 卡片头像：拉一次通讯录缓存（幂等；失败只告警，头像退回首字，不影响列表）
     void avatarDir.ensure()
   })

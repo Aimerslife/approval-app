@@ -1,6 +1,11 @@
 <template>
   <div class="ig-page">
     <v-container fluid>
+      <!-- 兜底：路由将重定向到审批页，旧书签仍可能进来；明确告知已弃用，别让人按这里的假流程操作 -->
+      <v-alert border="start" class="mb-4" prominent type="warning" variant="tonal">
+        <span class="text-[15px] font-bold">该页面已弃用，请到审批页办理</span>
+      </v-alert>
+
       <div class="ig-header ig-header--dense">
         <div class="ig-eyebrow">审批中心</div>
         <div class="ig-title ig-title--sm">审批单详情</div>
@@ -11,7 +16,7 @@
         <v-divider class="my-3" />
 
       <v-data-table class="text-body-small" density="compact" :headers="headers" hide-default-footer item-value="name"
-        hover :items="chians">
+        hover :items="chians" :loading="loading">
         <template #item="{ item }">
           <tr class="text-no-wrap">
             <td>{{ item.name }}</td>
@@ -31,7 +36,7 @@
             </td>
 
             <td class="text-start">
-              <v-btn class="pe-2 mr-3" color="primary" size="small" variant="tonal">
+              <v-btn class="pe-2 mr-3" color="primary" disabled size="small" variant="tonal">
                 <span class="">通过</span>
 
                 <v-dialog activator="parent" max-width="500">
@@ -65,7 +70,7 @@
                       <v-card-actions class="my-2 d-flex justify-end">
                         <v-btn class="text-none" rounded="xl" text="取消" @click="isActive.value = false" />
 
-                        <v-btn class="text-none" color="primary" rounded="xl" text="提交" variant="flat"
+                        <v-btn class="text-none" color="primary" disabled rounded="xl" text="提交" variant="flat"
                           @click="isActive.value = false" />
                       </v-card-actions>
                     </v-card>
@@ -73,7 +78,7 @@
                 </v-dialog>
               </v-btn>
 
-              <v-btn color="error" size="small" variant="text">驳回</v-btn>
+              <v-btn color="error" disabled size="small" variant="text">驳回</v-btn>
             </td>
           </tr>
         </template>
@@ -99,6 +104,9 @@ const dialog = ref(false)
 const fileInput = ref<HTMLInputElement>()
 const fileName = ref('')
 
+/** 审批链取数中（挂到 v-data-table 的 `:loading` 上：表格自带上进度条 + 遮罩） */
+const loading = ref(true)
+
 // function calculateTime(time){
 //     const now=new Date()
 //     const diff=now.getTime()-time.getTime()
@@ -119,7 +127,10 @@ interface ApprovalDetailItem {
   cost: string
 }
 
-const chians = ref<ApprovalDetailItem[]>([
+const chians = ref<ApprovalDetailItem[]>([])
+
+/** mock 数据（种子固定）：当前同步生成，接真实接口时只换 loadData 里这一处 */
+const MOCK_CHAIN: ApprovalDetailItem[] = [
   {
     name: '部门经理审批',
     approver: '张伟',
@@ -155,7 +166,20 @@ const chians = ref<ApprovalDetailItem[]>([
     opinion: '',
     cost: '',
   },
-])
+]
+
+async function loadData () {
+  loading.value = true
+  try {
+    // mock 是同步数据，套一层微任务让 loading 至少走一帧（进度条可见）；
+    // 接真实接口时把下一行换成 await xxxApi 即可，finally 兜底不变。
+    await Promise.resolve()
+    chians.value = MOCK_CHAIN
+  } finally {
+    // 失败也要落回 false，不能让进度条永远转着
+    loading.value = false
+  }
+}
 
 const headers = [
   { title: '节点名称', key: 'name' },
@@ -170,7 +194,7 @@ function goEdit() {
   // TODO: 跳转到编辑页
 }
 
-onMounted(() => { })
+onMounted(loadData)
 </script>
 
 <style lang="scss" scoped>

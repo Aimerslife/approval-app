@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 /**
  * templateRef.ts
  *
@@ -206,7 +207,7 @@ export async function expandTemplateRefs (
           sources.set(refId, src)
         } catch (error) {
           // 读失败不缓存：下一次（别的引用处）还有机会读到
-          issues.push(`「${label}」读取引用的模板失败：${error instanceof Error ? error.message : String(error)}`)
+          issues.push(`「${label}」读取引用的模板失败：${errorMessage(error)}`)
           continue
         }
       }

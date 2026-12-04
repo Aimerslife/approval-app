@@ -75,6 +75,7 @@
 </template>
 
 <script setup lang="ts">
+  import { errorMessage } from '@/utils/errorMessage'
   import type { OrgTreeNode, UserBrief } from '@/api/api'
   import { computed, onMounted, ref } from 'vue'
   // 组织树的会话级缓存与请求去重（选人弹窗预热也走它），不再直接调 api
@@ -190,8 +191,8 @@
       const tree = cached ?? await fetchOrgTreeOnce()
       builtTreeMemo = toTreeItems(tree)
       treeItems.value = builtTreeMemo
-    } catch (error: any) {
-      treeError.value = error?.message || '加载组织架构失败'
+    } catch (error) {
+      treeError.value = errorMessage(error, '加载组织架构失败')
     } finally {
       treeLoading.value = false
     }

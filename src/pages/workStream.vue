@@ -290,19 +290,11 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar
-      v-model="snackbar.show"
-      :color="snackbar.color"
-      location="top"
-      timeout="6000"
-      variant="tonal"
-    >
-      {{ snackbar.text }}
-    </v-snackbar>
   </div>
 </template>
 
 <script lang="ts" setup>
+  import { errorMessage } from '@/utils/errorMessage'
   import { useRouter } from 'vue-router'
   // Excel 解析放在独立模块里（纯函数，能被 tsx 直接跑单测），页面只负责接线
   import {
@@ -317,6 +309,7 @@
   // 与「数据管理」页（pages/setDatas）共用同一份实现
   import { useTaskStarter } from '@/composables/useTaskStarter'
   import { useUserStore } from '@/stores/user'
+  import { useAppStore } from '@/stores/app'
   import { APPROVAL_STATUS } from '@/types/approval'
   // BI 组件 id（审批任务 / 流程模拟共用同一批 bi_rows，别各写一份字面量）
   import { APPROVAL_BI_COMPONENT_ID } from '@/utils/biComponent'
@@ -385,6 +378,7 @@
   const colVisible = ref<Record<string, boolean>>({})
 
   const userStore = useUserStore()
+  const appStore = useAppStore()
 
   const HIDDEN_COLUMN_KEYS = new Set(['是否属于待评估库存'])
 
@@ -433,7 +427,7 @@
       await exportExcel(all.map(formatDatas), '导出数据', exportColumns())
     } catch (error) {
       console.error('[workStream] 导出失败:', error)
-      showMsg(`导出失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+      appStore.notify(`导出失败：${errorMessage(error)}`, 'error')
     } finally {
       loading.value = false
     }
@@ -637,7 +631,7 @@
   /*
    * 「任务状态」列 + 勾选闸门 + 建单的整套逻辑抽在 composables/useTaskStarter 里
    * （数据管理页 pages/setDatas 用的是同一份），这里只留表格要用的列 key。
-   * 实例在下面 showMsg 之后创建 —— 它要用页面的 rows / rawRows / showMsg。
+   * 实例在下面创建 —— 它要用页面的 rows / rawRows，通知直接走全局 appStore.notify。
    */
   const TASK_STATUS_KEY = '__task_status__'
 
@@ -980,7 +974,7 @@
       console.error('[setDatas] 从 PB 读取失败:', error)
       rows.value = []
       totalItems.value = 0
-      const raw = error instanceof Error ? error.message : String(error)
+      const raw = errorMessage(error)
 
       fetchError.value = /aborted|Failed to fetch|NetworkError|network/i.test(raw)
         ? `连接被中断（${raw}）—— 多为页面刷新/热更新打断，点右上角刷新重试`
@@ -1116,16 +1110,6 @@
     sortBy.value = first && col ? `${first.order === 'desc' ? '-' : ''}${col}` : ''
     void loadPage()
   }
-  /** 上传结果反馈。用 snackbar 而不是顶部那条 fetchError 文案：后者是 text-error（红字），
-   *  成功也显示成红的会被当成失败。 */
-  const snackbar = ref<{ show: boolean, text: string, color: 'success' | 'warning' | 'error' }>({
-    show: false,
-    text: '',
-    color: 'success',
-  })
-  function showMsg (text: string, color: 'success' | 'warning' | 'error' = 'success') {
-    snackbar.value = { show: true, text, color }
-  }
   /*
    * 「勾选数据行 → 开启任务」的实例。
    *
@@ -1136,7 +1120,7 @@
   const taskStarter = useTaskStarter({
     rows,
     rawRows,
-    showMsg,
+    showMsg: (text, color) => appStore.notify(text, color ?? 'info'),
     // 两个页面各存各的执行记录，互不覆盖
     runsKey: 'approval.workStream.taskRuns',
     logTag: '[workStream]',

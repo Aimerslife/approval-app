@@ -12,6 +12,17 @@ export default defineConfig({
       },
       typography: 'md3',
       elevation: 'md3',
+      /*
+       * 关掉 preset 自带的旧式栅格规则（v-col / v-col-N / offset-N）。
+       *
+       * 根因：UnoCSS 扫描模板时把 <v-col> **标签名**当成了候选 token，于是生成了
+       * `.v-col { flex-basis: 0; flex-grow: 1; width: 100% }` —— 它在 uno utilities 层，
+       * 会压掉 Vuetify 4 官方栅格的 `.v-col`（flex-basis 由 v-col--cols-N 设置的 CSS
+       * 变量计算），cols="4"/cols="8" 全部失效、所有列被拉成等分平铺。
+       * 项目里没有任何地方用这套旧式类（页面里都是 Vuetify 组件 <v-col>），
+       * 排除后由 Vuetify 自己的 VGrid.sass 接管栅格。
+       */
+      exclude: ['grid'],
     }),
   ],
   transformers: [

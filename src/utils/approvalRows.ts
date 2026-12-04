@@ -55,6 +55,12 @@ export interface ApprovalRow extends FilterableRow {
    * 全程同一部门 = internal；出现过跨部门流转 = external；识别不出团队信息 = null（不显示标识）。
    */
   flowScope?: FlowScope | null
+  /**
+   * 责任划分摊责文案：「运营承担40%，开发承担60%」（本单原因对应的各部门承担比率，
+   * 规则维护在角色设置页）。没选过原因 / 规则表里没配这条原因 → ''（单元格显示空）。
+   * 摊责句子在**页面层**填（rows 组装时行对象还没有规则数据，见 home.vue / mine.vue 的 respStore）。
+   */
+  respText?: string
 }
 
 /** 表格列定义：加一列只改这里（home.vue 两个 tab 共用；mine.vue 用的是自己更精简的一份列） */
@@ -77,6 +83,8 @@ export const APPROVAL_TABLE_HEADERS = [
   { title: '状态', key: 'status', align: 'center', width: 84, nowrap: true },
   // 最后的审批结论：只有走完流程的单才有内容（见 toApprovalRow）
   { title: '审批结论', key: 'conclusion', width: 120, nowrap: true },
+  // 责任划分：本单原因对应的各部门摊责（句子形态，没配规则时空）
+  { title: '责任划分', key: 'respText', width: 200, nowrap: true },
   // 剩余接收数量：与审批页数量台账同口径；快照无「总库存数量」时 '—'
   { title: '剩余接收数量', key: 'remainingQty', width: 110, nowrap: true },
   { title: '创建时间', key: 'created', width: 170, nowrap: true },
@@ -227,5 +235,7 @@ export function toApprovalRow (order: ApprovalOrder): ApprovalRow {
     // 流转范围（内部 / 外部流转）：复用本行已重算的链路，不重复跑 runtimeOf
     flowScope: flowScopeOf(order, rt),
     平台: toCellText(ctx['平台']),
+    // 责任划分摊责句子：页面层在 rows 组装后回填（utils 层不碰 store / PocketBase，见 respText 字段说明）
+    respText: '',
   }
 }

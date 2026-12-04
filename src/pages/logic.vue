@@ -20,9 +20,12 @@
     </div>
 
     <v-container class="pt--35px">
-      <v-row v-if="data.id">
-        <v-md-preview :text="data.content" />
-      </v-row>
+      <MdPreview
+        v-if="data.id"
+        class="logic-md"
+        :model-value="data.content"
+        preview-theme="github"
+      />
 
       <div v-else class="m-2 text-[12px] logic-faint">
         {{ unpublished
@@ -34,7 +37,11 @@
 </template>
 <script setup lang="ts">
   import { type DocumentModel, getDocument, getDocumentByOne } from '@/utils/collection'
+  // md 预览改 md-editor-v3（取代全局 v-md-editor）：异步组件按需加载，见 utils/mdPreview.ts
+  import { createMdPreview } from '@/utils/mdPreview'
   import { formatDate } from '@/utils/utils'
+
+  const MdPreview = createMdPreview()
   const scrolled = ref(false)
   function onScroll () {
     // 向上滚动（scrollTop > 0）时显示阴影

@@ -13,6 +13,15 @@
       </div>
     </div>
 
+    <!-- 批量回写结束后列失败单号与原因；进度文案本身在上面那条 wb-msg 里实时更新 -->
+    <div v-if="writeBackFailures.length > 0" class="wb-failures mx-3 mb-2">
+      <div class="wb-failures-title">回写失败明细（{{ writeBackFailures.length }} 张）：</div>
+
+      <div v-for="(f, i) in writeBackFailures" :key="`${f.id}-${i}`" class="wb-failures-line">
+        订单 {{ f.id }}：{{ f.reason }}
+      </div>
+    </div>
+
     <div v-if="loading" class="calc-state">
       <v-progress-circular color="primary" indeterminate />
       <span>正在加载产品数据…</span>
@@ -67,7 +76,7 @@
                   </div>
 
                   <div class="prod-field">
-                    <span class="f-label">当前售价</span>
+                    <span class="f-label">当前售价 (USD)</span>
                     <span class="f-value f-strong">{{ usd(price) }}</span>
                   </div>
 
@@ -110,12 +119,12 @@
                   </div>
 
                   <div class="prod-field">
-                    <span class="f-label">单件成本</span>
+                    <span class="f-label">单件成本 (USD)</span>
                     <span class="f-value">{{ usd(costUnit) }}</span>
                   </div>
 
                   <div class="prod-field">
-                    <span class="f-label">单件头程</span>
+                    <span class="f-label">单件头程 (USD)</span>
                     <span class="f-value">{{ usd(headFreight) }}</span>
                   </div>
                 </div>
@@ -128,6 +137,10 @@
             <AppSection class="dist-cell" icon="mdi-chart-sankey" title="处置分布">
               <template #hint>
                 三方案各自分配件数，合计恒等于 SKU 全部库存，右侧测算实时更新
+              </template>
+
+              <template #actions>
+                <v-chip color="primary" size="x-small" variant="tonal">CNY</v-chip>
               </template>
 
               <div class="dist-rows">
@@ -162,6 +175,10 @@
             </AppSection>
 
             <AppSection icon="mdi-calculator-variant-outline" title="当前分布总净损益">
+              <template #actions>
+                <v-chip color="primary" size="x-small" variant="tonal">CNY</v-chip>
+              </template>
+
               <div class="conclusion-body">
                 <div class="conclusion-hero" :class="pnlClass(totalPnl)">
                   <span class="ch-value">{{ cnySigned(totalPnl) }}</span>
@@ -189,7 +206,7 @@
           <!-- 测算参数 -->
           <AppSection icon="mdi-tune-vertical-variant" title="测算参数">
             <template #hint>
-              金额均为美元口径，可按实际报价调整
+              输入金额均为 USD，可按实际报价调整；右侧结果卡按汇率折算为 CNY（¥{{ fxRate.toFixed(2) }}/$1），费用明细为 USD
             </template>
 
             <template #actions>
@@ -328,6 +345,8 @@
               <v-btn size="x-small" :value="0.5">5 折</v-btn>
               <v-btn size="x-small" :value="0.8">8 折</v-btn>
             </v-btn-toggle>
+
+            <v-chip color="primary" size="x-small" variant="tonal">CNY</v-chip>
           </template>
 
           <div class="result-body">
@@ -340,12 +359,12 @@
 
               <div class="result-line">
                 <span class="rl-label">佣金（{{ commission }}%）</span>
-                <span class="rl-value">−{{ cny(commissionAmt) }}</span>
+                <span class="rl-value">{{ cnySigned(-commissionAmt) }}</span>
               </div>
 
               <div class="result-line">
                 <span class="rl-label">FBA配送费</span>
-                <span class="rl-value">−{{ cny(shipFeeSell?.fee ?? 0) }}</span>
+                <span class="rl-value">{{ cnySigned(-(shipFeeSell?.fee ?? 0)) }}</span>
               </div>
             </div>
 
@@ -388,6 +407,10 @@
             ASP × 合同回收率口径
           </template>
 
+          <template #actions>
+            <v-chip color="primary" size="x-small" variant="tonal">CNY</v-chip>
+          </template>
+
           <div v-if="!hasAsp" class="result-body">
             <v-alert class="text-[11px]" density="compact" type="info" variant="tonal">
               在左侧「测算参数」填写 ASP（后台 60 天实际成交均价）后出结果。
@@ -404,12 +427,12 @@
 
               <div class="result-line">
                 <span class="rl-label">清算佣金（{{ commission }}%）</span>
-                <span class="rl-value">−{{ cny(liquidCommission) }}</span>
+                <span class="rl-value">{{ cnySigned(-liquidCommission) }}</span>
               </div>
 
               <div class="result-line">
                 <span class="rl-label">清算处理费（查表）</span>
-                <span class="rl-value">−{{ cny(liquidFee?.fee ?? 0) }}</span>
+                <span class="rl-value">{{ cnySigned(-(liquidFee?.fee ?? 0)) }}</span>
                 <span class="rl-sub">{{ liquidFeeTip }}</span>
 
                 <v-icon class="fee-adjust-icon" icon="mdi-tune" size="14" title="去费用设置调整"
@@ -445,17 +468,21 @@
             </div>
 
             <div class="result-note">
-              对比方案 A（{{ discountText }}）：每件{{ liquidVsSell >= 0 ? '多' : '少' }}收 {{ cny(liquidVsSell) }}
+              对比方案 A（{{ discountText }}）：每件{{ liquidVsSell >= 0 ? '多' : '少' }}收 {{ cny(Math.abs(liquidVsSell)) }}
             </div>
           </div>
         </AppSection>
 
         <!-- 方案 C：弃置 -->
         <AppSection accent icon="mdi-delete-outline" title="方案 C · 弃置">
+          <template #actions>
+            <v-chip color="primary" size="x-small" variant="tonal">CNY</v-chip>
+          </template>
+
           <div class="result-body">
             <div class="result-line result-line--hero">
               <span class="rl-label">单件弃置亏损</span>
-              <span class="rl-value text-error">−{{ cny(perDisposeLoss) }}</span>
+              <span class="rl-value text-error">{{ cnySigned(-perDisposeLoss) }}</span>
               <span class="rl-sub">= 成本 + 头程 + 弃置费{{ removalFee ? `（$${removalFee.fee.toFixed(2)}，查表）` : '（弃置费待补：填计费重量）'
               }}</span>
             </div>
@@ -468,7 +495,7 @@
 
               <div class="result-line result-line--total">
                 <span class="rl-label">弃置总亏损</span>
-                <span class="rl-value text-error">−{{ cny(disposeLoss) }}</span>
+                <span class="rl-value text-error">{{ cnySigned(-disposeLoss) }}</span>
               </div>
             </div>
           </div>
@@ -482,10 +509,12 @@
     <div class="px-3">
       <AppSection class="lc-detail" icon="mdi-clipboard-text-outline" title="费用明细">
         <template #hint>
-          方案 A 两档对比（「利润/单」列即取优依据），件数随左侧处置分布联动
+          方案 A 两档对比（「利润/单」列即取优依据），件数随左侧处置分布联动；金额列均为 USD
         </template>
 
         <template #actions>
+          <v-chip class="mr-2" color="primary" size="x-small" variant="tonal">USD</v-chip>
+
           <v-btn prepend-icon="mdi-microsoft-excel" size="small" variant="text" @click="exportDetail">
             导出 Excel
           </v-btn>
@@ -499,9 +528,9 @@
                 <th rowspan="2">尺寸</th>
                 <th rowspan="2">重量(g)</th>
                 <th rowspan="2">数量</th>
-                <th rowspan="2">售价</th>
-                <th rowspan="2">采购/单</th>
-                <th rowspan="2">头程/单</th>
+                <th rowspan="2">售价 (USD)</th>
+                <th rowspan="2">采购/单 (USD)</th>
+                <th rowspan="2">头程/单 (USD)</th>
 
                 <th v-for="d in detailRows" :key="d.key" class="lc-dgroup" :colspan="d.items.length + 3">
                   {{ d.label }}
@@ -511,9 +540,9 @@
               <tr>
                 <template v-for="d in detailRows" :key="d.key">
                   <th v-for="(it, i) in d.items" :key="it.label" :class="{ 'lc-dfirst': i === 0 }">{{ it.label }}</th>
-                  <th>利润/单</th>
+                  <th>利润/单 (USD)</th>
                   <th>件数</th>
-                  <th>合计损益</th>
+                  <th>合计损益 (USD)</th>
                 </template>
               </tr>
             </thead>
@@ -554,6 +583,7 @@
 </template>
 
 <script setup lang="ts">
+  import { fetchWithTimeout } from '@/utils/fetchTimeout'
 import type { LossCalcSnapshot } from '@/types/approval'
 import type { FbaTier } from '@/utils/fbaFees'
 import type { LossCalcParams, PlanFeeItem } from '@/utils/lossCalcCore'
@@ -561,6 +591,7 @@ import { fetchAllBiRows, fetchBiRowById } from '@/api/api'
 import AppSection from '@/components/AppSection.vue'
 import BackNode from '@/components/BackNode.vue'
 import { getOrdersByRow, updateApprovalOrder } from '@/utils/collection'
+import { errorMessage } from '@/utils/errorMessage'
 import { bandOfPrice, FBA_TIER_LABEL, FBA_TIER_OPTIONS, inferTier, lookupFbaFee, lookupLiquidationFee, lookupRemovalFee } from '@/utils/fbaFees'
 // 单件损益/最优解公式单源：与审批详情「打开即测」共用同一份实现（utils/lossCalcCore）；
 // planFeeDetails=方案费用分项（费用明细表用）、sellVariants/discountTextOf=方案 A 两折扣档
@@ -769,7 +800,7 @@ const fxRateFetchedAt = ref('')
 
 /** 主源：exchangerate-api 免费端点（每日更新，无需 key，CORS 开放） */
 async function fetchUsdCny(): Promise<number> {
-  const r = await fetch('https://open.er-api.com/v6/latest/USD')
+  const r = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD')
   if (!r.ok) throw new Error(`er-api http ${r.status}`)
   const j = (await r.json()) as { rates?: Record<string, number> }
   const v = Number(j?.rates?.CNY)
@@ -779,7 +810,7 @@ async function fetchUsdCny(): Promise<number> {
 
 /** 备源：frankfurter（欧洲央行数据，无需 key） */
 async function fetchUsdCnyBackup(): Promise<number> {
-  const r = await fetch('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY')
+  const r = await fetchWithTimeout('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY')
   if (!r.ok) throw new Error(`frankfurter http ${r.status}`)
   const j = (await r.json()) as { rates?: Record<string, number> }
   const v = Number(j?.rates?.CNY)
@@ -889,9 +920,19 @@ const removalFeeTip = computed(() =>
   removalFee.value ? `${removalFee.value.source}` : '请填写计费重量或调整分段（重量预填自 BI 单品毛重）',
 )
 
-/** 查表费用跳「费用设置」对应区块：anchor 对应页内 fee-anchor-{ship|liquid|removal} */
+/**
+ * 查表费用跳「费用设置」对应区块：anchor 对应页内 fee-anchor-{ship|liquid|removal}。
+ * 带上当前分段 / 计费重量，费用设置页可据此切 Tab 并高亮落在哪一行。
+ */
 function goFeeSetting(anchor: 'ship' | 'liquid' | 'removal') {
-  router.push({ path: '/feeSettings', query: { anchor } })
+  router.push({
+    path: '/feeSettings',
+    query: {
+      anchor,
+      tier: fbaTier.value,
+      weightG: String(Math.round(billWeightG.value)),
+    },
+  })
 }
 // FBA 弃置亏损 = 单件成本 + 单件头程 + 弃置费（查表）
 const perDisposeLoss = computed(() => costUnit.value + headFreight.value + (removalFee.value?.fee ?? 0))
@@ -1046,21 +1087,23 @@ function fmt(n: number): string {
     maximumFractionDigits: 2,
   })
 }
+/** USD 金额：保留显式正负号，颜色只作辅助 */
 function usd(n: number): string {
-  return `$ ${fmt(Math.abs(n))}`
+  return `$ ${fmt(n)}`
 }
 function usdSigned(n: number): string {
-  if (n > 0) return `+ $ ${fmt(n)}`
-  if (n < 0) return `− $ ${fmt(n)}`
-  return '$ 0.00'
+  if (n === 0) return '$ 0.00'
+  const sign = n > 0 ? '+' : '−'
+  return `${sign} $ ${fmt(Math.abs(n))}`
 }
-/** 人民币展示：按当前汇率把 USD 金额折算成 ¥（无符号，用于模板自带 − 号或对比文案处） */
+/** 人民币展示：按当前汇率把 USD 折算成 ¥，同样保留显式正负号 */
 function cny(n: number): string {
-  return `¥ ${fmt(Math.abs(n) * fxRate.value)}`
+  return `¥ ${fmt(n * fxRate.value)}`
 }
 function cnySigned(n: number): string {
   const v = n * fxRate.value
-  const sign = v > 0 ? '+' : (v < 0 ? '−' : '')
+  if (v === 0) return '¥ 0.00'
+  const sign = v > 0 ? '+' : '−'
   return `${sign} ¥ ${fmt(Math.abs(v))}`
 }
 function pnlClass(n: number): string {
@@ -1125,6 +1168,8 @@ watch(() => route.query.id, () => {
 const writingBack = ref(false)
 const writeBackMsg = ref('')
 const writeBackWarn = ref(false)
+/** 每张失败单的订单号与原因，结束后在工具栏下方列出 */
+const writeBackFailures = ref<{ id: string, reason: string }[]>([])
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100
@@ -1170,6 +1215,7 @@ async function writeBackToOrders() {
   if (!rowId || writingBack.value) return
   writingBack.value = true
   writeBackMsg.value = ''
+  writeBackFailures.value = []
   try {
     const orders = await getOrdersByRow(rowId)
     if (orders.length === 0) {
@@ -1178,18 +1224,31 @@ async function writeBackToOrders() {
       return
     }
     const snap = lossCalcSnapshot.value
+    let processed = 0
     const results = await Promise.allSettled(
-      orders.map(o => updateApprovalOrder(o.id, { loss_calc: snap })),
+      orders.map(o => updateApprovalOrder(o.id, { loss_calc: snap }).finally(() => {
+        processed++
+        // 并发回写也要看得到进度：每完成一张就报一次「已处理 n/总 m」
+        writeBackMsg.value = `回写中：已处理 ${processed}/${orders.length}`
+      })),
     )
+    for (const [i, r] of results.entries()) {
+      if (r.status === 'rejected') {
+        writeBackFailures.value.push({
+          id: String(orders[i]!.id),
+          reason: errorMessage(r.reason),
+        })
+      }
+    }
     const ok = results.filter(r => r.status === 'fulfilled').length
     const fail = results.length - ok
     writeBackWarn.value = fail > 0
     writeBackMsg.value = fail > 0
-      ? `回写完成：成功 ${ok} 张，失败 ${fail} 张`
+      ? `回写完成：成功 ${ok} 张，失败 ${fail} 张（失败明细见下方）`
       : `已回写 ${ok} 张审批单`
-  } catch {
+  } catch (error) {
     writeBackWarn.value = true
-    writeBackMsg.value = '回写失败，请稍后重试'
+    writeBackMsg.value = `回写失败：${errorMessage(error)}`
   } finally {
     writingBack.value = false
   }
@@ -1231,6 +1290,25 @@ function goBack() {
 
 .wb-msg--warn {
   color: rgba(var(--v-theme-warning), 1);
+}
+
+/* 回写失败清单：单号 + 原因逐条列出，颜色只做辅助 */
+.wb-failures {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: rgba(var(--v-theme-error), 1);
+  border: 1px solid rgba(var(--v-theme-error), 0.35);
+  border-radius: 6px;
+  background: rgba(var(--v-theme-error), 0.06);
+}
+
+.wb-failures-title {
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+.wb-failures-line {
+  line-height: 1.5;
 }
 
 /* Vuetify4 栅格间距走 gap 变量（默认 24px，列宽公式自带 gap 补偿、改值不破坏 cols），

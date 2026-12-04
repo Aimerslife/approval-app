@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 // 审批单状态（0 进行中 / 1 通过 / 2 驳回）：与前端**共用同一份**常量，
 // 免得这里写死一个 0 之后，那边改了语义两边对不上（这个文件没有任何运行时依赖，服务端引它不拖前端代码）
 import { APPROVAL_STATUS } from '../src/types/approval'
@@ -69,7 +70,7 @@ export async function deleteApprovalOrder (opts: { token: string, id: string }):
   const admin = await adminToken()
 
   // ② 先把这条单读出来：拿到单号（写日志 / 回执），顺便判"是不是已经没了"
-  const read = await fetch(new URL(`/api/collections/approval_chain/records/${id}`, PB_URL).toString(), {
+  const read = await fetchWithTimeout(new URL(`/api/collections/approval_chain/records/${id}`, PB_URL).toString(), {
     headers: { Authorization: admin },
   })
   if (read.status === 404) {
@@ -78,13 +79,13 @@ export async function deleteApprovalOrder (opts: { token: string, id: string }):
   if (!read.ok) {
     throw new Error(`读取审批单失败：HTTP ${read.status}`)
   }
-  const record: { order_no?: unknown, status?: unknown } = await read.json()
+  const record = await read.json() as { order_no?: unknown, status?: unknown }
 
   // ③ 附件（先删，理由见文件头）
   const filesDeleted = await deleteFilesOfOrder(id, admin)
 
   // ④ 单子本身
-  const del = await fetch(new URL(`/api/collections/approval_chain/records/${id}`, PB_URL).toString(), {
+  const del = await fetchWithTimeout(new URL(`/api/collections/approval_chain/records/${id}`, PB_URL).toString(), {
     method: 'DELETE',
     headers: { Authorization: admin },
   })
@@ -116,18 +117,18 @@ async function deleteFilesOfOrder (orderId: string, token: string): Promise<numb
     url.searchParams.set('fields', 'id')
     url.searchParams.set('filter', `order_id = "${orderId}"`)
 
-    const res = await fetch(url.toString(), { headers: { Authorization: token } })
+    const res = await fetchWithTimeout(url.toString(), { headers: { Authorization: token } })
     if (!res.ok) {
       throw new Error(`读取该单的附件失败：HTTP ${res.status}`)
     }
-    const body: { items?: Array<{ id?: unknown }> } = await res.json()
+    const body = await res.json() as { items?: Array<{ id?: unknown }> }
     const ids = (body?.items ?? []).map(r => String(r.id ?? '')).filter(Boolean)
     if (ids.length === 0) {
       break
     }
 
     for (const fileId of ids) {
-      const del = await fetch(new URL(`/api/collections/approval_files/records/${fileId}`, PB_URL).toString(), {
+      const del = await fetchWithTimeout(new URL(`/api/collections/approval_files/records/${fileId}`, PB_URL).toString(), {
         method: 'DELETE',
         headers: { Authorization: token },
       })
@@ -247,11 +248,11 @@ async function listOrderIds (token: string, filter: string): Promise<string[]> {
     url.searchParams.set('fields', 'id')
     url.searchParams.set('filter', filter)
 
-    const res = await fetch(url.toString(), { headers: { Authorization: token } })
+    const res = await fetchWithTimeout(url.toString(), { headers: { Authorization: token } })
     if (!res.ok) {
       throw new Error(`读取审批单列表失败：HTTP ${res.status}`)
     }
-    const body: { items?: Array<{ id?: unknown }>, totalPages?: unknown } = await res.json()
+    const body = await res.json() as { items?: Array<{ id?: unknown }>, totalPages?: unknown }
     const pageIds = (body?.items ?? []).map(r => String(r.id ?? '')).filter(Boolean)
     ids.push(...pageIds)
     // 取完最后一页就停：不能只靠"这一页是空的"，PB 的 page 超界会返回空数组但 totalPages 不变
@@ -279,11 +280,11 @@ async function deleteFilesOfOrders (orderIds: Set<string>, token: string): Promi
     url.searchParams.set('perPage', '500')
     url.searchParams.set('fields', 'id,order_id')
 
-    const res = await fetch(url.toString(), { headers: { Authorization: token } })
+    const res = await fetchWithTimeout(url.toString(), { headers: { Authorization: token } })
     if (!res.ok) {
       throw new Error(`读取附件列表失败：HTTP ${res.status}`)
     }
-    const body: { items?: Array<{ id?: unknown, order_id?: unknown }>, totalPages?: unknown } = await res.json()
+    const body = await res.json() as { items?: Array<{ id?: unknown, order_id?: unknown }>, totalPages?: unknown }
     const items = body?.items ?? []
     for (const file of items) {
       const orderId = String(file.order_id ?? '')
@@ -314,7 +315,7 @@ async function deleteRecords (collection: string, ids: string[], token: string):
   for (let i = 0; i < ids.length; i += 20) {
     const chunk = ids.slice(i, i + 20)
     const results = await Promise.all(chunk.map(id =>
-      fetch(new URL(`/api/collections/${collection}/records/${id}`, PB_URL).toString(), {
+      fetchWithTimeout(new URL(`/api/collections/${collection}/records/${id}`, PB_URL).toString(), {
         method: 'DELETE',
         headers: { Authorization: token },
       }).then(res => res.ok || res.status === 404).catch(() => false),

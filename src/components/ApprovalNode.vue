@@ -46,8 +46,12 @@
         -->
         <template v-else-if="isIndependentStep">
           <v-icon color="#EA580C" size="16">mdi-account-multiple-check-outline</v-icon>
-          <span class="text-body-small font-weight-medium">{{ independentItem?.independent?.title || '独立审批' }}</span>
+          <!-- 标题只补差量（见 independentTitle）：stepName 已把容器名写在最前，
+               简单模式 title 与它同文、子流程模式是「容器名 · 环节名」，整段再摆一遍就是重复 -->
+          <span v-if="independentTitle" class="text-body-small font-weight-medium">{{ independentTitle }}</span>
           <v-chip color="orange" label size="x-small" variant="tonal">独立审批</v-chip>
+          <!-- 并行会签容器等待中（independent.waiting，见 pushIndependentChain）：与「x/y 已提交」并排给一句语义 -->
+          <span v-if="indWaiting" class="text-[11px] text-orange-darken-2">等待全员提交</span>
           <span v-if="independentDoneText" class="text-[11px] text-medium-emphasis">{{ independentDoneText }}</span>
         </template>
 
@@ -90,7 +94,9 @@
           转办：{{ transferIn.delegated_from }} → {{ transferIn.name }}
         </v-chip>
 
-        <template v-if="resultChips.length > 0">
+        <!-- 独立审批环不在这里摆结论：头部胶囊是 manager[0] 的单人口径（多人环只代表一个人），
+             且与下方「逐人结论行」必然同文重复 —— 逐人行才是独立环结论的权威展示 -->
+        <template v-if="!isIndependentStep && resultChips.length > 0">
           <v-chip
             v-for="(c, ci) in resultChips"
             :key="ci"
@@ -103,7 +109,7 @@
           </v-chip>
         </template>
 
-        <template v-else-if="status">
+        <template v-else-if="!isIndependentStep && status">
           <v-chip class="ms-0" color="success" label size="x-small">通过</v-chip>
         </template>
 
@@ -168,17 +174,11 @@
           </v-dialog>
         </template>
 
-        <!--
-          独立审批的「填写结论」入口：只给"该环成员里是我、且我还没办"的人显示
-          （canHandleIndependent，见 script；主线 currentStep 语义不适用于它 —— 它不阻塞主线）。
-          提交走 emit('submit-independent')，页面用 useIndependentSubmit 落库 ——
-          与主链 submitNode 分开：独立审批不推进流程、不改主单状态。
-        -->
-        <v-dialog v-if="isIndependentStep" v-model="indDialog" max-width="430">
+        <v-dialog v-if="isIndependentStep" v-model="indDialog" max-width="440">
           <template #activator="{ props: activatorProps }">
             <v-btn
               v-if="canHandleIndependent"
-              color="orange"
+              color="primary"
               size="x-small"
               variant="tonal"
               v-bind="activatorProps"
@@ -188,11 +188,12 @@
             <!-- 超管代批：不是成员（或已提交过）但环里还有人没交，可以代他们提交整环结论 -->
             <v-btn
               v-else-if="canOverrideIndependent"
-              color="orange"
+              color="warning"
               size="x-small"
               variant="tonal"
               v-bind="activatorProps"
             >
+              <v-tooltip activator="parent" location="bottom">代未提交成员提交整环结论（意见留痕标注代批人）</v-tooltip>
               代批
             </v-btn>
 
@@ -201,71 +202,82 @@
             </span>
           </template>
 
-          <v-card>
+          <v-card scrollable>
             <v-card-title class="d-flex align-center ga-2 text-[15px] py-3">
-              <v-icon color="#EA580C" size="18">mdi-account-multiple-check-outline</v-icon>
-              <span>独立审批 · {{ independentItem?.independent?.title || '' }}</span>
+              <v-icon color="primary" size="18">mdi-check-decagram</v-icon>
+              <span>办理</span>
+
+              <v-chip color="primary" label size="x-small" variant="tonal">
+                {{ independentItem?.independent?.title || '独立审批' }}
+              </v-chip>
             </v-card-title>
 
             <v-divider />
 
-            <div class="px-4 py-3 d-flex flex-column ga-3">
-              <!-- 超管代批提示：结论记到未提交成员名下，意见里会标注真正的办理人 -->
-              <div v-if="canOverrideIndependent" class="text-[12px] text-orange-darken-3">
-                超级管理员代批：结论将记到 {{ pendingIndependentMembers.length }} 位未提交成员名下（意见里会标注代批人）
+            <v-card-text class="px-4 py-3 text-[13px]">
+              <!-- 已提交结论：引用块渲染全部环节（子流程多环分组；与责任审批弹窗同一块） -->
+              <div v-if="indHistoryGroups.length > 0" class="ind-prev-block mb-3">
+                <div class="text-[12px] text-medium-emphasis mb-1">已提交的审批结论</div>
+
+                <SjHistoryList :history="indHistoryGroups" />
               </div>
 
-              <!-- 子流程模式：整条子链的进度（每一环 办完/总人数），来自 pushIndependent 冗余进环上的快照 -->
-              <div v-if="(independentItem?.independent?.progress?.length ?? 0) > 1">
-                <div class="text-[12px] text-medium-emphasis mb-1">办理进度</div>
+              <div v-else class="text-[12px] text-medium-emphasis mb-3">这是第一环，还没有结论</div>
 
-                <div class="d-flex flex-column ga-1">
-                  <div
-                    v-for="(p, pi) in independentItem?.independent?.progress"
-                    :key="pi"
-                    class="d-flex align-center ga-2"
+              <div class="d-flex align-start ga-3 my-2">
+                <div class="ind-field-label mt-1">审批结论</div>
+
+                <v-radio-group
+                  v-model="indResult"
+                  class="flex-1-1 text-[14px]"
+                  density="compact"
+                  hide-details
+                  inline
+                >
+                  <v-radio
+                    v-for="o in independentOptions"
+                    :key="o"
+                    class="text-[14px]"
+                    :color="approvalResultColor(o)"
+                    :value="o"
                   >
-                    <v-icon :color="p.done >= p.total ? 'success' : 'grey'" size="13">
-                      {{ p.done >= p.total ? 'mdi-check-circle' : 'mdi-circle-outline' }}
-                    </v-icon>
-
-                    <span class="text-[12px]">{{ p.name }}</span>
-                    <span class="text-[11px] text-medium-emphasis">{{ p.done }}/{{ p.total }}</span>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <div class="text-[12px] text-medium-emphasis mb-1">结论</div>
-
-                <v-radio-group v-model="indResult" density="compact" hide-details inline>
-                  <v-radio v-for="o in independentOptions" :key="o" class="text-[14px]" :label="independentOptionLabel(o)" :value="o" />
+                    <template #label="{ label }">
+                      <span class="text-[13px] pr-2">{{ label || independentOptionLabel(o) }}</span>
+                    </template>
+                  </v-radio>
                 </v-radio-group>
               </div>
 
-              <v-textarea
-                v-model="indOpinion"
-                density="compact"
-                hide-details
-                label="办理意见（选填）"
-                rows="2"
-                variant="outlined"
-              />
-            </div>
+              <div class="d-flex align-start ga-3 mt-1">
+                <div class="ind-field-label mt-3">办理意见</div>
+
+                <v-textarea
+                  v-model="indOpinion"
+                  auto-grow
+                  class="flex-1-1 ind-opinion-area"
+                  density="compact"
+                  hide-details
+                  placeholder="选填"
+                  rows="2"
+                  variant="outlined"
+                />
+              </div>
+            </v-card-text>
 
             <v-divider />
 
-            <v-card-actions>
+            <v-card-actions class="px-4 pb-4">
               <v-spacer />
-              <v-btn variant="text" @click="indDialog = false">取消</v-btn>
+              <v-btn :disabled="indSubmitting" size="small" variant="text" @click="indDialog = false">取消</v-btn>
 
               <v-btn
-                color="orange"
+                color="primary"
                 :disabled="!indResult"
                 :loading="indSubmitting"
+                size="small"
                 variant="flat"
                 @click="submitMyIndependent"
-              >提交结论</v-btn>
+              >提交</v-btn>
             </v-card-actions>
           </v-card>
         </v-dialog>
@@ -288,18 +300,24 @@
       <span class="text-[12px] text-medium-emphasis">{{ notifyTo.join('、') }}</span>
     </div>
 
-    <!--
-      独立审批环节的详情：**逐人结论**（各办各的，每人一行）。
-      结论是 pushIndependent 按办理人姓名回填到各成员上的（带 by 的流水对号），
-      谁办完显示谁 —— 没办的成员行给"待提交"占位，全员办完才算这个独立审批完成。
-      不复用主链 resultChips（那是 manager[0] 单人口径，会把多人环显示成一个人的结论）。
+    <div v-if="isIndependentStep" class="d-flex flex-column ga-1">
+      <div v-if="respRow" class="ind-resp-block">
+        <div class="d-flex flex-wrap ga-1">
+          <div class="text-[12px] text-medium-emphasis mb-1">责任划分:</div>
 
-      子流程模式（环上带 independent.history 全链快照）：按环节分组渲染**全部环** ——
-      每环一行「环名 + 完成度」，下面逐人结论（行样式与平铺完全同款）；当前环没办的
-      照旧显示"待提交"。此前环上只摆当前环成员，历史环办完就从时间线上消失了。
-      老单 / 单环节没有 history，回退到平铺行。
-    -->
-    <div v-if="isIndependentStep" class="mt-2 d-flex flex-column ga-1">
+          <v-chip
+            v-for="[dept, ratio] in sortedRespEntries"
+            :key="dept"
+            color="primary"
+            label
+            size="x-small"
+            variant="tonal"
+          >
+            {{ dept }} {{ formatRatio(ratio) }}
+          </v-chip>
+        </div>
+      </div>
+
       <template v-if="independentHistory.length > 1">
         <div v-for="(g, gi) in independentHistory" :key="gi" class="ind-group d-flex flex-column ga-1">
           <!-- 环名行：状态图标 + 完成度着色 —— 办完的环绿勾、办到一半的环空心圆，一眼分清 -->
@@ -394,6 +412,16 @@
         </v-chip>
 
         <span class="text-[12px]">{{ optionPath }}</span>
+      </div>
+
+      <!-- 责任划分：本环办理选了「原因」就显示该原因对应的各部门承担比率
+           （句子见 respSentence；规则表没配这条原因 / 没选原因 → 空、整块不显示） -->
+      <div v-if="respSentence" class="mt-2 d-flex align-center gap-2">
+        <v-chip color="secondary" label size="x-small" variant="tonal">
+          <span class="text-[9px]">责任划分</span>
+        </v-chip>
+
+        <span class="text-[12px]">{{ respSentence }}</span>
       </div>
 
       <!-- 接收方：一批货可能同时交给几个团队 → 一个团队一行（各自带接了多少件） -->
@@ -516,15 +544,19 @@
   import type { UserBrief } from '@/api/api'
   // 独立审批办理弹窗的收集载荷类型（emit submit-independent 用）
   import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
-  import type { ApprovalChainItem, ApprovalNodeOption, NodeSubmitPayload, ReceiverTeam } from '@/types/approval'
+  import type { ApprovalChainItem, ApprovalNodeOption, ApprovalOrder, NodeSubmitPayload, ReceiverTeam } from '@/types/approval'
   // 审批类型（结论码 → 选中后要填什么）：页面从单据快照里取，本组件只负责透传给办理表单
   import type { ApprovalTypeTemplate } from '@/utils/approvalTypes'
   import dayjs from 'dayjs'
+  // 已提交结论列表（环名分组 + 色点 + 意见）：独立审批弹窗与责任审批页弹窗共用同一份版式
+  import SjHistoryList from '@/components/approval/ApprovalHistoryList.vue'
   // 头像地址的逐级降级（代理 → 原地址 → 首字）：见 composables/useAvatarSrc 的文件头
   import { useAvatarSrc } from '@/composables/useAvatarSrc'
   // proxyAvatar：飞书头像要经服务端代理才能在浏览器里正常显示（历史单里选过的"接收人"带着头像）
   // 头像目录：单据快照里不带成员头像，展示时按 open_id / email 现查（见该 store 的文件头）
   import { useAvatarDirectory } from '@/stores/avatarDirectory'
+  // 责任划分摊责（本环选了「原因」就在节点卡里显示各部门承担比率）；规则走全局缓存
+  import { useResponsibilityStore } from '@/stores/responsibility'
   // 登录人：判定"独立审批这一环是不是我办"（userStore.member 与链成员同形状）
   import { useUserStore } from '@/stores/user'
   // 「选择接收团队」的结论码：历史单的 members 没记 pick，按结论码补粒度（见 pickedReceivers）
@@ -539,6 +571,7 @@
   // 动作权限：超管「代批」入口（'approval:independent'，见 utils/permissions）
   import { canAct } from '@/utils/permissions'
   import { ensurePinyin, pinyinInitials } from '@/utils/pinyin'
+  import { decisionReasonOf, formatRatio, responsibilityRowOf } from '@/utils/responsibility'
   // shareValueText：按「总金额 ÷ 总数量 × 数量」折算货值（口径与办理表单里的「价值」同一份）
   import { formatDate, formatTimeDiff, shareValueText, trimTextDecimals } from '@/utils/utils'
   // 表单主体：本项目没有「组件自动导入」，模板里用到的组件必须显式 import，
@@ -644,6 +677,15 @@
      * 所以组件必须知道"哪条是最后一条"。不传（默认 1）= 每条都当首尾，退回"一条一块背景"的老样子。
      */
     discardSegmentSize?: number
+
+    /**
+     * 所属审批单（可选）：独立审批环用 ——
+     *   · 办理弹窗标题栏右侧显示单号 chip（点击跳主审批单办理页）；
+     *   · 时间线独立审批标题下方的责任划分块按本单最新原因决策查摊责
+     *     （全局规则缓存 + responsibilityRowOf）。
+     * 老调用方不传 = 弹窗少单号 chip、时间线少责任划分块，办理功能不受影响。
+     */
+    order?: ApprovalOrder | null
   }
   const props = withDefaults(defineProps<ApprovalNodeProps>(), {
     startTime: '',
@@ -666,6 +708,8 @@
     receiverTeam: '',
     // 不传 = 认不出段长：每条都当"首尾"处理（退回一条一块背景的老样子，不会画错）
     discardSegmentSize: 1,
+    // 老调用方不传 = 独立审批弹窗不显示单号 chip、时间线不显示责任划分块（办理功能不受影响）
+    order: null,
   })
   /*
    * 圆点尺寸：模板里写死 35（v-timeline-item 的 size="35"）。
@@ -810,6 +854,34 @@
   const isIndependentStep = computed(() => isIndependentStepData(props.data))
   /** 独立审批环上带标记的那条成员（independent: { title, options, nodeId }） */
   const independentItem = computed(() => props.data.find(i => i.independent))
+  /*
+   * **并行会签容器**的"等待全员提交"标记（independent.waiting，见 pushIndependentChain）：
+   * 串行容器没有该字段（undefined）；并行容器全员办完前恒 true、办完后不写。
+   * 时间线头部据此给一句「等待全员提交」—— 并行环没有"上一环"可言，
+   * 沿用串行语境的文案会让人以为内部还没轮到。
+   */
+  const indWaiting = computed(() => independentItem.value?.independent?.waiting === true)
+  /*
+   * 头部标题只补 stepName 没说的部分（去重复文案）：
+   *   · 简单模式 title = 容器名（如「独立审批1」），与 stepName 同文 → 整个不显示；
+   *   · 子流程模式 title = 「容器名 · 环节名」（见 types/approval 的 pushIndependentChain），
+   *     容器名就是 stepName → 只补「· 环节名」里的环节名；
+   *   · 完全不同文（老快照改过名等）才整段显示；都没有 → 「独立审批」兜底。
+   */
+  const independentTitle = computed(() => {
+    const title = String(independentItem.value?.independent?.title ?? '').trim()
+    const step = String(props.stepName ?? '').trim()
+    if (!title || title === step) {
+      return ''
+    }
+    const sep = ' · '
+    const si = title.indexOf(sep)
+    if (si !== -1 && title.slice(0, si) === step) {
+      // 容器名 · 环节名：容器名 stepName 已经渲染过，只留环节名
+      return title.slice(si + sep.length).trim()
+    }
+    return title
+  })
   /** 结论选项：快照里冗余了一份（pushIndependent 写入）；没带 = 内置默认 通过/驳回 */
   const independentOptions = computed<string[]>(() => {
     const list = independentItem.value?.independent?.options ?? []
@@ -897,6 +969,79 @@
   const indResult = ref('')
   const indOpinion = ref('')
   const indSubmitting = ref(false)
+
+  /*
+   * 打开弹窗时结论默认选中第一项（绝大多数环首选就是「通过」，与责任审批页 openDialog
+   * 的 form.result = row.options[0] 同一口径）；下次打开重置，不带上一次的选择。
+   */
+  watch(indDialog, open => {
+    if (open) {
+      indResult.value = independentOptions.value[0] ?? ''
+      indOpinion.value = ''
+    }
+  })
+
+  /*
+   * 弹窗版式配套（与责任审批页 /singleJudge 办理弹窗同一形态）：
+   * 已提交结论引用块 / 单号 chip。责任划分块已挪到时间线独立审批标题下方（不再进弹窗）。
+   */
+  /** 跳主审批单办理页：?order_no= 与 singleJudge / home / mine 同一 query 口径 */
+  const router = useRouter()
+  function goOrderPage () {
+    const orderNo = props.order?.order_no
+    if (!orderNo) return
+    indDialog.value = false
+    void router.push({ path: '/approvalPage', query: { order_no: orderNo } })
+  }
+
+  /**
+   * 本单最新一次原因决策对应的责任划分规则（时间线独立审批标题下的摊责块）。
+   * 与责任审批页 / HandleDock 同一份实现：responsibilityRowOf（决策倒序取最近一次原因，
+   * 老表单 extra.reason / 选项树 extra.option_text 双形态）+ 全局规则缓存。
+   * 页面没下发整单 / 没选原因 / 规则表没配 → null（块不显示）。
+   */
+  const respRow = computed(() => responsibilityRowOf(props.order, respStore.rows))
+  /** chips 按承担比率降序摆（「谁承担大头」一眼见），与责任审批弹窗同口径 */
+  const sortedRespEntries = computed(() =>
+    // eslint-disable-next-line unicorn/no-array-sort -- TS lib 未到 ES2023（无 toSorted）；Object.entries 每次返回新数组，原地排序不碰外部状态
+    Object.entries(respRow.value?.ratios ?? {}).sort((a, b) => b[1] - a[1]) as Array<[string, number]>,
+  )
+
+  /**
+   * 「已提交的审批结论」块的数据：子流程多环 = independent.history 逐环分组（含当前环），
+   * 单环 = 平铺成员一组。结构与 SjHistoryList 的 history 同形（step + entries），
+   * 版式（环名分组 + 色点 + 意见）完全复用该组件。
+   */
+  const indHistoryGroups = computed<Array<{ step: string, entries: Array<{ name: string, result: string, label: string, opinion: string }> }>>(() => {
+    const groups: Array<{ step: string, entries: Array<{ name: string, result: string, label: string, opinion: string }> }> = []
+    const toEntry = (m: ApprovalChainItem) => ({
+      name: String(m.name ?? '—'),
+      result: m.result ?? '',
+      label: m.result_label || (m.result ? independentOptionLabel(m.result) : '—'),
+      opinion: String(m.opinion ?? '').trim(),
+    })
+    const snap = independentItem.value?.independent
+    if (snap?.history && snap.history.length > 1) {
+      for (const g of snap.history) {
+        const entries = historyRowsOf(g).map(h => toEntry(h.member)).filter(e => e.result)
+        if (entries.length > 0) {
+          groups.push({ step: g.name, entries })
+        }
+      }
+    }
+    // 当前环已提交的（单环模式这里是唯一一组；多环模式补在最后，与 singleJudge 的分组口径一致）
+    const currentEntries = independentRows.value.map(r => ({
+      name: r.member ? String(r.member.name ?? '—') : '—',
+      result: r.result,
+      label: r.resultLabel || '—',
+      opinion: r.opinion,
+    })).filter(e => e.result)
+    if (currentEntries.length > 0) {
+      groups.push({ step: snap?.title || props.stepName || '当前环', entries: currentEntries })
+    }
+    return groups
+  })
+
   function submitMyIndependent () {
     if (!indResult.value) return
     const nodeId = independentItem.value?.independent?.nodeId
@@ -1095,12 +1240,20 @@
 
   const EXTRA_HIDDEN_KEYS = /_target$|^option_/
 
-  function optionPathOf (extra?: Record<string, unknown>) {
+  /*
+   * 分项路径只补结论标签里没写的段（去重复文案）：
+   * 选项树结论的 result_label 本身就是「叶子文本（·二级）」（见 ApprovalHandleForm 的 collectResult），
+   * 再把「类别 / 叶子 / 二级」整条拼出来，叶子和二级必然逐字重复；
+   * 连类别也写进了叶子文本（如「产品侵权-外观专利侵权…」）时整条全是重复 → 返回空串整行隐藏。
+   * 非选项树结论没有 option_group，照旧返回空串。
+   */
+  function optionPathAgainst (label: string, extra?: Record<string, unknown>) {
     const group = String(extra?.option_group ?? '').trim()
     if (!group) return ''
     return [group, extra?.option_text, extra?.option_child]
       .map(v => String(v ?? '').trim())
       .filter(Boolean)
+      .filter(seg => !label.includes(seg))
       .join(' / ')
   }
 
@@ -1173,15 +1326,31 @@
   const extraItems = computed(() => extraItemsOf(manager.value?.extra))
 
   /** 本节点第 1 个动作的分项路径 */
-  const optionPath = computed(() => optionPathOf(manager.value?.extra))
+  const optionPath = computed(() => optionPathAgainst(resultChips.value[0] ?? '', manager.value?.extra))
 
-  const resultChips = computed(() =>
-    actionSteps.value
-      .map(s => mainOf(s.data))
-      .filter(m => !!m?.result)
-      // 结论标签可能拼着件数 / 金额：小数只留两位（老单里存着浮点尾巴）
-      .map(m => trimTextDecimals(m?.result_label || m?.result || '')),
-  )
+  /*
+   * 责任划分摊责句子：本环办理时选了「原因」就显示该原因对应的
+   * 各部门承担比率（「运营承担40%，开发承担60%」）。规则走全局缓存（respStore），
+   * 原因提取见 utils/responsibility 的 decisionReasonOf（老表单 extra.reason /
+   * 选项树 extra.option_text 双形态）+ findRowByReason 归一化匹配；
+   * 没选原因 / 规则表里没配这条原因 → ''（节点上不显示）。
+   */
+  const respStore = useResponsibilityStore()
+  /** 本环选的原因（与规则表 reason 键同源的文案） */
+  const stepReason = computed(() => decisionReasonOf(manager.value?.extra))
+  /** 本环原因对应的摊责句子；空串 = 不显示 */
+  const respSentence = computed(() => respStore.sentenceByReason(stepReason.value))
+
+  /*
+   * 头部结论胶囊只摆**本环节**（props.data）的结论：
+   * 同一审批人连续多环合并成一个节点时（groupApproverSteps），组内后续环节的结论
+   * 下方 nextStepResults 有完整明细行（结论 + 意见 + 附件）—— 头部再收一遍就是同一句话摆两次。
+   * 标签可能拼着件数 / 金额：小数只留两位（老单里存着浮点尾巴）。
+   */
+  const resultChips = computed(() => {
+    const m = mainOf(props.data)
+    return m?.result ? [trimTextDecimals(m.result_label || m.result || '')] : []
+  })
 
   /**
    * 已办环节留下的账（渲染在时间线的节点头部，紧跟结论胶囊）：
@@ -1223,9 +1392,11 @@
   function actionResultOf (step: { data: ApprovalChainItem[] }) {
     const m = mainOf(step.data)
     if (!m?.result) return null
+    // path 按同一条结论的标签补差量（标签已写明的段不再重复），见 optionPathAgainst
+    const label = String(m.result_label || m.result || '')
     return {
-      label: String(m.result_label || m.result || ''),
-      path: optionPathOf(m.extra),
+      label,
+      path: optionPathAgainst(label, m.extra),
       opinion: String(m.opinion ?? '').trim(),
       extras: extraItemsOf(m.extra),
       files: m.files ?? [],
@@ -1334,20 +1505,43 @@
 }
 
 /*
- * 独立审批环：内容包一圈橙色虚线框 —— 与画布卡片同款视觉约定：
- * 实线框 = 主线必经环节，虚线框 = 旁路发起、不阻塞主线。
+ * 独立审批环：**对话框（气泡）样式** —— 橙色虚线框 + 左侧三角尖角指向时间线圆点。
+ * 虚线框的约定不变：实线框 = 主线必经环节，虚线框 = 旁路发起、不阻塞主线。
  * 同弃置段的做法：判定类挂在根元素上只筛这一条，`:deep` 穿透圈住 Vuetify 内部的 `__body`
  * （根元素是 display: contents 没有盒子，边框只能画在内容容器上）。
  */
 .ind-ring :deep(.v-timeline-item__body) {
+  // 尖角（::before）的定位基准
+  position: relative;
   // width:auto（覆盖上面全局的 100%）靠 stretch 撑满：边框、内边距与外缩进都由 grid 自动扣掉，不会横向溢出
-  width: auto;
-  // 左右各缩 8px：虚线框作为「旁路环节」与主链环节左右错开，也不顶满面板边缘
+  width: 85%;
+  // 左右各缩 8px：气泡作为「旁路环节」与主链环节左右错开，也不顶满面板边缘
   margin-left: 8px;
   margin-right: 8px;
   padding: 6px 10px 8px;
-  border: 1px dashed rgb(234 88 12 / 60%);
+  /*
+   * 不透明底：气泡要盖住 ::before 的内半侧（见下），透明底会露出里头的描边；
+   * 用 surface 色（浅色白 / 暗色深灰）而不是硬编码，深浅主题都成立。
+   */
+  background: rgb(var(--v-theme-surface));
+  // border: 1px dashed rgb(234 88 12 / 60%);
+  box-shadow: rgba(149, 157, 165, 0.2) 0px 8px 24px;
+  // box-shadow: 0 0 0 1px rgba(99, 98, 98, 0);
   border-radius: 10px;
+}
+
+.ind-ring :deep(.v-timeline-item__body)::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  background: rgb(var(--v-theme-surface));
+  // border-left: 1px dashed rgb(234 88 12 / 60%);
+  // border-bottom: 1px dashed rgb(234 88 12 / 60%);
+  box-shadow: rgba(149, 157, 165, 0.2) 0px 8px 24px;
+  transform: rotate(45deg);
 }
 
 /*
@@ -1663,5 +1857,41 @@
   cursor: zoom-out;
   /* 深色遮罩下给白底图一点边界感，否则边缘会"糊"进背景 */
   // box-shadow: 0 8px 40px rgb(0 0 0 / 45%);
+}
+
+/*
+ * 独立审批环（时间线详情 + 办理弹窗）的三块样式：
+ *   · ind-resp-block = 责任划分块（浅底 + 描边圆角，同抽屉 resp-block 的视觉；已挪到时间线标题下方）；
+ *   · ind-prev-block = 已提交结论引用块（低透明度底 + 主题色左竖条，同 singleJudge prev-block）；
+ *   · ind-field-label = 88px 定宽 label 列（12px / medium-emphasis，同 singleJudge field-label）。
+ * 类名带 ind- 前缀：本组件样式表里已有其它弹窗的规则，互不干扰。
+ */
+.ind-resp-block {
+  padding: 4px 12px;
+  // background: rgba(var(--v-theme-on-surface), 0.03);
+  // border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 10px;
+}
+
+.ind-prev-block {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  border-left: 3px solid rgba(var(--v-theme-primary), 0.45);
+}
+
+.ind-field-label {
+  flex: none;
+  min-width: 88px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+/* 办理意见 placeholder 字号：Vuetify 默认继承输入字号，缩到 12px 与正文拉开层级（同 singleJudge 的 sj-opinion-area 套路） */
+.ind-opinion-area {
+  :deep(textarea::placeholder) {
+    font-size: 12px;
+  }
 }
 </style>

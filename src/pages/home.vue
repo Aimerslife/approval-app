@@ -89,20 +89,36 @@
             </div>
             <!-- 当前审批单：同一个 `approver` 字段在在办单里是「当前审批人」（表格已不摆这一列，筛选仍可按它挑单） -->
             <ApprovalFilterBar
-              :dirty="filtersDirty"
-              :filters="filters"
+              :dirty="pendingDirty"
+              :filters="pendingDraft"
               :options="filterOptionsMap"
               :select-labels="{ approver: '当前审批人' }"
-              @apply="applyFilters"
-              @patch="patchFilters"
-              @reset="resetFilters"
+              @apply="applyPendingFilters"
+              @patch="patchPendingFilters"
+              @reset="resetPendingFilters"
             />
+            <!-- 表头上的生效筛选：草稿改了没按「搜索」不会出现在这里（口径与表格筛选一致） -->
+            <div v-if="pendingChips.length > 0" class="d-flex flex-wrap align-center ga-1 mt-2">
+              <span class="text-app-xs text-medium-emphasis">生效筛选</span>
+
+              <v-chip
+                v-for="chip in pendingChips"
+                :key="chip.key"
+                closable
+                label
+                size="x-small"
+                variant="tonal"
+                @click:close="removePendingFilter(chip.patch)"
+              >
+                {{ chip.label }}：{{ chip.text }}
+              </v-chip>
+            </div>
 
             <v-divider class="mt-3" />
             <!-- 首屏 / 刷新时：一条细进度条（表格自带的 loading 遮罩只盖住表体，顶部这条更显眼） -->
             <!-- <v-progress-linear v-if="loading" class="mt-2" color="primary" height="2" indeterminate /> -->
             <v-data-table
-              v-model:page="page"
+              v-model:page="pendingPage"
               border
               class="text-app-body"
               density="compact"
@@ -110,13 +126,25 @@
               fixed-header
               :headers="pendingHeaders"
               hover
-              :items="pendingList"
+              :items="pendingListWithResp"
               :items-per-page="itemsPerPage"
               items-per-page-text="每页条数"
               :loading="loading"
               striped="odd"
               @click:row="handleRowClick"
             >
+              <template #loading><TableEmptyState skeleton /></template>
+
+              <template #no-data>
+                <TableEmptyState
+                  :error="error"
+                  :filter-count="pendingChips.length"
+                  hint="当前没有在办的审批单"
+                  @clear-filters="resetPendingFilters"
+                  @retry="load"
+                />
+              </template>
+
               <template #item.order_no="{ item }">
                 <span class="d-inline-flex align-center ga-1">
                   <span class="font-bold">{{ item.order_no }}</span>
@@ -127,12 +155,16 @@
 
               <template #bottom>
                 <div class="text-center pt-2">
-                  <v-pagination v-model="page" :length="pageCount" />
+                  <v-pagination v-model="pendingPage" :length="pendingPageCount" />
                 </div>
               </template>
 
               <template #item.status="{ item }">
                 <v-chip :color="item.statusColor" label size="x-small">{{ item.statusText }}</v-chip>
+              </template>
+              <!-- 责任划分：本单原因对应的各部门摊责（「运营承担40%，开发承担60%」；没配规则时空） -->
+              <template #item.respText="{ item }">
+                <span :title="item.respText">{{ item.respText }}</span>
               </template>
 
               <template #item.created="{ value }">
@@ -174,19 +206,35 @@
             </div>
 
             <ApprovalFilterBar
-              :dirty="filtersDirty"
-              :filters="filters"
+              :dirty="historyDirty"
+              :filters="historyDraft"
               :options="filterOptionsMap"
               :select-labels="{ approver: '最后办理人' }"
-              @apply="applyFilters"
-              @patch="patchFilters"
-              @reset="resetFilters"
+              @apply="applyHistoryFilters"
+              @patch="patchHistoryFilters"
+              @reset="resetHistoryFilters"
             />
+
+            <div v-if="historyChips.length > 0" class="d-flex flex-wrap align-center ga-1 mt-2">
+              <span class="text-app-xs text-medium-emphasis">生效筛选</span>
+
+              <v-chip
+                v-for="chip in historyChips"
+                :key="chip.key"
+                closable
+                label
+                size="x-small"
+                variant="tonal"
+                @click:close="removeHistoryFilter(chip.patch)"
+              >
+                {{ chip.label }}：{{ chip.text }}
+              </v-chip>
+            </div>
 
             <v-divider class="mt-3" />
 
             <v-data-table
-              v-model:page="page"
+              v-model:page="historyPage"
               border
               class="text-app-body"
               density="compact"
@@ -194,7 +242,7 @@
               fixed-header
               :headers="historyHeaders"
               hover
-              :items="historyList"
+              :items="historyListWithResp"
               :items-per-page="itemsPerPage"
               :items-per-page-options="[20, 50, 100, 200]"
               items-per-page-text="每页条数"
@@ -202,9 +250,21 @@
               striped="odd"
               @click:row="handleRowClick"
             >
+              <template #loading><TableEmptyState skeleton /></template>
+
+              <template #no-data>
+                <TableEmptyState
+                  :error="error"
+                  :filter-count="historyChips.length"
+                  hint="当前没有已办结的审批单"
+                  @clear-filters="resetHistoryFilters"
+                  @retry="load"
+                />
+              </template>
+
               <template #bottom>
                 <div class="text-center pt-2">
-                  <v-pagination v-model="page" :length="pageCount" />
+                  <v-pagination v-model="historyPage" :length="historyPageCount" />
                 </div>
               </template>
 
@@ -218,6 +278,10 @@
               <!-- 与当前审批单 tab 用同一套状态映射（原来两个 tab 的驳回一个 warning 一个 error） -->
               <template #item.status="{ item }">
                 <v-chip :color="item.statusColor" size="small">{{ item.statusText }}</v-chip>
+              </template>
+              <!-- 责任划分：本单原因对应的各部门摊责（「运营承担40%，开发承担60%」；没配规则时空） -->
+              <template #item.respText="{ item }">
+                <span :title="item.respText">{{ item.respText }}</span>
               </template>
 
               <template #item.created="{ value }">
@@ -283,17 +347,6 @@
     @deleted="onOrdersCleared"
     @error="onDeleteFailed"
   />
-
-  <!-- 抽屉里提交办理后要有反馈（原先这个页面没有 snackbar，写库成功/失败都看不见） -->
-  <v-snackbar
-    v-model="snackbar.show"
-    :color="snackbar.color"
-    location="top"
-    timeout="3000"
-    variant="tonal"
-  >
-    {{ snackbar.text }}
-  </v-snackbar>
 </template>
 
 <script setup lang="ts">
@@ -309,6 +362,8 @@
   import DeleteAllOrdersDialog from '@/components/DeleteAllOrdersDialog.vue'
   // 操作栏的「删除审批单」：按钮内置权限判断与确认框（两个页面共用同一个组件）
   import DeleteOrderButton from '@/components/DeleteOrderButton.vue'
+  // 表格空态/骨架：区分读取失败 / 筛选无结果 / 真没数据，并提供重试与清空筛选
+  import TableEmptyState from '@/components/TableEmptyState.vue'
   // 抄送 / 转办的落库逻辑，与审批页共用同一份
   import { useApprovalSelect } from '@/composables/useApprovalSelect'
   // 取数 / 组装行 / 筛选：与 mine.vue 共用（原先两页各写一份，加一列要改两处）
@@ -316,8 +371,22 @@
   import { drawerSet } from '@/composables/useEditorFullscreen'
   // 环节办理的落库逻辑与审批页共用同一份（原先这里只关弹窗+跳页，用户填的内容被丢弃）
   import { useIndependentSubmit, useNodeSubmit } from '@/composables/useNodeSubmit'
+  import { useAppStore } from '@/stores/app'
+  // 责任划分规则的全局缓存（表格「责任划分」列的句子从这里查；进场拉一次，多页共用）
+  import { useResponsibilityStore } from '@/stores/responsibility'
   // 权限判定（清空按钮只给能删的角色看；真正拦住人的是服务端）
   import { useUserStore } from '@/stores/user'
+  import {
+    applyApprovalFilters,
+    applyFilterPatch,
+    type ApprovalFilters,
+    createApprovalFilters,
+    type FilterPatch,
+    filtersEqual,
+    isoDay,
+    resetApprovalFilters,
+    SELECT_FILTERS,
+  } from '@/utils/approvalFilters'
   import { APPROVAL_TABLE_HEADERS, type ApprovalRow, toApprovalRow } from '@/utils/approvalRows'
   // 重算链路：只为了把 chain / stepIds / currentStep 交给 useApprovalSelect（详情视图内部自己算展示）
   import { runtimeOf } from '@/utils/approvalRuntime'
@@ -338,6 +407,9 @@
 
   function setSegTab (value: 'home' | 'history') {
     tab.value = value
+    // 两个 tab 的页码各自保存；切 tab 一律从第 1 页看起（避免切回来停在筛选后才存在的页）
+    pendingPage.value = 1
+    historyPage.value = 1
   }
 
   /*
@@ -393,6 +465,7 @@
   }
   const open = shallowRef(false)
   const router = useRouter()
+  const appStore = useAppStore()
   /*
    * 抽屉的显隐。
    *
@@ -402,7 +475,9 @@
    * ⚠️ 折叠式侧边栏（drawerSet）由 handleRowClick / setClose 管，不在这里做。
    */
   const setOpen = computed(() => open.value)
-  const page = ref(1)
+  /** 两个 tab 各自的分页：切换 / 应用筛选时回第 1 页，互不串页 */
+  const pendingPage = ref(1)
+  const historyPage = ref(1)
   const itemsPerPage = ref(15)
 
   /**
@@ -430,30 +505,141 @@
   )
 
   /*
-   * 取数 / 组装行 / 筛选：与 mine.vue 共用同一份实现（见 composables/useApprovalTable）。
-   * 两个 tab 是同一批数据的两个切面（当前 = 未结束，历史 = 已结束），两套都过同一组筛选条件。
+   * 取数 / 组装行：与 mine.vue 共用同一份实现（见 composables/useApprovalTable）。
+   * 两个 tab 是同一批数据的两个切面（当前 = 未结束，历史 = 已结束）。
+   * 筛选状态放在本页、每个 tab 各一份 —— 原来共用一份 filters，
+   * 在当前 tab 输的搜索词会跑到历史 tab 上继续生效。
    */
   const {
     orders,
     loading,
-    filters,
-    filtersDirty,
-    applyFilters,
-    resetFilters,
-    patchFilters,
+    error,
+    pendingRows,
+    historyRows,
     filterOptionsMap,
-    pendingList,
-    historyList,
     load,
     applyUpdated,
   } = useApprovalTable()
 
+  interface FilterChip {
+    key: string
+    label: string
+    text: string
+    patch: FilterPatch
+  }
+
+  /** 生效条件摊成 chips（表头下方展示；点 × 单独撤掉一项，不用清空全部） */
+  function filterChipsOf (f: ApprovalFilters): FilterChip[] {
+    const chips: FilterChip[] = []
+    const kw = f.search.trim()
+    if (kw) {
+      chips.push({ key: 'search', label: '搜索', text: kw, patch: { search: '' } })
+    }
+    for (const def of SELECT_FILTERS) {
+      const value = f.selects[def.key]
+      if (value) {
+        chips.push({
+          key: def.key,
+          label: def.label,
+          text: value,
+          patch: { selects: { [def.key]: null } as FilterPatch['selects'] },
+        })
+      }
+    }
+    if (f.dateRange.length > 0) {
+      const first = f.dateRange[0]
+      const last = f.dateRange.at(-1) ?? first
+      chips.push({
+        key: 'dateRange',
+        label: '日期',
+        text: `${isoDay(first)} ~ ${isoDay(last)}`,
+        patch: { dateRange: [] },
+      })
+    }
+    return chips
+  }
+
+  const pendingDraft = reactive(createApprovalFilters())
+  const pendingApplied = reactive(createApprovalFilters())
+  const historyDraft = reactive(createApprovalFilters())
+  const historyApplied = reactive(createApprovalFilters())
+
+  const pendingDirty = computed(() => !filtersEqual(pendingDraft, pendingApplied))
+  const historyDirty = computed(() => !filtersEqual(historyDraft, historyApplied))
+  const pendingList = computed(() => applyApprovalFilters(pendingRows.value, pendingApplied))
+  const historyList = computed(() => applyApprovalFilters(historyRows.value, historyApplied))
+  const pendingChips = computed(() => filterChipsOf(pendingApplied))
+  const historyChips = computed(() => filterChipsOf(historyApplied))
+
+  function applyPendingFilters () {
+    applyFilterPatch(pendingApplied, pendingDraft)
+    pendingPage.value = 1
+  }
+  function applyHistoryFilters () {
+    applyFilterPatch(historyApplied, historyDraft)
+    historyPage.value = 1
+  }
+  function resetPendingFilters () {
+    resetApprovalFilters(pendingDraft)
+    resetApprovalFilters(pendingApplied)
+    pendingPage.value = 1
+  }
+  function resetHistoryFilters () {
+    resetApprovalFilters(historyDraft)
+    resetApprovalFilters(historyApplied)
+    historyPage.value = 1
+  }
+  /** 下拉 / 日期即点即生效；搜索仍等「搜索」按钮（与 composable 原口径一致） */
+  function patchPendingFilters (patch: FilterPatch) {
+    applyFilterPatch(pendingDraft, patch)
+    if (!('search' in patch)) {
+      applyFilterPatch(pendingApplied, patch)
+      pendingPage.value = 1
+    }
+  }
+  function patchHistoryFilters (patch: FilterPatch) {
+    applyFilterPatch(historyDraft, patch)
+    if (!('search' in patch)) {
+      applyFilterPatch(historyApplied, patch)
+      historyPage.value = 1
+    }
+  }
+  /** chip 上的 × ：草稿与生效一起撤，避免界面上还留着已取消的条件 */
+  function removePendingFilter (patch: FilterPatch) {
+    applyFilterPatch(pendingDraft, patch)
+    applyFilterPatch(pendingApplied, patch)
+    pendingPage.value = 1
+  }
+  function removeHistoryFilter (patch: FilterPatch) {
+    applyFilterPatch(historyDraft, patch)
+    applyFilterPatch(historyApplied, patch)
+    historyPage.value = 1
+  }
+
+  /*
+   * 责任划分摊责句子：「责任划分」列的文案（「运营承担40%，开发承担60%」）。
+   * 规则走全局缓存（respStore.ensure 进场拉一次，详情抽屉 / 审批页同源）；
+   * 查句子用**原始单据**（ordersById 语义），行对象只带展示字段。
+   * 放 computed：respStore.rows 拉到后自动重算，表格列立即出文案。
+   */
+  const respStore = useResponsibilityStore()
+  const ordersById = computed(() => new Map(orders.value.map(o => [o.id, o])))
+  function withRespText (rows: ApprovalRow[]): ApprovalRow[] {
+    return rows.map(r => ({ ...r, respText: respStore.sentenceOf(ordersById.value.get(r.id)) }))
+  }
+  const pendingListWithResp = computed(() => withRespText(pendingList.value))
+  const historyListWithResp = computed(() => withRespText(historyList.value))
+
   /**
-   * 当前 tab 实际渲染的行 = **筛过之后**的行。
+   * 当前 tab 实际渲染的行 = **筛过之后**的行（再叠摊责句子）。
    * 分页器按它算页数；抽屉的上/下一条也按它在筛选结果里翻 —— 与表格所见一致。
    */
-  const visibleRows = computed(() => (tab.value === 'history' ? historyList.value : pendingList.value))
-  const pageCount = computed(() => Math.max(1, Math.ceil(visibleRows.value.length / itemsPerPage.value)))
+  const visibleRows = computed(() =>
+    tab.value === 'history' ? historyListWithResp.value : pendingListWithResp.value)
+  const pendingPageCount = computed(() =>
+    Math.max(1, Math.ceil(pendingListWithResp.value.length / itemsPerPage.value)))
+  const historyPageCount = computed(() =>
+    Math.max(1, Math.ceil(historyListWithResp.value.length / itemsPerPage.value)))
 
   /** 右侧抽屉里展开的那一单 */
   const selectedNode = ref<ApprovalRow | null>(null)
@@ -494,7 +680,11 @@
     // 与 handleRowClick 一致：收起主侧边栏，给右侧抽屉让位
     drawerSet.value = false
     const p = Math.floor(index / itemsPerPage.value) + 1
-    if (p !== page.value) page.value = p
+    if (tab.value === 'history') {
+      if (p !== historyPage.value) historyPage.value = p
+    } else if (p !== pendingPage.value) {
+      pendingPage.value = p
+    }
   }
 
   function backStep () {
@@ -519,12 +709,6 @@
     router.push({ path: '/approvalPage', query: no ? { order_no: no } : {} })
   }
 
-  /** 抽屉里的提示（与审批页同一套 snackbar 形状） */
-  const snackbar = ref<{ show: boolean, text: string, color: string }>({ show: false, text: '', color: 'success' })
-  function showMsg (text: string, color: 'success' | 'error' | 'warning' = 'success') {
-    snackbar.value = { show: true, text, color }
-  }
-
   /**
    * 删掉一条单之后：重新**全量**取数 —— 列表、筛选下拉的选项、两个 tab 都由 orders 派生，
    * 少刷一处就会出现"单子没了、筛选里还留着它的部门"这种残留。
@@ -539,12 +723,12 @@
     }
     await load()
     // deleted = false 表示它之前就已经不在了（服务端按幂等处理）——提示如实说，别谎报"删除成功"
-    showMsg(summary.deleted ? '审批单已删除' : '该审批单已经不在了，列表已刷新', summary.deleted ? 'success' : 'warning')
+    appStore.notify(summary.deleted ? '审批单已删除' : '该审批单已经不在了，列表已刷新', summary.deleted ? 'success' : 'warning')
   }
 
   /** 删除失败（多为权限或网络）：把服务端给的原因原样弹出来 */
   function onDeleteFailed (message: string) {
-    showMsg(message, 'error')
+    appStore.notify(message, 'error')
   }
 
   /* ==================== 批量清空（当前 / 历史） ==================== */
@@ -570,19 +754,19 @@
     await load()
     const label = summary.scope === 'pending' ? '进行中的审批单' : '历史审批单'
     if (summary.deletedOrders < summary.targeted) {
-      showMsg(
+      appStore.notify(
         `${label}清空了 ${summary.deletedOrders}/${summary.targeted} 张（部分已被删除或被拒绝），列表已刷新`,
         'warning',
       )
       return
     }
     const files = summary.filesDeleted > 0 ? `（附件 ${summary.filesDeleted} 个）` : ''
-    showMsg(`已清空 ${summary.deletedOrders} 张${label}${files}`, 'success')
+    appStore.notify(`已清空 ${summary.deletedOrders} 张${label}${files}`, 'success')
   }
 
   const { submitNode } = useNodeSubmit({
     order: selectedOrder,
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: updated => {
       // 抽屉的时间线由 selectedOrder 派生、而它来自 orders ——
       // 必须更新**列表里那条**（applyUpdated 就是干这件事）；只改 selectedNode 的话时间线不会动。
@@ -602,7 +786,7 @@
     chain: selectedChain,
     stepIds: selectedStepIds,
     currentStep: selectedCurrentStep,
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: updated => {
       applyUpdated(updated)
       const row = orders.value.find(o => o.id === updated.id)
@@ -621,7 +805,7 @@
    */
   const { submitIndependent } = useIndependentSubmit({
     order: selectedOrder,
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: updated => applyUpdated(updated),
   })
 
@@ -632,6 +816,8 @@
   onMounted(() => {
     // 一次全量拉取、本地分页与筛选（与 v-data-table 的客户端模式配套），见 useApprovalTable.load
     void load()
+    // 责任划分规则（「责任划分」列的句子）：全局缓存拉一次，详情抽屉同源共用
+    void respStore.ensure()
     // 吸顶横条：观察器与定位校准都在挂载后绑定（元素 ref 已就绪）
     bindSegDock()
   })

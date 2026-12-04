@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import type { ApprovalFlow } from '@/types/approval'
 import { ensureRejectLoopBack } from '@/utils/approvalFlow'
 import { expandProbes, flowHasProbe } from '@/utils/approvalProbe'
@@ -59,7 +60,7 @@ export async function expandFlowForOrder (
       }
       flow = refs.flow
     } catch (error) {
-      return { flow, issues: [`展开「引用模板」失败：${error instanceof Error ? error.message : String(error)}`] }
+      return { flow, issues: [`展开「引用模板」失败：${errorMessage(error)}`] }
     }
   }
 
@@ -86,7 +87,7 @@ export async function expandFlowForOrder (
       flow = ensureRejectLoopBack(flow)
     } catch (error) {
       // 查不出来不猜（列名写错 / 占位符取不到值都在这里暴露）
-      return { flow, issues: [error instanceof Error ? error.message : String(error)] }
+      return { flow, issues: [errorMessage(error)] }
     }
   }
 
@@ -99,7 +100,7 @@ export async function expandFlowForOrder (
     }
     flow = rotated.flow
   } catch (error) {
-    return { flow, issues: [error instanceof Error ? error.message : String(error)] }
+    return { flow, issues: [errorMessage(error)] }
   }
 
   /*

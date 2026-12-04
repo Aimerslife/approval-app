@@ -4,9 +4,6 @@
       <v-expansion-panel value="handle">
         <!-- readonly + hide-actions：整条标题不响应点击、原生箭头也不画，只留右侧的「办理」按钮 -->
         <v-expansion-panel-title class="px-5 py-2" hide-actions readonly>   
-            <!-- 开关标签是设置名（不随状态变词）：它管的是「下次进入页面时」是否自动展开，切换不影响当前面板。
-                 只在 panel 模式（审批页）显示：dialog 模式（首页 / 我的审批单抽屉）是弹窗形态、没有「展开面板」一说，
-                 设置对它无效，摆出来只会让人误以为能控制弹窗（mine 界面不需要这个功能） -->
             <v-switch v-if="mode === 'panel'" v-model="autoOpen" class="ml-2 flex-shrink-0" color="primary" density="compact" hide-details size="small">
               <template #label>
                 <span class="text-[12px] text-no-wrap" title="下次进入审批页时自动展开办理面板">自动展开</span>
@@ -45,28 +42,60 @@
       </v-expansion-panel>
     </v-expansion-panels>
 
-    <!-- dialog 模式（首页 / 我的抽屉）：底部按钮弹窗，与原来节点内的弹窗同一个形态 -->
+    <!-- dialog 模式（首页 / 我的抽屉）：底部按钮弹窗，标题与责任审批办理弹窗同一形态 -->
     <v-dialog v-if="mode === 'dialog'" v-model="dialog" max-width="550">
       <v-card v-if="pendingGroup">
         <v-card-title class="d-flex align-center ga-2 text-[15px] py-3">
-          <v-icon color="primary" size="18">mdi-check-all</v-icon>
-          <span>审批</span>
+          <v-icon color="primary" size="18">mdi-check-decagram</v-icon>
+          <span>办理</span>
 
           <v-chip v-if="actionTotal > 1" color="primary" label size="x-small" variant="tonal">
             第 {{ actionNo }} / {{ actionTotal }} 个动作
+          </v-chip>
+
+          <!-- 单号推到右侧（点击跳主审批单办理页）：与责任审批弹窗标题同一形态 -->
+          <v-chip
+            v-if="order?.order_no"
+            class="ml-auto"
+            color="primary"
+            label
+            link
+            size="x-small"
+            variant="tonal"
+            @click="goOrderPage"
+          >
+            {{ order.order_no }}
           </v-chip>
         </v-card-title>
 
         <v-divider />
 
-        <div class="px-4 py-3">
+        <v-card-text class="px-4 py-3">
+          <!-- 责任划分：办理前先看责任归属（没选原因 / 规则表没配 → 整块隐藏；与责任审批弹窗同一块） -->
+          <div v-if="activeResp" class="dock-resp mb-3">
+            <div class="text-[12px] text-medium-emphasis mb-1">责任划分（{{ activeResp.reason }}）</div>
+
+            <div class="d-flex flex-wrap ga-1">
+              <v-chip
+                v-for="[dept, ratio] in sortedRespEntries"
+                :key="dept"
+                color="primary"
+                label
+                size="x-small"
+                variant="tonal"
+              >
+                {{ dept }} {{ formatRatio(ratio) }}
+              </v-chip>
+            </div>
+          </div>
+
           <ApprovalHandleForm ref="handleFormRef" v-bind="formProps" @cancel="close" @finish="close"
             @submit="payload => emit('submit', payload)" />
-        </div>
+        </v-card-text>
       </v-card>
     </v-dialog>
 
-    <!-- 驳回二次确认：标题条一键直达没有输入位，动的是流转方向，先拦一道防误触 -->
+    <!-- 驳回二次确认：动的是流转方向，先拦一道防误触，并要求填写驳回意见留痕 -->
     <v-dialog v-model="rejectConfirm" max-width="430">
       <v-card class="text-[12px]">
         <v-card-title>
@@ -76,16 +105,27 @@
         <v-card-text class="text-[13px]">
           「{{ rejectStepName }}」将以「回退上级」结论驳回<span v-if="rejectStepName"></span>
           <div class="mt-2 text-medium-emphasis">
-            驳回不携带审批意见，如需留痕请用「办理」进表单操作。该操作<strong>立即生效</strong>。
+            驳回意见必填，将随结论一并留痕。该操作<strong>立即生效</strong>。
           </div>
+
+          <v-textarea
+            v-model="rejectOpinion"
+            class="mt-3"
+            density="compact"
+            :error-messages="rejectOpinionError"
+            hide-details="auto"
+            placeholder="请填写驳回意见"
+            rows="3"
+            variant="outlined"
+          />
         </v-card-text>
 
         <v-card-actions class="px-4 pb-4">
           <v-spacer />
           <v-btn :disabled="rejecting" variant="text" @click="rejectConfirm = false" size="small">取消</v-btn>
 
-          <v-btn color="error" :disabled="!pendingGroup" :loading="rejecting" variant="flat" @click="confirmRejectBack"
-            size="small">
+          <v-btn color="error" :disabled="!pendingGroup || !rejectOpinion.trim()" :loading="rejecting" variant="flat"
+            @click="confirmRejectBack" size="small">
             确认驳回
           </v-btn>
         </v-card-actions>
@@ -100,10 +140,14 @@ import type { ApprovalChainItem, ApprovalNodeOption, ApprovalOrder, NodeSubmitPa
 import { useApprovalDockSetting } from '@/composables/useApprovalDockSetting'
 // 组织目录（按 open_id 补全成员的 department）：固定接收环节的分组名靠它（见下面 rotationReceipts）
 import { useAvatarDirectory } from '@/stores/avatarDirectory'
+// 责任划分规则的全局缓存：办理前先看责任归属（与责任审批弹窗/表格同一份口径）
+import { useResponsibilityStore } from '@/stores/responsibility'
 // 办理选项条件（offerWhen）的求值上下文：三处办理入口必须同一口径
 import { optionContextOf } from '@/utils/approvalFlow'
 // 组内第 2..N 环 → 表单的 next-steps；口径与 ApprovalNode 完全一致
 import { type ApproverStepGroup, nextStepsOf, rotationReceiptsOf } from '@/utils/approvalRuntime'
+// 本单摊责：规则查找（双形态原因键）+ 比率格式化
+import { formatRatio, responsibilityRowOf } from '@/utils/responsibility'
 import ApprovalHandleForm from './ApprovalHandleForm.vue'
 
 /**
@@ -192,6 +236,18 @@ function close() {
 }
 
 /**
+ * 弹窗标题栏的单号 chip：跳到主审批单办理页（approvalPage 按 ?order_no 深链）。
+ * 与责任审批弹窗标题的单号 chip 同一行为 —— 办理中途要看全链路时不用先关弹窗再找单。
+ */
+const router = useRouter()
+function goOrderPage () {
+  const orderNo = props.order?.order_no
+  if (!orderNo) return
+  close()
+  void router.push({ path: '/approvalPage', query: { order_no: orderNo } })
+}
+
+/**
  * 当前待办落在**哪一组**：同人连续环节在时间线上合并成一条，办理也按整组办。
  * `currentStep` 是 chain 下标；已办结 / 数据未到时为 -1，取不到组 —— 按钮据此置灰。
  */
@@ -247,6 +303,12 @@ const rejecting = ref(false)
 
 /** 驳回确认弹窗：点「驳回」先拦一道，确认后才真正提交 */
 const rejectConfirm = ref(false)
+/** 确认弹窗里的驳回意见（必填，随结论一起留痕）：每次打开都清空，不带上一次的内容 */
+const rejectOpinion = ref('')
+const rejectOpinionError = ref('')
+watch(rejectOpinion, value => {
+  if (value.trim()) rejectOpinionError.value = ''
+})
 
 /** 确认弹窗里点名的那一环（链路项名称），取不到就只说"这一环" */
 const rejectStepName = computed(() => {
@@ -262,17 +324,24 @@ const rejectStepName = computed(() => {
  */
 function handleRejectBack() {
   if (rejecting.value) return
+  rejectOpinion.value = ''
+  rejectOpinionError.value = ''
   rejectConfirm.value = true
 }
 
 /**
  * 确认驳回（第二步）：关弹窗，以「驳回」结论提交**当前待办环** —— 模板里那条分支
  * 要么回退到上一个别人办的环节（loopBackTo），要么直接终结流程。
- * 意见 / 附件留空：确认弹窗没有输入位，需要留痕的意见写进时间线评论或后续环节补充。
+ * 意见必填（按钮已按空值禁用，这里再兜一道），随结论一起落库留痕。
  */
 function confirmRejectBack() {
   const g = pendingGroup.value
   if (!g || rejecting.value) return
+  const opinion = rejectOpinion.value.trim()
+  if (!opinion) {
+    rejectOpinionError.value = '请填写驳回意见'
+    return
+  }
   rejectConfirm.value = false
   rejecting.value = true
   emit('submit', {
@@ -280,7 +349,7 @@ function confirmRejectBack() {
     result: REJECT_RESULT,
     result_label: '回退上级',
     extra: {},
-    opinion: '',
+    opinion,
     files: [],
     done: () => {
       rejecting.value = false
@@ -312,6 +381,32 @@ const memberDir = useAvatarDirectory()
 void memberDir.ensure()
 const rotationReceipts = computed(() =>
   rotationReceiptsOf(props.chain, m => memberDir.detailOf(m).department))
+
+/* ==================== 责任划分（办理前先看责任归属） ==================== */
+
+/**
+ * 责任划分规则的全局缓存：谁先进场谁拉一次，其余直接读（多页共用同一份）。
+ * 放在 dock 这一层而不是表单里 —— 三处办理入口（审批页面板 / 首页抽屉弹窗 /
+ * 我的抽屉弹窗）共用本组件，加一次三处同步生效，与 rotationReceipts 同思路。
+ */
+const respStore = useResponsibilityStore()
+void respStore.ensure()
+
+/**
+ * 本单最新一次原因决策对应的责任划分规则（与责任审批弹窗 / 表格摊责列同一份实现）：
+ * responsibilityRowOf —— 决策倒序取最近一次原因（老表单 extra.reason /
+ * 选项树 extra.option_text 双形态，见 decisionReasonOf）+ 归一化匹配。
+ * 没选过原因 / 规则表里没配 → null，两种呈现里这块都不显示。
+ */
+const activeResp = computed(() =>
+  responsibilityRowOf(props.order, respStore.rows),
+)
+
+/** chips 的展示顺序：按承担比率降序摆（「谁承担大头」一眼见），与责任审批弹窗同口径 */
+const sortedRespEntries = computed(() =>
+  // eslint-disable-next-line unicorn/no-array-sort -- TS lib 未到 ES2023（无 toSorted）；Object.entries 每次返回新数组，原地排序不碰外部状态
+  Object.entries(activeResp.value?.ratios ?? {}).sort((a, b) => b[1] - a[1]) as Array<[string, number]>,
+)
 
 /** 两种呈现方式传给表单的是同一组属性，避免两处写两遍后悄悄漂掉 */
 const formProps = computed(() => ({
@@ -429,5 +524,16 @@ watch(() => props.order?.id, (id, prev) => {
     overflow-y: auto;
     padding: 0 16px 12px;
   }
+}
+
+/*
+ * 责任划分块（办理表单开头，两种呈现共用）：与责任审批弹窗的 prev-block 同一套视觉 ——
+ * on-surface 低透明度底 + 主题色左竖条，随深浅色主题走。
+ */
+.dock-resp {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.04);
+  border-left: 3px solid rgba(var(--v-theme-primary), 0.45);
 }
 </style>

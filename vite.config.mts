@@ -65,6 +65,16 @@ export default defineConfig({
     // 显式列出，让它们在同一批次内一起预构建，避免产物版本错配。
     include: [
       'dayjs',
+      /*
+       * dayjs/plugin/duration 同款坑（2026-12-04 实锤复现）：它被 src/utils/utils.ts
+       * 静态 import，但 utils.ts 只被 approvalPage / home / mine 等页面引用 ——
+       * 冷启动扫描不到它，首次进审批办理页才被发现 → 中途重新预构建
+       * → 旧 browserHash（?v=）全部作废，该时刻前后其它页面的 chunk 请求失败
+       * → 命中 router/index.ts 的 chunk 失败兜底 window.location.reload()
+       * → 用户看到的「路由跳转一直整页重载」。
+       * 修复 = 显式列入，启动时与 dayjs 同批预构建（relativeTime 同理预防性列出）。
+       */
+      'dayjs/plugin/duration',
       'dayjs/plugin/relativeTime',
       'dayjs/locale/zh-cn',
       /*
@@ -76,9 +86,21 @@ export default defineConfig({
        *   Failed to fetch dynamically imported module: http://localhost:3001/src/pages/xxx.vue?t=...
        * ——报错指的是那个页面 chunk，真正 404 的却是它内部引用的依赖。
        * 显式列进来，让它们和上面那批在同一批次里预构建，就不会中途重建了。
+       *
+       * 2026-12-04：pinyin 已换成 tiny-pinyin（见 utils/pinyin.ts，词典从 7.2MB 缩到 12KB），
+       * 动态 import('tiny-pinyin') 同样扫描不到，必须跟着换进来 —— 留着旧包名等于白占位，
+       * 新包名不列的话首次算姓名首字母时又会触发一次中途重新预构建。
        */
       'xlsx',
-      'pinyin',
+      'tiny-pinyin',
+      /*
+       * html2canvas / jspdf / md-editor-v3 同款坑（2026-12-04 预防性列入）：
+       * 都是**动态** import（分别见 components/approval/ApprovalSummaryTable.vue 导出 PDF、
+       * utils/mdPreview.ts 文档预览），首次用到才被发现 → 中途重新预构建 → 整页 reload。
+       */
+      'html2canvas',
+      'jspdf',
+      'md-editor-v3',
       /*
        * v-empty-state 同款坑（2026-11-26）：analyze.vue 用了 v-empty-state，
        * vite-plugin-vuetify 按需转换出的 import 在**运行时**才被发现 → 中途重新预构建

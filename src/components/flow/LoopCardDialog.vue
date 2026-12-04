@@ -17,15 +17,25 @@
         <v-spacer />
 
         <span class="dialog-sub">{{ variant === 'independent'
-          ? '下面的环节会按顺序依次办理（上一环全员提交后解锁下一环）'
+          ? (parallel
+            ? '内部环节不需要连线：全部同时办理，全员提交后才走卡片唯一出口'
+            : '下面的环节会按顺序依次办理（上一环全员提交后解锁下一环）')
           : '每个组都会把下面这段子流程走一遍' }}</span>
       </v-card-title>
 
       <v-card-text>
         <div class="dialog-tip">
           <template v-if="variant === 'independent'">
-            这张「独立审批」卡片走**子流程模式**：在里面放若干审批环节，依次办理、
-            全部办完才算独立审批完成。结论选项在**卡片上**配（所有环节共用）。
+            <template v-if="parallel">
+              这张「独立审批」卡片是**并行会签**模式：在里面摆审批 / 飞书提醒节点，
+              **不需要连线**，全部环节同时收到待办与提醒，所有人办完才走卡片的唯一出口
+              （成员怎么选结论都不影响走向）。结论选项在**卡片上**配（所有环节共用）。
+            </template>
+
+            <template v-else>
+              这张「独立审批」卡片走**子流程模式**：在里面放若干审批环节，依次办理、
+              全部办完才算独立审批完成。结论选项在**卡片上**配（所有环节共用）。
+            </template>
             改完点「保存」，点「返回」则这次修改不生效。
           </template>
 
@@ -50,6 +60,7 @@
           :early-exits="earlyExits"
           :graph="draft"
           :outer-approvals="outerApprovals"
+          :parallel="parallel"
           :templates="templates"
           :variant="variant"
           @open="emit('open', $event)"
@@ -95,6 +106,12 @@
     data: { title: string, graph?: CardGraph }
     /** 卡片形态：'loop' 组间轮询（默认）/ 'independent' 独立审批 —— 只影响文案与可放的节点 */
     variant?: 'loop' | 'independent'
+    /**
+     * **并行会签模式**（独立审批卡片 data.parallel，随卡片就地切换）：
+     * 只影响文案与内部画布的可放节点（详见 LoopCardCanvas 的同名 prop）。
+     * 响应式读取 props —— 卡片上点「同时办理」切到并行后，再打开对话框文案即随之切换。
+     */
+    parallel?: boolean
     /**
      * **卡片外**的审批环节（`{ id, label }`）：原样透传给内部画布，
      * 供内部连线选「提前结束轮询 → 跳到卡片外哪个环节」（见 LoopCardCanvas 的同名 prop）。
@@ -199,9 +216,14 @@
     }
   }
 
-  const footNote = props.variant === 'independent'
-    ? '内部环节的默认审批人是「组织管理员」，可改成固定成员或其它动态负责人；上一环全员提交后才解锁下一环'
-    : '内部环节的默认审批人是「本环的组负责人」（展开时按这一环轮到的组解析），可改成固定团队负责人或组织管理员'
+  const footNote = computed(() => {
+    if (props.variant !== 'independent') {
+      return '内部环节的默认审批人是「本环的组负责人」（展开时按这一环轮到的组解析），可改成固定团队负责人或组织管理员'
+    }
+    return props.parallel === true
+      ? '并行会签：环节不需要连线，默认审批人「组织管理员」；全部环节同时办理，全员提交后才走卡片唯一出口'
+      : '内部环节的默认审批人是「组织管理员」，可改成固定成员或其它动态负责人；上一环全员提交后才解锁下一环'
+  })
 </script>
 
 <style lang="scss" scoped>

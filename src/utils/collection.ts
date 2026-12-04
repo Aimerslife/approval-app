@@ -1,7 +1,9 @@
+import { errorDetail } from './errorMessage'
+import { devLog } from './devLog'
 import type { ApprovalAttachment, ApprovalChain, ApprovalFlow, ApprovalModal, ApprovalOrder, FlowGraph } from '@/types/approval'
 // 只要类型：团队/部门 → 默认审批人的"覆盖记录"形状（合并口径见 utils/groupApprovers）
 import type { DeptApproverOverride, GroupApproverOverride } from '@/utils/groupApprovers'
-import type { ResponsibilityRow } from '@/utils/responsibility'
+import type { ResponsibilityDept, ResponsibilityOwner, ResponsibilityRow } from '@/utils/responsibility'
 import type { WarehouseRow } from '@/utils/warehouse'
 import pb from '@/pocketbase.ts'
 import { APPROVAL_STATUS, branchTerminalMapOf, rebuildChain } from '@/types/approval'
@@ -13,7 +15,14 @@ import { sendArrivedNotifies } from '@/utils/notifySteps'
  * （默认键不含查询串，见 pbRequestKeys 的文件头）。
  */
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
-import { normalizeResponsibilities, resolveResponsibilities } from '@/utils/responsibility'
+import {
+  cleanOwners,
+  emptyRespOwnerEntries,
+  normalizeRespOwnerEntries,
+  normalizeResponsibilities,
+  resolveResponsibilities,
+  type RespOwnerEntry,
+} from '@/utils/responsibility'
 // 「引用模板」的引用关系收集（纯逻辑，只依赖类型）：删除模板前查"有没有别的模板引用了它"
 import { collectTemplateRefs } from '@/utils/templateRef'
 // 仓库清单的取舍口径是纯逻辑（PB 有记录就全用它，否则回落默认值），放在 utils/warehouse 里
@@ -50,7 +59,7 @@ export async function register (email: string, password: string) {
   try {
     const res = await pb.collection('users').create(body)
     // await pb.collection('users').authWithPassword(email, password)
-    console.log('注册成功', res)
+    devLog('注册成功', res)
     return res
   } catch (error) {
     console.error('注册失败', error)
@@ -145,7 +154,7 @@ export async function saveDocument (content: string, id: string, published: bool
       content,
       published,
     })
-    console.log('保存文档成功', id)
+    devLog('保存文档成功', id)
     return {
       code: 0,
       message: '文档已保存',
@@ -189,7 +198,7 @@ export async function publishDocument (
       status: 1,
       published: true,
     })
-    console.log('发布文档成功', id)
+    devLog('发布文档成功', id)
     return {
       code: 0,
       message: '文档已发布',
@@ -214,7 +223,7 @@ export async function publishDocument (
 export async function deleteDocument (id: string) {
   try {
     await pb.collection('document').delete(id)
-    console.log('删除文档成功', id)
+    devLog('删除文档成功', id)
     return {
       code: 0,
       message: '删除文档成功',
@@ -238,11 +247,11 @@ export async function addApproval (name: string, status: number, chain: { chain:
       status,
       chain,
     })
-    console.log('增加审批流成功', res)
+    devLog('增加审批流成功', res)
     return res
-  } catch (error: any) {
+  } catch (error) {
     // err.data 是 PocketBase 返回的字段级校验详情（如必填、类型、唯一冲突）
-    console.error('增加审批流失败:', error.response?.data ?? error.data ?? error)
+    console.error('增加审批流失败:', errorDetail(error))
     return error
   }
 }
@@ -293,8 +302,8 @@ export async function createApprocalModel (
      * runtimeOf / 结论选项 / 后续办理全部退化（"审批结论与前端不搭配"的根因之一）。
      */
     return (await materializeOrders([res]))[0] ?? res
-  } catch (error: any) {
-    console.error('增加审批流失败:', error.response?.data ?? error.data ?? error)
+  } catch (error) {
+    console.error('增加审批流失败:', errorDetail(error))
     return error
   }
 }
@@ -558,7 +567,7 @@ export async function getApproval (): Promise<ApprovalModal[]> {
 export async function getApprovalOne (id: string): Promise<ApprovalModal | undefined> {
   try {
     const res = await pb.collection('app_chain').getOne<ApprovalModal>(id)
-    console.log('获取单条审批流成功', res)
+    devLog('获取单条审批流成功', res)
     return res
   } catch (error) {
     console.error(error)
@@ -580,7 +589,7 @@ export async function updateApprovalModel (id: string, data: Partial<ApprovalMod
 export async function getApprovalFirstByFilter (filter: string): Promise<ApprovalModal | undefined> {
   try {
     const res = await pb.collection('app_chain').getFirstListItem<ApprovalModal>(filter)
-    console.log('获取单条审批流成功', res)
+    devLog('获取单条审批流成功', res)
     return res
   } catch (error) {
     console.error(error)
@@ -592,7 +601,7 @@ export async function getApprovalFirstByFilter (filter: string): Promise<Approva
 export async function getProduct () {
   try {
     const res = await pb.collection('bi_rows').getList(1, 1, { requestKey: PB_REQUEST_KEY.biRowsOne })
-    console.log('获取单条产品成功', res)
+    devLog('获取单条产品成功', res)
     return res
   } catch (error) {
     console.error(error)
@@ -671,7 +680,7 @@ export async function findTemplatesUsing (templateId: string): Promise<{ id: str
 export async function deleteApproval (id: string) {
   try {
     const res = await pb.collection('app_chain').delete(id)
-    console.log('删除审批流模板成功', res)
+    devLog('删除审批流模板成功', res)
     return {
       code: 0,
       message: '删除审批流模板成功',
@@ -759,7 +768,7 @@ export async function updateApprovalOrder (id: string, data: Partial<ApprovalOrd
       payload.chain = await chainFlowRefForStore(payload.chain)
     }
     const res = await pb.collection('approval_chain').update<ApprovalOrder>(id, payload)
-    console.log('更新审批订单成功', id)
+    devLog('更新审批订单成功', id)
     /*
      * 出口解包：**写回时 flow 已被引用化成 { snap }**（见上面的说明），而调用方拿到的
      * updated 会直接铺回页面内存（approvalPage 的 `{...order, ...updated}`、useNodeSubmit
@@ -830,7 +839,7 @@ export async function getUserInfo (): Promise<UserInfo[]> {
       fields: 'id,avatar_url,created,email,name,role,department,department_path,tenant_key',
       requestKey: PB_REQUEST_KEY.usersList,
     })
-    console.log('获取用户信息成功', res.length, '条')
+    devLog('获取用户信息成功', res.length, '条')
     return res
   } catch (error) {
     console.error('获取用户信息失败:', error)
@@ -1189,5 +1198,100 @@ export async function resetResponsibilities (): Promise<void> {
     }
   } catch (error) {
     throw respWriteError(error)
+  }
+}
+
+/* ==================== 部门责任人（全局按部门，responsibility_owners 表） ==================== */
+/*
+ * 责任人跟着**部门**走，不跟着二级原因走：10 个部门各自一份通讯录点名的名单，
+ * 一部门一行（dept 唯一索引，见迁移 1796000000）。没配过的部门没有行，读侧回落空名单。
+ */
+
+/** 上面那种"环境没准备好"的错误名（与 RESP_SETUP_ERROR 同款，界面据此展示具体原因） */
+export const RESP_OWNERS_SETUP_ERROR = 'ResponsibilityOwnersSetupError'
+
+function respOwnersWriteError (error: unknown): Error {
+  if ((error as { status?: number } | null)?.status === 404) {
+    const e = new Error('部门责任人表还没建：请重启 PocketBase 以应用迁移 1796000000_created_responsibility_owners')
+    e.name = RESP_OWNERS_SETUP_ERROR
+    return e
+  }
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+const RESP_OWNERS_COLLECTION = 'responsibility_owners'
+
+/** 部门责任人表的一行原始记录（dept 唯一；owners json 为最小人员快照数组） */
+interface RespOwnerRecord {
+  id: string
+  dept: string
+  owners?: ResponsibilityOwner[] | null
+}
+
+/** 页面用的形态：固定 10 格骨架（没配的部门是空数组），见 utils/responsibility 的 normalizeRespOwnerEntries */
+export interface RespOwnersList {
+  entries: RespOwnerEntry[]
+}
+
+/**
+ * 读取 10 个部门的责任人名单。与 loadResponsibilities 同款：**读失败返回空骨架**
+ * 而不是抛错 —— 集合可能还没建（PB 没应用 1796000000 迁移），那种情况下界面照常可用，
+ * 各部门显示"未设置"，保存时才把具体原因报出来。
+ */
+export async function loadRespOwners (): Promise<RespOwnersList> {
+  let entries: RespOwnerEntry[] = emptyRespOwnerEntries()
+  try {
+    const records = await pb
+      .collection(RESP_OWNERS_COLLECTION)
+      .getFullList<RespOwnerRecord>({ requestKey: PB_REQUEST_KEY.respOwnersList })
+    entries = normalizeRespOwnerEntries(records)
+  } catch (error) {
+    console.warn('[responsibilityOwners] 读取部门责任人失败（多半是还没应用迁移），先显示未设置:', error)
+  }
+  return { entries }
+}
+
+/**
+ * 保存**一个部门**的责任人名单（逐部门 upsert，不动其它部门）：
+ * 有旧行就 update；名单空且已有行 → 删行；没行且名单非空 → create。
+ * 与规则表的全删全建不同 —— 这里 dept 有唯一索引、且改一个部门没必要重写 10 行，
+ * 先整表读一遍（最多 10 行）来定位旧行：集合没建与"该部门还没行"两种 404 由此天然区分。
+ * 失败**向上抛**（与读取相反）：这是"改数据"的动作，静默失败会让用户以为改好了。
+ */
+export async function saveRespOwner (dept: ResponsibilityDept, owners: readonly ResponsibilityOwner[]): Promise<void> {
+  const cleaned = cleanOwners(owners)
+  try {
+    const existing = await pb
+      .collection(RESP_OWNERS_COLLECTION)
+      .getFullList<RespOwnerRecord>({ requestKey: PB_REQUEST_KEY.respOwnersWrite })
+    const row = existing.find(r => r.dept === dept)
+    if (row && !cleaned) {
+      // 名单清空：删掉行，保持"没配就没行"的唯一形态
+      await pb.collection(RESP_OWNERS_COLLECTION).delete(row.id)
+      return
+    }
+    if (row) {
+      await pb.collection(RESP_OWNERS_COLLECTION).update(row.id, { owners: cleaned })
+      return
+    }
+    if (cleaned) {
+      await pb.collection(RESP_OWNERS_COLLECTION).create({ dept, owners: cleaned })
+    }
+  } catch (error) {
+    throw respOwnersWriteError(error)
+  }
+}
+
+/** 清空整表（所有部门回到"未设置"） */
+export async function resetRespOwners (): Promise<void> {
+  try {
+    const existing = await pb.collection(RESP_OWNERS_COLLECTION).getFullList<RespOwnerRecord>({
+      requestKey: PB_REQUEST_KEY.respOwnersReset,
+    })
+    for (const rec of existing) {
+      await pb.collection(RESP_OWNERS_COLLECTION).delete(rec.id)
+    }
+  } catch (error) {
+    throw respOwnersWriteError(error)
   }
 }

@@ -487,15 +487,6 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar
-      v-model="hint.show"
-      :color="hint.color"
-      location="top"
-      timeout="3000"
-      variant="tonal"
-    >
-      {{ hint.text }}
-    </v-snackbar>
   </v-container>
 </template>
 
@@ -506,6 +497,7 @@
   import OrgTree from '@/components/OrgTree.vue'
   import PageHeader from '@/components/PageHeader.vue'
   import PushPeopleList from '@/components/PushPeopleList.vue'
+  import { useAppStore } from '@/stores/app'
   import {
     DEFAULT_PUSH_RULES,
     normalizePerson,
@@ -530,6 +522,8 @@
   // 时间展示（YYYY-MM-DD HH:mm:ss）：与首页表格同一套，别在本页另写一份
   import { formatDate } from '@/utils/utils'
 
+  const appStore = useAppStore()
+
   /*
    * 页面只持有**一份草稿**：从库里读出来放进 draft，改的都是它，点「保存」才整份写回去。
    * 为什么不改一处存一处（像角色设置那样）：这几项互相牵连（比如把口径从"当前审批人"
@@ -541,15 +535,6 @@
   const saving = ref(false)
   const resetting = ref(false)
   const confirmReset = ref(false)
-
-  const hint = ref<{ show: boolean, text: string, color: 'success' | 'error' | 'warning' }>({
-    show: false,
-    text: '',
-    color: 'success',
-  })
-  function showHint (text: string, color: 'success' | 'error' | 'warning' = 'warning') {
-    hint.value = { show: true, text, color }
-  }
 
   const frequencyHint = computed(
     () => PUSH_FREQUENCY_OPTIONS.find(o => o.value === draft.value.frequency)?.hint ?? '',
@@ -616,7 +601,7 @@
       return
     }
     if (payload.type !== 'user') {
-      showHint('请在通讯录里点选成员，而不是部门')
+      appStore.notify('请在通讯录里点选成员，而不是部门', 'warning')
       return
     }
     picked.value = payload.user
@@ -631,7 +616,7 @@
     const target = pickerTarget.value
     const list = draft.value[target]
     if (list.some(p => personKeyOf(p) === personKeyOf(person))) {
-      showHint(`「${person.name}」已经在列表里了`)
+      appStore.notify(`「${person.name}」已经在列表里了`, 'warning')
       return
     }
     list.push(person)
@@ -642,10 +627,10 @@
      * 那两个地方都填了的话，用户会以为"填了就该收到"，结果一条都收不到。
      */
     if (target === 'whitelist' && draft.value.receivers.some(p => personKeyOf(p) === personKeyOf(person))) {
-      showHint(`「${person.name}」还在「推送人员」里，白名单优先 —— TA 不会收到推送`, 'warning')
+      appStore.notify(`「${person.name}」还在「推送人员」里，白名单优先 —— TA 不会收到推送`, 'warning')
       return
     }
-    showHint(`已添加「${person.name}」`, 'success')
+    appStore.notify(`已添加「${person.name}」`, 'success')
   }
 
   function removePerson (target: 'receivers' | 'whitelist', person: PushPerson) {
@@ -689,18 +674,18 @@
   async function save () {
     const bad = validate()
     if (bad) {
-      showHint(bad, 'warning')
+      appStore.notify(bad, 'warning')
       return
     }
     saving.value = true
     try {
       await savePushRules(draft.value)
       await reload()
-      showHint('推送规则已保存', 'success')
+      appStore.notify('推送规则已保存', 'success')
     } catch (error) {
       console.error('[alarmSetting] 保存推送规则失败:', error)
       // 失败必须显式提示：静默失败的话，下次进页面又变回旧值，用户会以为界面在骗他
-      showHint(writeErrorHint(error), 'error')
+      appStore.notify(writeErrorHint(error), 'error')
     } finally {
       saving.value = false
     }
@@ -712,10 +697,10 @@
       await resetPushRules()
       await reload()
       confirmReset.value = false
-      showHint('已恢复默认推送规则', 'success')
+      appStore.notify('已恢复默认推送规则', 'success')
     } catch (error) {
       console.error('[alarmSetting] 恢复默认失败:', error)
-      showHint(writeErrorHint(error), 'error')
+      appStore.notify(writeErrorHint(error), 'error')
     } finally {
       resetting.value = false
     }
@@ -833,13 +818,13 @@
     try {
       const report = await runReminderOnce()
       await reloadLog()
-      showHint(
+      appStore.notify(
         report.due ? `试算完成：应提醒 ${report.due} 单（未发送）` : '试算完成：当前没有超时的单',
         'success',
       )
     } catch (error) {
       console.error('[alarmSetting] 试算失败:', error)
-      showHint(error instanceof Error ? error.message : '试算失败', 'error')
+      appStore.notify(error instanceof Error ? error.message : '试算失败', 'error')
     } finally {
       probing.value = false
     }

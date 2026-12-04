@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '@/utils/fetchTimeout'
 /**
  * ⚠️ 目前**没有被任何地方 import**（部署检查时发现的遗留文件）。
  *
@@ -10,7 +11,7 @@
 const API_BASE = '/api'
 
 export function triggerContactSync () {
-  return fetch(`${API_BASE}/sync-contact`, {
+  return fetchWithTimeout(`${API_BASE}/sync-contact`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

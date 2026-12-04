@@ -31,6 +31,10 @@
             <v-icon color="primary" icon="mdi-truck-fast" size="18" />
             <span class="text-[13px] font-weight-bold">FBA 配送费率</span>
             <span class="text-[12px] text-medium-emphasis">按件收取 · USD · 非旺季基准价 · 按商品类型切 Tab 查看</span>
+
+            <v-chip v-if="targetTier" color="primary" size="x-small" variant="tonal">
+              定位：{{ FBA_TIER_LABEL[targetTier] }}<template v-if="targetWeightG"> · {{ targetWeightG }} g</template>
+            </v-chip>
           </div>
 
           <v-tabs v-model="activeTab" class="fee-tabs mt-3" color="primary" density="compact">
@@ -58,7 +62,7 @@
               </thead>
 
               <tbody>
-                <tr v-for="row in activeStdRows" :key="row.label">
+                <tr v-for="row in activeStdRows" :key="row.label" :class="{ 'fee-target-row': isTargetStd(row) }">
                   <td class="fee-mono">{{ row.label }}</td>
                   <td class="text-end fee-mono fee-amount">{{ row.low.toFixed(2) }}</td>
                   <td class="text-end fee-mono fee-amount">{{ row.mid.toFixed(2) }}</td>
@@ -86,7 +90,7 @@
               </thead>
 
               <tbody>
-                <tr v-for="row in OVERSIZE_ROWS" :key="row.tier + row.range">
+                <tr v-for="row in OVERSIZE_ROWS" :key="row.tier + row.range" :class="{ 'fee-target-row': row.tier + row.range === targetOversizeKey }">
                   <td>{{ row.tier }}</td>
                   <td class="fee-mono">{{ row.range }}</td>
                   <td class="text-end fee-mono fee-amount">{{ row.low }}</td>
@@ -222,10 +226,10 @@
 </template>
 
 <script lang="ts" setup>
-  import type { TieredFeeRow } from '@/utils/fbaFees'
-  import { computed, ref } from 'vue'
+  import type { FbaTier, StdFeeRow, TieredFeeRow } from '@/utils/fbaFees'
+  import { computed, ref, watch } from 'vue'
   import PageHeader from '@/components/PageHeader.vue'
-  import { LARGE_STD_ROWS, LIQ_BULKY_ROWS, LIQ_STD_ROWS, OVERSIZE_ROWS, REMOVAL_BULKY_ROWS, REMOVAL_STD_ROWS, SMALL_STD_ROWS } from '@/utils/fbaFees'
+  import { FBA_TIER_LABEL, inferTier, LARGE_STD_ROWS, LIQ_BULKY_ROWS, LIQ_STD_ROWS, OVERSIZE_ROWS, REMOVAL_BULKY_ROWS, REMOVAL_STD_ROWS, SMALL_STD_ROWS } from '@/utils/fbaFees'
 
   /**
    * 费用设置：维护亚马逊美国站 FBA 配送费率表（静态参考数据）。
@@ -263,6 +267,80 @@
   const activeTabMeta = computed(() => feeTabs.find(t => t.key === activeTab.value) ?? feeTabs[0])
 
   const route = useRoute()
+
+  /**
+   * 测算页跳过来时除 anchor 外还会带 tier / weightG（见 lossCalc 的 goFeeSetting）：
+   * · tier 用 fbaFees 的 FbaTier 口径，映射到本页三个 Tab；
+   * · weightG 用来定位落在哪一行重量档，标准件按上限匹配、大件按区间匹配。
+   * 没带 tier 时按 weightG 推断，都没有就不切 Tab、不高亮（保持原行为）。
+   */
+  const FEE_TAB_OF_TIER: Record<FbaTier, FeeTabKey> = {
+    smallStd: 'small',
+    largeStd: 'large',
+    oversizeSmall: 'oversized',
+    oversizeLarge: 'oversized',
+    oversizeXL: 'oversized',
+  }
+  const targetTier = ref<FbaTier | null>(null)
+  const targetWeightG = ref<number | null>(null)
+
+  function isFbaTier (value: string): value is FbaTier {
+    return value in FEE_TAB_OF_TIER
+  }
+
+  function applyTierQuery () {
+    const rawTier = String(route.query.tier ?? '').trim()
+    const rawWeight = Number(route.query.weightG)
+    const weightG = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : null
+    const tier = isFbaTier(rawTier) ? rawTier : (weightG ? inferTier(weightG) : null)
+    targetTier.value = tier
+    targetWeightG.value = tier ? weightG : null
+    if (tier) {
+      activeTab.value = FEE_TAB_OF_TIER[tier]
+    }
+  }
+
+  watch(() => [route.query.tier, route.query.weightG], applyTierQuery, { immediate: true })
+
+  const targetStdLabel = computed(() => {
+    const tier = targetTier.value
+    const weightG = targetWeightG.value
+    if (!tier || weightG == null) return ''
+    const tab = FEE_TAB_OF_TIER[tier]
+    if (tab !== activeTab.value || (tab !== 'small' && tab !== 'large')) return ''
+    const rows = tab === 'small' ? SMALL_STD_ROWS : LARGE_STD_ROWS
+    return rows.find(r => weightG <= r.max)?.label ?? ''
+  })
+
+  function isTargetStd (row: StdFeeRow): boolean {
+    return !!targetStdLabel.value && row.label === targetStdLabel.value
+  }
+
+  function weightInRange (weightG: number, range: string): boolean {
+    const nums = range.match(/[\d,]+(?:\.\d+)?/g)?.map(s => Number(s.replace(/,/g, ''))) ?? []
+    if (range.startsWith('>') && nums.length === 1) {
+      return weightG > nums[0]!
+    }
+    if (nums.length >= 2) {
+      return weightG > nums[0]! && weightG <= nums[1]!
+    }
+    if (nums.length === 1) {
+      return weightG <= nums[0]!
+    }
+    return true
+  }
+
+  const targetOversizeKey = computed(() => {
+    const tier = targetTier.value
+    if (!tier || FEE_TAB_OF_TIER[tier] !== 'oversized' || activeTab.value !== 'oversized') return ''
+    const candidates = OVERSIZE_ROWS.filter(r => r.tier === FBA_TIER_LABEL[tier])
+    if (candidates.length === 0) return ''
+    const weightG = targetWeightG.value
+    const row = weightG == null
+      ? candidates[0]!
+      : (candidates.find(r => weightInRange(weightG, r.range)) ?? candidates[0]!)
+    return row.tier + row.range
+  })
 
   /**
    * 锚点直达：损耗测算页查表值旁的「调整」图标跳进来时带 ?anchor=ship|liquid|removal，
@@ -344,5 +422,14 @@
 /* 金额列弱强调：加粗但不抢色 */
 .fee-amount {
   font-weight: 600;
+}
+
+/* 从损耗测算跳转过来时高亮目标重量档 */
+.fee-target-row > td {
+  background: rgba(var(--v-theme-primary), 0.08);
+}
+
+.fee-target-row > td:first-child {
+  box-shadow: inset 3px 0 0 rgb(var(--v-theme-primary));
 }
 </style>

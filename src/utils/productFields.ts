@@ -20,7 +20,8 @@
  *   取值口径：取真实数据里该字段内容的 p90 长度（中文按 2 个半角字符计），
  *   换算 ≈ 字符数 × 6（表上字号 12px），并夹在 [60, 220]；
  *   表头标题本身也作为下限，保证标题能完整显示。
- *   三个已有字段（图片链接 / SKU / 产品名称）是手工调过的，予以保留。
+ *   三个已有字段（图片链接 / SKU / 产品名称）是手工调过的，予以保留；
+ *   它们也默认显示，方便运营确认每行对应哪个产品（图仍为 fixed 标识列）。
  */
 
 export interface ProductField {
@@ -43,12 +44,12 @@ export interface ProductField {
 
 export const PRODUCT_FIELDS: ProductField[] = [
   // 1.图片链接。fixed: 横向滚动时固定在最左侧（原生能力，见 ProductField.fixed 注释）
-  { title: '产品图片', key: '图片链接', sortable: false, visualable: false, only: 'all', width: 50, fixed: true },
+  { title: '产品图片', key: '图片链接', sortable: false, visualable: true, only: 'all', width: 50, fixed: true },
   // 2.产品信息
-  { title: 'SKU', key: 'SKU', sortable: false, visualable: false, only: 'all', width: 100 },
+  { title: 'SKU', key: 'SKU', sortable: false, visualable: true, only: 'all', width: 100 },
   { title: 'SPU', key: 'SPU', sortable: false, visualable: false, only: 'all', width: 84 },
   { title: '主MODEL', key: '主MODEL', sortable: false, visualable: false, only: 'all', width: 72 },
-  { title: '产品名称', key: '产品名称', sortable: false, visualable: false, only: 'all', width: 200 },
+  { title: '产品名称', key: '产品名称', sortable: false, visualable: true, only: 'all', width: 200 },
   { title: '季节性产品标签', key: '季节性产品标签', sortable: false, visualable: false, only: 'amazon,TK', width: 60 },
   // 3.开售时间
   { title: '最早开售日期-SKU', key: '最早开售日期-SKU', sortable: true, visualable: true, only: 'amazon,TK', width: 96 },

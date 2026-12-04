@@ -14,6 +14,7 @@ import {
 } from '@/utils/approvalFilters'
 import { type ApprovalRow, toApprovalRow } from '@/utils/approvalRows'
 import { getApprovalOrder } from '@/utils/collection'
+import { errorMessage } from '@/utils/errorMessage'
 
 /**
  * 「审批单表格」的共用部分：取数 → 组装行 → 筛选。
@@ -51,6 +52,12 @@ export function useApprovalTable () {
    * 页面把它接到 `v-data-table` 的 `loading` 上（表格自带上进度条 + 遮罩）。
    */
   const loading = ref(false)
+
+  /**
+   * 取数失败信息（非空 = 失败，页面据此把空态切成「读取失败 / 重试」）。
+   * 每次 load 先清空：上一次的失败不该留到下一次成功之后继续显示。
+   */
+  const error = ref('')
 
   /** 当前审批单 = 未结束；历史审批单 = 已结束 */
   const pendingRows = computed(() => rows.value.filter(r => r.status === APPROVAL_STATUS.PENDING))
@@ -114,12 +121,14 @@ export function useApprovalTable () {
   /** 取数：全量拉一次 —— 与 v-data-table 的客户端分页/排序配套，筛选在本地做 */
   async function load () {
     loading.value = true
+    error.value = ''
     try {
       // markRaw：连元素这层也不建代理（这些快照是只读的，不需要响应式）
       orders.value = (await getApprovalOrder()).map(o => markRaw(o))
+    } catch (error_) {
+      // 取数失败不能吞：保留原有 orders（不把旧列表冲成空数组），把原因交给页面显示
+      error.value = errorMessage(error_, '读取审批单失败，请稍后重试')
     } finally {
-      // 失败也要落回 false：getApprovalOrder 内部已 catch 成空数组，
-      // 真抛出来时也不能让进度条永远转着
       loading.value = false
     }
   }
@@ -139,6 +148,7 @@ export function useApprovalTable () {
     orders,
     rows,
     loading,
+    error,
     pendingRows,
     historyRows,
     filters,

@@ -1,3 +1,5 @@
+import { errorMessage } from '../src/utils/errorMessage'
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 /**
  * 审批超时提醒。
  *
@@ -271,7 +273,7 @@ export async function runReminders (
 
   const url = `${deps.pbUrl}/api/collections/approval_chain/records?perPage=200&sort=created`
     + `&filter=${encodeURIComponent('status=0')}`
-  const res = await fetch(url)
+  const res = await fetchWithTimeout(url)
   if (!res.ok) {
     report.errors.push(`读取进行中的单据失败：HTTP ${res.status}`)
     return report
@@ -353,7 +355,7 @@ export async function runReminders (
       report.sent++
       log(`[提醒] ${task.orderNo} 第${task.stepIndex}环 ${task.hours}h → ${who}（${task.level}）`)
     } catch (error) {
-      report.errors.push(`${task.orderNo} 发送失败：${error instanceof Error ? error.message : String(error)}`)
+      report.errors.push(`${task.orderNo} 发送失败：${errorMessage(error)}`)
     }
   }
   return report

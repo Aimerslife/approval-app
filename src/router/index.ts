@@ -6,6 +6,7 @@
  */
 
 // Composables
+import { nextTick } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import pb from '@/pocketbase.ts'
 import { canAccess, entryPath, normalizeRole, ROLE_LABELS } from '@/utils/permissions'
@@ -16,18 +17,22 @@ const router = createRouter({
     {
       path: '/',
       component: () => import('@/pages/index.vue'),
+      meta: { title: '快速导航' },
     },
     {
       path: '/home',
       component: () => import('@/pages/home.vue'),
+      meta: { title: '所有审批单' },
     },
     {
       path: '/analyze',
       component: () => import('@/pages/analyze.vue'),
+      meta: { title: '分析' },
     },
     {
       path: '/setDatas',
       component: () => import('@/pages/setDatas.vue'),
+      meta: { title: '数据' },
     },
     {
       path: '/login',
@@ -37,15 +42,17 @@ const router = createRouter({
        * （否则登出后再回到书签里的 /login，会看到"已经登录却让再登一次"的页面）。
        * public 仍然要留：它决定"未登录时允许停留"，两个 flag 管的是两件事。
        */
-      meta: { public: true, guestOnly: true },
+      meta: { title: '登录', public: true, guestOnly: true },
     },
     {
       path: '/logic',
       component: () => import('@/pages/logic.vue'),
+      meta: { title: '说明文档' },
     },
     {
       path: '/createStream',
       component: () => import('@/pages/createStream.vue'),
+      meta: { title: '审批模板' },
     },
     // {
     //   path: '/register',
@@ -60,70 +67,100 @@ const router = createRouter({
     {
       path: '/editRule',
       component: () => import('@/pages/editRule.vue'),
+      meta: { title: '文档编辑' },
     },
     {
       path: '/approvalModel',
       component: () => import('@/pages/approvalModel.vue'),
+      meta: { title: '审批模板' },
     },
     {
       path: '/mockRun',
       component: () => import('@/pages/mockRun.vue'),
+      meta: { title: '模拟沙盒' },
     },
     {
       // 费用设置：亚马逊美国站 FBA 配送费率表（2026 非旺季基准价，重量档已换算成克）
       path: '/feeSettings',
       component: () => import('@/pages/feeSettings.vue'),
+      meta: { title: '费用设置' },
     },
     {
       path: '/mine',
       component: () => import('@/pages/mine.vue'),
+      meta: { title: '我的审批单' },
     },
     {
       // 独立审批办理页：表格视图，只摆分配给我的独立审批环（提交后回写主审批单）
       path: '/singleJudge',
       component: () => import('@/pages/singleJudge.vue'),
+      meta: { title: '责任审批' },
     },
     {
+      // 旧链接保留：统一转到真正办理用的审批页，避免历史书签/卡片失效
       path: '/approvalDetail',
-      component: () => import('@/pages/approvalDetail.vue'),
+      redirect: '/approvalPage',
+      meta: { title: '审批单详情' },
     },
     {
       path: '/approvalPage',
       component: () => import('@/pages/approvalPage.vue'),
+      meta: { title: '审批办理' },
     },
     {
       path: '/roleSetting',
       component: () => import('@/pages/roleSetting.vue'),
+      meta: { title: '角色设置' },
     },
     {
       path: '/userSetting',
       component: () => import('@/pages/userSetting.vue'),
+      meta: { title: '用户设置' },
     },
     {
       path: '/workStream',
       component: () => import('@/pages/workStream.vue'),
+      meta: { title: '任务' },
     },
     {
       // 工作流表格「测算」入口的详情页：决策前模拟（售卖/弃置两种测算结果，参数可调）
       path: '/lossCalc',
       component: () => import('@/pages/lossCalc.vue'),
+      meta: { title: '测算' },
     },
     {
       path: '/alarmSetting',
       component: () => import('@/pages/alarmSetting.vue'),
+      meta: { title: '提醒设置' },
     },
     {
       path: '/approvalTypeSetting',
       component: () => import('@/pages/approvalTypeSetting.vue'),
+      meta: { title: '审批类型' },
     },
     {
       path: '/knowledge',
       component: () => import('@/pages/knowledge.vue'),
+      meta: { title: '文档' },
     },
   ],
   scrollBehavior () {
     return { top: 0 }
   },
+})
+
+/**
+ * 浏览器标签标题跟随当前路由的 meta.title（中文页面名）。
+ * 没配标题时回落到「审批系统」，免得留着上一个页面的名字。
+ */
+router.afterEach(to => {
+  const title = typeof to.meta.title === 'string' ? to.meta.title : ''
+  document.title = title ? `${title} - 审批系统` : '审批系统'
+
+  // 路由切换（含首次加载）后给键盘/读屏一个落点；preventScroll 避免聚焦带来额外滚动
+  void nextTick(() => {
+    document.getElementById('main-content')?.focus({ preventScroll: true })
+  })
 })
 
 router.onError(error => {

@@ -168,6 +168,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { devLog } from '@/utils/devLog'
   import { useTheme } from 'vuetify'
   import { fetchOrgTreeCache, type OrgTreeData, type OrgTreeNode, refreshOrgTree } from '@/api/api'
 
@@ -300,7 +301,7 @@
 
       // 调试：打印第一个用户头像
       if (userChildren.length > 0 && !userChildrenLogged) {
-        console.log('[OrgTree] 第一个用户节点数据:', JSON.stringify(userChildren[0], null, 2))
+        devLog('[OrgTree] 第一个用户节点数据:', JSON.stringify(userChildren[0], null, 2))
         userChildrenLogged = true
       }
       return {
@@ -335,7 +336,7 @@
     }
 
     // 打印被选中项
-    console.log('[TreeSelect] 选中项:', JSON.stringify(node, null, 2))
+    devLog('[TreeSelect] 选中项:', JSON.stringify(node, null, 2))
 
     if (node.type === 'dept') {
       const dept = node as DeptTreeItem
@@ -450,12 +451,12 @@
     userChildrenLogged = false
     try {
       const res = await fetchOrgTreeCache()
-      console.log(res)
+      devLog(res)
       if (res.data) {
         orgData.value = res.data
         treeItems.value = buildTreeItems(res.data.tree)
       } else {
-        console.log('[OrgTree] 暂无缓存数据')
+        devLog('[OrgTree] 暂无缓存数据')
       }
       activeDept.value = []
     } catch (error) {

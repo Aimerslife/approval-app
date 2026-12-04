@@ -108,6 +108,14 @@ export const PB_REQUEST_KEY = {
   /** 恢复默认（清空表）前的读 —— `resetResponsibilities` */
   respReset: 'responsibility_rules:reset',
 
+  // ===== responsibility_owners（部门责任人，见 utils/collection）=====
+  /** 读 10 个部门的责任人名单（读失败回落空名单骨架）—— `loadRespOwners` */
+  respOwnersList: 'responsibility_owners:list',
+  /** 保存一个部门名单前的"有没有旧行"读 —— `saveRespOwner`（逐部门 upsert，各自一条） */
+  respOwnersWrite: 'responsibility_owners:write',
+  /** 清空整表（恢复未设置）前的读 —— `resetRespOwners` */
+  respOwnersReset: 'responsibility_owners:reset',
+
   // ===== push_rules（飞书推送规则，见 utils/pushRulesStore）=====
   /** 读规则（失败回落默认规则）—— `loadPushRules` */
   pushRulesLoad: 'push_rules:load',

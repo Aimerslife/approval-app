@@ -119,13 +119,23 @@
 
         <!-- ⑥ 风险明细表：按预估损耗（估）降序 -->
         <div class="ig-card an-panel">
-          <div class="an-panel-head">
-            <span class="an-panel-title">风险明细 · Top10</span>
+          <div class="an-panel-head an-panel-head--split">
+            <div>
+              <span class="an-panel-title">风险明细 · Top10</span>
 
-            <span class="an-panel-sub">
-              按预估损耗金额降序 · 回款连降 + 去化≥24 月 + 深库龄三命中者优先处置
-              <i class="est-badge">估</i>
-            </span>
+              <span class="an-panel-sub">
+                默认按预估损耗金额降序 · 回款连降 + 去化≥24 月 + 深库龄三命中者优先处置
+                <i class="est-badge">估</i>
+              </span>
+            </div>
+
+            <v-btn
+              class="an-export-btn"
+              prepend-icon="mdi-download"
+              size="x-small"
+              variant="tonal"
+              @click="exportRiskCsv"
+            >导出当前结果</v-btn>
           </div>
 
           <v-data-table
@@ -135,6 +145,8 @@
             hide-default-footer
             :items="riskTop"
             :items-per-page="-1"
+            :loading="loading"
+            @update:sort-by="onRiskSortChange"
           >
             <template #item.sku="{ item }">
               <div class="an-sku">
@@ -197,7 +209,7 @@
 
 <script setup lang="ts">
   import type { ApexOptions } from 'apexcharts'
-  import { computed, ref } from 'vue'
+  import { computed, onMounted, ref, shallowRef } from 'vue'
   // 页面局部引入（main.ts 约定：不挂全局）；v4+ 样式为独立 CSS
   import VueApexCharts from 'vue3-apexcharts'
   import { useTheme } from 'vuetify'
@@ -219,33 +231,54 @@
   import 'apexcharts/dist/apexcharts.css'
 
   /* ---------------------------------------------------------------- */
-  /* 数据层：mock 生成（种子固定 → 图表形态可复现）；接真实数据时只换这里  */
+  /* 数据层：onMounted 异步取数（当前 mock、接真实数据时只换 loadData 里这一处）。
+   * 页面所有派生指标（汇总/图例/明细表）都依赖 rows —— rows 就位前 loading 保持 true，
+   * KPI/图表/表格统一空转，避免「半页有数半页空」的中间态。 */
   /* ---------------------------------------------------------------- */
-  const rows: DiscardRow[] = mockDiscardRows()
-  const evals = mockDisposalEvaluations(rows)
+  const loading = ref(true)
+  const rows = shallowRef<DiscardRow[]>([])
+  const evals = shallowRef<ReturnType<typeof mockDisposalEvaluations>>([])
 
-  const summary = stockSummary(rows)
-  const buckets = sellThroughBuckets(rows)
-  const risk = riskMetrics(rows)
-  const funnel = disposalFunnel(rows, evals)
+  async function loadData () {
+    loading.value = true
+    try {
+      // mock 是同步生成，套一层微任务让 loading 至少走一帧（进度条可见）；
+      // 接真实接口时把这两行换成 await xxxApi 即可，finally 兜底不变。
+      await Promise.resolve()
+      const data = mockDiscardRows()
+      evals.value = mockDisposalEvaluations(data)
+      rows.value = data
+    } finally {
+      // 失败也要落回 false，不能让进度条永远转着
+      loading.value = false
+    }
+  }
+
+  onMounted(loadData)
+
+  const summary = computed(() => stockSummary(rows.value))
+  const buckets = computed(() => sellThroughBuckets(rows.value))
+  const risk = computed(() => riskMetrics(rows.value))
+  const funnel = computed(() => disposalFunnel(rows.value, evals.value))
 
   const rankDim = ref<RankDim>('category1')
-  const rankItems = computed(() => rankBy(rows, rankDim.value).slice(0, 8))
-  const lossTotal = risk.items.reduce((s, i) => s + i.lossEstimate, 0)
+  const rankItems = computed(() => rankBy(rows.value, rankDim.value).slice(0, 8))
+  const lossTotal = computed(() => risk.value.items.reduce((s, i) => s + i.lossEstimate, 0))
 
   /* 一致性守卫（文档 §3.1：偏差 <2% 视为通过） */
-  const worstDeviation = Math.max(summary.qtyDeviation, summary.amountDeviation)
-  const consistencyOk = worstDeviation < CONSISTENCY_WARN
-  const consistencyText = consistencyOk
-    ? `数据一致性 PASS（数量 ${pctOf(worstDeviation)} / 金额 ${pctOf(summary.amountDeviation)}）`
-    : `数据一致性告警（偏差 ${pctOf(worstDeviation)} ≥ 2%）· 该批次打标降权`
+  const worstDeviation = computed(() => Math.max(summary.value.qtyDeviation, summary.value.amountDeviation))
+  const consistencyOk = computed(() => worstDeviation.value < CONSISTENCY_WARN)
+  const consistencyText = computed(() => consistencyOk.value
+    ? `数据一致性 PASS（数量 ${pctOf(worstDeviation.value)} / 金额 ${pctOf(summary.value.amountDeviation)}）`
+    : `数据一致性告警（偏差 ${pctOf(worstDeviation.value)} ≥ 2%）· 该批次打标降权`
+  )
 
-  const funnelRate = funnel.length > 0 ? funnel[1]!.count / funnel[0]!.count : 0
-  const disposalShare = (() => {
-    const evaluated = funnel[1]!.count || 1
-    const out = (funnel.find(s => s.label === '弃置')?.count ?? 0) + (funnel.find(s => s.label === '回收')?.count ?? 0)
+  const funnelRate = computed(() => funnel.value.length > 0 ? funnel.value[1]!.count / funnel.value[0]!.count : 0)
+  const disposalShare = computed(() => {
+    const evaluated = funnel.value[1]!.count || 1
+    const out = (funnel.value.find(s => s.label === '弃置')?.count ?? 0) + (funnel.value.find(s => s.label === '回收')?.count ?? 0)
     return out / evaluated
-  })()
+  })
 
   /* ---------------------------------------------------------------- */
   /* 展示格式化                                                        */
@@ -266,10 +299,10 @@
   }
 
   const kpiCards = computed(() => [
-    { label: '待评估 SKU 数', value: String(summary.skuCount), dim: `全部 ${summary.rowCount} 行`, toneClass: '' },
-    { label: '待评估库存量', value: fmtWan(summary.qtyTotal), dim: '件', toneClass: '' },
-    { label: '待评估库存金额', value: money(summary.amountTotal), dim: `全库存 ${money(summary.amountAll)}`, toneClass: '' },
-    { label: '待评估金额占比', value: pct(summary.amountShare), dim: '环比 +5pct 触发管理层预警', toneClass: summary.amountShare > 0.5 ? 'kpi-value--hot' : '' },
+    { label: '待评估 SKU 数', value: String(summary.value.skuCount), dim: `全部 ${summary.value.rowCount} 行`, toneClass: '' },
+    { label: '待评估库存量', value: fmtWan(summary.value.qtyTotal), dim: '件', toneClass: '' },
+    { label: '待评估库存金额', value: money(summary.value.amountTotal), dim: `全库存 ${money(summary.value.amountAll)}`, toneClass: '' },
+    { label: '待评估金额占比', value: pct(summary.value.amountShare), dim: '环比 +5pct 触发管理层预警', toneClass: summary.value.amountShare > 0.5 ? 'kpi-value--hot' : '' },
   ])
 
   /* ---------------------------------------------------------------- */
@@ -298,10 +331,10 @@
   }))
 
   /* ---------------- 库龄结构：数量柱 + 金额线（双轴） ---------------- */
-  const ageChartSeries = [
-    { name: '数量（件）', type: 'column' as const, data: summary.ageQty },
-    { name: '金额（万元）', type: 'line' as const, data: summary.ageAmount.map(v => +(v / 1e4).toFixed(1)) },
-  ]
+  const ageChartSeries = computed(() => [
+    { name: '数量（件）', type: 'column' as const, data: summary.value.ageQty },
+    { name: '金额（万元）', type: 'line' as const, data: summary.value.ageAmount.map(v => +(v / 1e4).toFixed(1)) },
+  ])
   const ageChartOptions = computed<Partial<ApexOptions>>(() => ({
     ...baseOptions.value,
     chart: { ...baseOptions.value.chart!, stacked: false },
@@ -317,14 +350,14 @@
   }))
 
   /* ---------------- 去化月数分布（6 档柱状） ---------------- */
-  const sellThroughSeries = [{ name: 'SKU 数', data: buckets.map(b => b.count) }]
+  const sellThroughSeries = computed(() => [{ name: 'SKU 数', data: buckets.value.map(b => b.count) }])
   const sellThroughOptions = computed<Partial<ApexOptions>>(() => ({
     ...baseOptions.value,
     colors: [css('series-2')],
     plotOptions: { bar: { borderRadius: 6, columnWidth: '56%', distributed: true } },
-    xaxis: { categories: buckets.map(b => b.label), axisBorder: { color: 'var(--ig-line)' }, axisTicks: { color: 'var(--ig-line)' } },
+    xaxis: { categories: buckets.value.map(b => b.label), axisBorder: { color: 'var(--ig-line)' }, axisTicks: { color: 'var(--ig-line)' } },
     yaxis: { labels: { formatter: (v: number) => String(Math.round(v)) } },
-    tooltip: { ...baseOptions.value.tooltip!, y: { formatter: (v: number, o?: { dataPointIndex?: number }) => `${v} 个 SKU · ${money(buckets[o?.dataPointIndex ?? 0]?.amount ?? 0)}` } },
+    tooltip: { ...baseOptions.value.tooltip!, y: { formatter: (v: number, o?: { dataPointIndex?: number }) => `${v} 个 SKU · ${money(buckets.value[o?.dataPointIndex ?? 0]?.amount ?? 0)}` } },
   }))
 
   /* ---------------- 排行（横向 bar，维度切换） ---------------- */
@@ -340,22 +373,22 @@
   }))
 
   /* ---------------- 处置漏斗（横向 bar，倒序让「待评估」在顶） ---------------- */
-  const funnelReversed = [...funnel].reverse()
-  const funnelSeries = [{ name: 'SKU 数', data: funnelReversed.map(s => s.count) }]
+  const funnelReversed = computed(() => [...funnel.value].reverse())
+  const funnelSeries = computed(() => [{ name: 'SKU 数', data: funnelReversed.value.map(s => s.count) }])
   const funnelOptions = computed<Partial<ApexOptions>>(() => ({
     ...baseOptions.value,
     colors: [(v: { dataPointIndex: number }) => (v.dataPointIndex >= 2 ? css('series-5') : (v.dataPointIndex === 1 ? css('series-2') : css('series-1')))],
     plotOptions: { bar: { borderRadius: 6, horizontal: true, barHeight: '62%' } },
-    xaxis: { categories: funnelReversed.map(s => s.label), labels: { formatter: (v: number) => String(Math.round(v)) } },
+    xaxis: { categories: funnelReversed.value.map(s => s.label), labels: { formatter: (v: number) => String(Math.round(v)) } },
     tooltip: { ...baseOptions.value.tooltip!, y: { formatter: (v: number, o?: { dataPointIndex?: number }) => {
-      const st = funnelReversed[o?.dataPointIndex ?? 0]; return st ? `${v} SKU · ${fmtWan(st.qty, 0)} 件 · ${money(st.amount)}` : ''
+      const st = funnelReversed.value[o?.dataPointIndex ?? 0]; return st ? `${v} SKU · ${fmtWan(st.qty, 0)} 件 · ${money(st.amount)}` : ''
     } } },
   }))
 
   /* ---------------- 风险明细表 ---------------- */
   /* TopN 行展开平字段：RiskItem 的业务值都在 row 子对象上，
      平铺出来既让 headers key 保持简单（避免嵌套 slot 名），也方便列内格式化 */
-  const riskTop = computed(() => risk.items.slice(0, 10).map(i => ({
+  const riskTop = computed(() => risk.value.items.slice(0, 10).map(i => ({
     ...i,
     qty: i.row.qty_total,
     amount: i.row.amount_total,
@@ -363,16 +396,87 @@
   })))
 
   const riskHeaders = [
-    { title: 'SKU / 品名', key: 'sku', sortable: false },
-    { title: '品类', key: 'category1', sortable: false },
-    { title: '库存量', key: 'qty', sortable: false },
-    { title: '库存金额', key: 'amount', sortable: false },
-    { title: '去化月数', key: 'months', sortable: false },
-    { title: '回款趋势', key: 'refundTrend', sortable: false },
-    { title: '1 年以上金额占比', key: 'yearPlusShare', sortable: false },
-    { title: '预估损耗', key: 'lossEstimate', sortable: false },
-    { title: '预警', key: 'level', sortable: false },
+    { title: 'SKU / 品名', key: 'sku', sortable: true },
+    { title: '品类', key: 'category1', sortable: true },
+    { title: '库存量', key: 'qty', sortable: true },
+    { title: '库存金额', key: 'amount', sortable: true },
+    { title: '去化月数', key: 'months', sortable: true },
+    { title: '回款趋势', key: 'refundTrend', sortable: true },
+    { title: '1 年以上金额占比', key: 'yearPlusShare', sortable: true },
+    { title: '预估损耗', key: 'lossEstimate', sortable: true },
+    { title: '预警', key: 'level', sortable: true },
   ] as const
+
+  /** 表格排序状态只用于导出：v-data-table 内部排序后把当前顺序同步给 CSV */
+  type RiskSortItem = { key: string, order: 'asc' | 'desc' | false }
+  const riskSort = ref<RiskSortItem[]>([])
+
+  function onRiskSortChange (value: unknown) {
+    riskSort.value = (Array.isArray(value) ? value : [])
+      .map(v => v as Partial<RiskSortItem>)
+      .filter(v => typeof v.key === 'string' && (v.order === 'asc' || v.order === 'desc'))
+      .map(v => ({ key: v.key as string, order: v.order as 'asc' | 'desc' }))
+  }
+
+  function sortValueOf (item: (typeof riskTop.value)[number], key: string): string | number | null {
+    const values: Record<string, string | number | null> = {
+      sku: item.row.sku,
+      category1: item.category1,
+      qty: item.qty,
+      amount: item.amount,
+      months: item.months,
+      refundTrend: isDeclining(item.row) ? 1 : 0,
+      yearPlusShare: item.yearPlusShare,
+      lossEstimate: item.lossEstimate,
+      level: item.level === 'high' ? 3 : (item.level === 'medium' ? 2 : 1),
+    }
+    return values[key] ?? null
+  }
+
+  /** 当前表格顺序（Top10 不变，只按用户点过的表头重排） */
+  const currentRiskRows = computed(() => {
+    const primary = riskSort.value[0]
+    if (!primary) return riskTop.value
+    const dir = primary.order === 'asc' ? 1 : -1
+    return [...riskTop.value].sort((a, b) => {
+      const av = sortValueOf(a, primary.key)
+      const bv = sortValueOf(b, primary.key)
+      if (av == null && bv == null) return 0
+      if (av == null) return 1
+      if (bv == null) return -1
+      if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
+      return String(av).localeCompare(String(bv), 'zh-CN') * dir
+    })
+  })
+
+  function csvCell (value: unknown): string {
+    return `"${String(value ?? '').replace(/"/g, '""')}"`
+  }
+
+  /** 导出当前表格里的 Top10（含用户点表头后的排序），UTF-8 BOM 便于 Excel 直接打开 */
+  function exportRiskCsv () {
+    const head = ['SKU', '产品名称', '一级品类', '库存量', '库存金额(CNY)', '去化月数', '回款趋势', '1年以上金额占比', '预估损耗(CNY,估)', '预警']
+    const rows = currentRiskRows.value.map(i => [
+      i.row.sku,
+      i.row.product_name,
+      i.category1,
+      i.qty,
+      i.amount.toFixed(2),
+      i.months == null ? '无销量' : monthsText(i.months),
+      isDeclining(i.row) ? '连降 3 月' : '波动',
+      pct(i.yearPlusShare),
+      i.lossEstimate.toFixed(2),
+      levelLabel(i.level),
+    ])
+    const csv = [head, ...rows].map(r => r.map(v => csvCell(v)).join(',')).join('\r\n')
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `风险明细Top10-${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   function levelLabel (l: RiskLevel) {
     return l === 'high' ? '高' : (l === 'medium' ? '中' : '低')
@@ -549,6 +653,10 @@
   .an-panel-sub {
     font-size: 12px;
     color: var(--ig-text-faint);
+  }
+
+  .an-export-btn {
+    flex: 0 0 auto;
   }
 
   .an-seg {

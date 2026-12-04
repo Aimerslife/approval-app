@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import type { ApprovalChain, ApprovalChainItem, ApprovalFlow } from '@/types/approval'
 import { sendFeishuCard } from '@/api/api'
 import { collectApprovalSteps, collectNotifySteps } from '@/types/approval'
@@ -192,7 +193,7 @@ export async function sendArrivedNotifies (opts: {
         out.messages++
       } catch (error) {
         out.failed.push(
-          `「${title}」测试期发给 ${testTo.name} 失败：${error instanceof Error ? error.message : String(error)}`,
+          `「${title}」测试期发给 ${testTo.name} 失败：${errorMessage(error)}`,
         )
       }
       return
@@ -235,7 +236,7 @@ export async function sendArrivedNotifies (opts: {
         ok++
       } catch (error) {
         out.failed.push(
-          `「${title}」发给 ${t.member.name || t.receive_id} 失败：${error instanceof Error ? error.message : String(error)}`,
+          `「${title}」发给 ${t.member.name || t.receive_id} 失败：${errorMessage(error)}`,
         )
       }
     }

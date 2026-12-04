@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from './fetchTimeout'
 import { normalizePeople, type PersonRow } from '@/types/people'
 import { applyPeopleConfig } from '@/utils/organazation'
 
@@ -33,7 +34,7 @@ interface PeopleResponse {
  */
 export async function hydratePeopleConfig (): Promise<boolean> {
   try {
-    const res = await fetch(ENDPOINT, {
+    const res = await fetchWithTimeout(ENDPOINT, {
       // 不能走缓存：这里要的就是"别人刚加的那条"
       cache: 'no-store',
       signal: AbortSignal.timeout(HYDRATE_TIMEOUT_MS),
@@ -65,7 +66,7 @@ export async function hydratePeopleConfig (): Promise<boolean> {
  * 调用方原样展示即可 —— 这类失败必须让人看见，否则用户会以为加上了。
  */
 export async function addPersonRow (row: PersonRow): Promise<PersonRow[]> {
-  const res = await fetch(ENDPOINT, {
+  const res = await fetchWithTimeout(ENDPOINT, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(row),
@@ -88,7 +89,7 @@ export async function addPersonRow (row: PersonRow): Promise<PersonRow[]> {
  * 失败时抛带原因的 Error（团队不存在 / 部门没填），调用方原样展示即可。
  */
 export async function updatePersonDept (group: string, parent: string): Promise<PersonRow[]> {
-  const res = await fetch(ENDPOINT, {
+  const res = await fetchWithTimeout(ENDPOINT, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ group, parent }),

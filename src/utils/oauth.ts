@@ -1,3 +1,4 @@
+import { errorDetail } from './errorMessage'
 import { getUserOrg } from '@/api/api'
 import pb from '@/pocketbase.ts'
 
@@ -54,9 +55,9 @@ export async function loginWithLarkEmbedded (onAuthUrl: (url: string) => void) {
         onAuthUrl(url)
       },
     })
-  } catch (error: any) {
+  } catch (error) {
     console.error('飞书登录失败:', error)
-    console.error('失败详情(data):', error.response?.data ?? error.data ?? error)
+    console.error('失败详情(data):', errorDetail(error))
     throw new Error('飞书授权失败，请重试', { cause: error })
   }
 
@@ -74,9 +75,9 @@ export async function loginWithLark () {
     authData = await pb.collection('users').authWithOAuth2({
       provider: 'lark',
     })
-  } catch (error: any) {
+  } catch (error) {
     console.error('飞书登录失败:', error)
-    console.error('失败详情(data):', error.response?.data ?? error.data ?? error)
+    console.error('失败详情(data):', errorDetail(error))
     throw new Error('飞书授权失败，请重试', { cause: error })
   }
 
@@ -154,9 +155,9 @@ async function applyAuthData (authData: LarkAuthPayload) {
     // 同步回 authStore，保证 userStore.syncFromPb 能立即读到新字段
     pb.authStore.save(pb.authStore.token, updated)
     return updated
-  } catch (error: any) {
+  } catch (error) {
     console.error('写入用户信息失败:', error)
-    console.error('失败详情(data):', error.response?.data ?? error.data ?? error)
+    console.error('失败详情(data):', errorDetail(error))
     throw new Error('登录信息保存失败，请重试', { cause: error })
   }
 }

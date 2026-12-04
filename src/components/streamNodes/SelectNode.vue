@@ -134,6 +134,7 @@
 </template>
 
 <script setup lang="ts">
+  import { errorMessage } from '@/utils/errorMessage'
   import type { UserBrief } from '@/api/api'
   import { computed, onMounted, ref } from 'vue'
   import { useUserStore } from '@/stores/user'
@@ -223,8 +224,8 @@
     deptError.value = ''
     try {
       applyDeptUsers(await fetchDeptUsersOnce(openId))
-    } catch (error: any) {
-      deptError.value = error?.message || '加载部门成员失败'
+    } catch (error) {
+      deptError.value = errorMessage(error, '加载部门成员失败')
     } finally {
       deptLoading.value = false
     }

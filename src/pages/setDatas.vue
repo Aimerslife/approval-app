@@ -15,10 +15,10 @@
         </div> 
       </div>
 
-      <div class="ig-meta-row">
+      <div class="ig-meta-row d-flex align-center">
         <span class="ig-tag">读取 {{ fetchedAt || '—' }}</span>
         <!-- totalItems 是 PB 按当前筛选统计的总行数（**不是**当前页行数） -->
-        <span class="ig-pill">共 {{ totalItems }} 行</span>
+        <span class="ig-tag">共 {{ totalItems }} 行</span>
 
         <!-- 数据操作 = 页面级操作，与 icon 工具组一起收进页头（原统计行搬来） -->
         <v-btn
@@ -201,7 +201,7 @@
         （读取时间与行数已升级进页头元信息，导出与数据操作按钮同上——这行只留真正需要用户注意到的事）。
       -->
       <div
-        v-if="activeFilterCount || fetchError || !canUpload || pendingRows.length > 0"
+        v-if="activeFilterCount || fetchError || hasFailureList || !canUpload || pendingRows.length > 0"
         class="sd-statline"
       >
         <span v-if="activeFilterCount" class="text-primary">已启用 {{ activeFilterCount }} 项筛选</span>
@@ -218,6 +218,15 @@
         >唯一键去重后 {{ dedupePreview.unique }} 行<template v-if="dedupePreview.duplicated">，{{ dedupePreview.duplicated }} 行重复</template><template v-if="dedupePreview.missingKey">，{{ dedupePreview.missingKey }} 行无 SKU 会被跳过</template></span>
 
         <span v-if="fetchError" class="text-error">{{ fetchError }}</span>
+
+        <v-btn
+          v-if="hasFailureList"
+          color="primary"
+          prepend-icon="mdi-download"
+          size="x-small"
+          variant="text"
+          @click="downloadFailureList"
+        >下载失败清单</v-btn>
       </div>
 
       <!-- 确认框：先把"要删多少、不动什么"摆出来，再要求手动输入才能执行 -->
@@ -542,19 +551,11 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar
-      v-model="snackbar.show"
-      :color="snackbar.color"
-      location="top"
-      timeout="6000"
-      variant="tonal"
-    >
-      {{ snackbar.text }}
-    </v-snackbar>
   </div><!-- /.ig-page -->
 </template>
 
 <script lang="ts" setup>
+  import { errorMessage } from '@/utils/errorMessage'
   import { useRouter } from 'vue-router'
   import {
     biColumnOf, type BiRowQuery, fetchAllBiRows, fetchBiFacets, fetchBiRows,
@@ -568,10 +569,11 @@
   // 与「数据页」（pages/workStream）共用同一份实现
   import { useTaskStarter } from '@/composables/useTaskStarter'
   import { useUserStore } from '@/stores/user'
+  import { useAppStore } from '@/stores/app'
   // 与服务端**同一个**唯一键实现，用来预告「这份文件入库后是多少行」
   import { makeSyncKey } from '@/utils/biRowFields'
   // Excel 解析放在独立模块里（纯函数，能被 tsx 直接跑单测），页面只负责接线
-  import { describeExcelProblems, parseExcelSheet } from '@/utils/excelTable'
+  import { type ParsedExcelSheet, parseExcelSheet } from '@/utils/excelTable'
   import { canAct } from '@/utils/permissions'
   import { PRODUCT_FIELDS, type ProductField } from '@/utils/productFields'
   import { type ExportColumn, exportExcel, formatDatas } from '@/utils/utils'
@@ -626,6 +628,91 @@
   const fileInputRef = ref<{ click: () => void } | null>(null)
 
   /**
+   * 解析 / 上传的失败明细。
+   *
+   * 以前界面只有一句红字（或「详见控制台」），未匹配列连表头行号都没有，
+   * 用户没法把问题反馈给做表的人。这里直接拿 parseExcelSheet / uploadBiRows
+   * 已经返回的数据生成清单：顶部给一句分类汇总，明细可下载成 CSV。
+   * 不碰 Excel 解析核心逻辑。
+   */
+  interface FailureLine {
+    category: '未匹配列' | '重复列' | '解析失败' | '上传失败'
+    where: string
+    target: string
+    reason: string
+  }
+  const failureLines = ref<FailureLine[]>([])
+  const hasFailureList = computed(() => failureLines.value.length > 0)
+
+  function csvCell (value: unknown): string {
+    return `"${String(value ?? '').replace(/"/g, '""')}"`
+  }
+
+  function downloadFailureList () {
+    if (!hasFailureList.value) return
+    const rows = [
+      ['类别', '位置', '对象', '原因'],
+      ...failureLines.value.map(l => [l.category, l.where, l.target, l.reason]),
+    ]
+    const csv = rows.map(r => r.map(v => csvCell(v)).join(',')).join('\r\n')
+    const blob = new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `数据导入失败清单-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  /** 把 parseExcelSheet 的结果转成带表头行号的清单 + 一句分类汇总 */
+  function reportParseProblems (res: ParsedExcelSheet) {
+    const headerAt = `Excel 第 ${res.headerIndex + 1} 行（表头）`
+    const lines: FailureLine[] = []
+
+    if (res.columns.length === 0) {
+      lines.push({ category: '解析失败', where: headerAt, target: `识别到 ${res.headerHits} 个已知列名`, reason: '表头没有任何一列匹配到字段' })
+    } else if (res.rows.length === 0) {
+      lines.push({ category: '解析失败', where: headerAt, target: '', reason: '表头下没有数据行' })
+    }
+    for (const name of res.unmatched) {
+      lines.push({ category: '未匹配列', where: headerAt, target: name, reason: '列名未在字段清单中，整列数据不会入库' })
+    }
+    for (const name of res.duplicated) {
+      lines.push({ category: '重复列', where: headerAt, target: name, reason: '同一页面字段已有前一列，后出现的列被忽略' })
+    }
+    if (res.skippedEmptyRows > 0) {
+      lines.push({ category: '解析失败', where: '表头之后的数据行', target: '', reason: `${res.skippedEmptyRows} 行没有取到任何有效字段值，已跳过` })
+    }
+
+    failureLines.value = lines
+    const count = (category: FailureLine['category']) => lines.filter(l => l.category === category).length
+    const parts: string[] = []
+    if (count('解析失败')) parts.push(`解析失败 ${count('解析失败')} 项`)
+    if (count('未匹配列')) parts.push(`未匹配列 ${count('未匹配列')} 个`)
+    if (count('重复列')) parts.push(`重复列 ${count('重复列')} 个`)
+    fetchError.value = parts.length > 0 ? `${parts.join('、')}（表头第 ${res.headerIndex + 1} 行；明细见「下载失败清单」）` : ''
+  }
+
+  /** 上传结果里真正需要人工处理的三类：唯一键冲突 / 未入库列 / 写入失败 */
+  function reportUploadProblems (res: {
+    conflicts: { key: string, count: number }[]
+    unmappedColumns: string[]
+    failures: string[]
+  }) {
+    const lines: FailureLine[] = []
+    for (const c of res.conflicts) {
+      lines.push({ category: '上传失败', where: '唯一键', target: c.key, reason: `同键不同内容 ${c.count} 行，按先到者保留丢弃` })
+    }
+    for (const name of res.unmappedColumns) {
+      lines.push({ category: '上传失败', where: '字段映射', target: name, reason: '映射表里找不到真列，数据只进 data 快照' })
+    }
+    for (const [i, detail] of res.failures.entries()) {
+      lines.push({ category: '上传失败', where: `写入失败 ${i + 1}`, target: detail, reason: '写入 PocketBase 失败' })
+    }
+    failureLines.value = lines
+  }
+
+  /**
    * 筛选栏右侧「开启任务 / 上传附件」是否展开。
    *
    * 默认收起：这两块常显会把整条筛选栏撑成两行（筛选控件本身已经会换行），
@@ -643,6 +730,7 @@
   async function onFileChange (value: File | File[]) {
     const file = Array.isArray(value) ? value[0] : value
     fetchError.value = ''
+    failureLines.value = []
     pendingRows.value = []
     if (!file) return
 
@@ -650,11 +738,17 @@
     try {
       const res = parseExcelSheet(await file.arrayBuffer())
       pendingRows.value = res.rows
-      fetchError.value = describeExcelProblems(res)
+      reportParseProblems(res)
     } catch (error) {
       console.error('[setDatas] 解析 Excel 失败:', error)
       pendingRows.value = []
-      fetchError.value = `解析失败：${error instanceof Error ? error.message : String(error)}`
+      failureLines.value = [{
+        category: '解析失败',
+        where: '文件解析',
+        target: file.name,
+        reason: errorMessage(error),
+      }]
+      fetchError.value = `解析失败：${errorMessage(error)}（明细见「下载失败清单」）`
     } finally {
       loading.value = false
     }
@@ -692,6 +786,7 @@
   const colVisible = ref<Record<string, boolean>>({})
 
   const userStore = useUserStore()
+  const appStore = useAppStore()
 
   /** 提示与按钮的 title 共用一份，免得"按钮说的"和"点了之后弹的"对不上 */
   const NO_UPLOAD_TIP = '仅管理员可上传数据'
@@ -750,7 +845,7 @@
         rekey: snapshotRekey.value,
       })
     } catch (error) {
-      showMsg(error instanceof Error ? error.message : String(error), 'error')
+      appStore.notify(errorMessage(error), 'error')
     }
   }
 
@@ -763,7 +858,7 @@
    */
   async function openSnapshotDialog () {
     if (!canSnapshot.value) {
-      showMsg('只有超级管理员可以同步快照', 'warning')
+      appStore.notify('只有超级管理员可以同步快照', 'warning')
       return
     }
     snapshotSummary.value = null
@@ -777,7 +872,7 @@
   async function doSnapshot () {
     // 双保险：按钮已按权限/差异禁用，这里再拦一次（权限不能只靠"按钮点不到"保证）
     if (!canSnapshot.value) {
-      showMsg('只有超级管理员可以同步快照', 'warning')
+      appStore.notify('只有超级管理员可以同步快照', 'warning')
       return
     }
     snapshotting.value = true
@@ -792,7 +887,7 @@
       if (res.keyChanged > 0) parts.push(`重算唯一键 ${res.keyChanged} 行`)
       if (res.keyConflicts > 0) parts.push(`${res.keyConflicts} 行键冲突被跳过`)
       if (res.failed > 0) parts.push(`${res.failed} 行失败（明细见控制台）`)
-      showMsg(parts.join('，'), res.failed > 0 ? 'error' : 'success')
+      appStore.notify(parts.join('，'), res.failed > 0 ? 'error' : 'success')
       if (res.failures.length > 0) {
         console.warn('[setDatas] 快照同步失败明细:', res.failures)
       }
@@ -800,7 +895,7 @@
       await reload(true)
     } catch (error) {
       console.error('[setDatas] 同步快照失败:', error)
-      showMsg(error instanceof Error ? error.message : String(error), 'error')
+      appStore.notify(errorMessage(error), 'error')
     } finally {
       snapshotting.value = false
     }
@@ -827,7 +922,7 @@
   /** 打开确认框：先 dry-run 统计一次，把"将要删掉多少"摆出来再让人确认 */
   async function openPurgeDialog () {
     if (!canPurge.value) {
-      showMsg('只有超级管理员可以清空数据', 'warning')
+      appStore.notify('只有超级管理员可以清空数据', 'warning')
       return
     }
     purgeConfirmText.value = ''
@@ -837,14 +932,14 @@
       purgeSummary.value = await purgeBiData(true)
     } catch (error) {
       purgeDialog.value = false
-      showMsg(error instanceof Error ? error.message : String(error), 'error')
+      appStore.notify(errorMessage(error), 'error')
     }
   }
 
   async function doPurge () {
     // 双保险：按钮已经禁用/藏起来了，这里再拦一次（与 uploadDatas 同一套口径）
     if (!canPurge.value) {
-      showMsg('只有超级管理员可以清空数据', 'warning')
+      appStore.notify('只有超级管理员可以清空数据', 'warning')
       return
     }
     if (purgeConfirmText.value !== '清空') {
@@ -855,14 +950,14 @@
       const res = await purgeBiData(false)
       purgeDialog.value = false
       const touched = res.collections.filter(c => c.count > 0).length
-      showMsg(`已清空 ${touched} 个集合，共删除 ${res.totalDeleted} 条记录`, 'success')
+      appStore.notify(`已清空 ${touched} 个集合，共删除 ${res.totalDeleted} 条记录`, 'success')
       // 清完把表格置空：否则页面上还列着已经不存在的行
       rows.value = []
       rawRows.value = {}
       totalItems.value = 0
     } catch (error) {
       console.error('[setDatas] 清空失败:', error)
-      showMsg(error instanceof Error ? error.message : String(error), 'error')
+      appStore.notify(errorMessage(error), 'error')
     } finally {
       purging.value = false
     }
@@ -874,7 +969,7 @@
    */
   function openFilePicker () {
     if (!canUpload.value) {
-      showMsg(NO_UPLOAD_TIP, 'warning')
+      appStore.notify(NO_UPLOAD_TIP, 'warning')
       return
     }
     fileInputRef.value?.click()
@@ -916,7 +1011,7 @@
       await exportExcel(all.map(item => formatDatas(item)), '导出数据', exportColumns())
     } catch (error) {
       console.error('[setDatas] 导出失败:', error)
-      showMsg(`导出失败：${error instanceof Error ? error.message : String(error)}`, 'error')
+      appStore.notify(`导出失败：${errorMessage(error)}`, 'error')
     } finally {
       loading.value = false
     }
@@ -1379,7 +1474,7 @@
       rows.value = []
       rawRows.value = {}
       totalItems.value = 0
-      const raw = error instanceof Error ? error.message : String(error)
+      const raw = errorMessage(error)
       // 「连接被中断」这类错误原本只显示 Failed to fetch，看不出所以然。
       // PB 的日志里对应的是 `write tcp ... wsasend: An established connection was aborted` ——
       // 即服务端还在写响应时客户端把连接关了，通常是页面刷新 / HMR 打断了请求，重试即可。
@@ -1547,19 +1642,6 @@
     sortBy.value = first && col ? `${first.order === 'desc' ? '-' : ''}${col}` : ''
     void loadPage()
   }
-  /** 上传结果反馈。用 snackbar 而不是顶部那条 fetchError 文案：后者是 text-error（红字），
-   *  成功也显示成红的会被当成失败。 */
-  const snackbar = ref<{ show: boolean, text: string, color: 'success' | 'error' | 'warning' }>({
-    show: false,
-    text: '',
-    color: 'success',
-  })
-  // color 允许 warning：无权限、去重提示这类"不是失败但要让人注意"的情况要用它。
-  // 与 home.vue / mine.vue 的那份签名保持一致，免得同一类提示在三个页面显示成不同颜色。
-  function showMsg (text: string, color: 'success' | 'error' | 'warning' = 'success') {
-    snackbar.value = { show: true, text, color }
-  }
-
   /*
    * 「勾选数据行 → 开启任务」的实例。
    *
@@ -1570,7 +1652,7 @@
   const taskStarter = useTaskStarter({
     rows,
     rawRows,
-    showMsg,
+    showMsg: (text, color) => appStore.notify(text, color ?? 'info'),
     // 两个页面各存各的执行记录，互不覆盖
     runsKey: 'approval.setDatas.taskRuns',
     logTag: '[setDatas]',
@@ -1603,12 +1685,12 @@
   async function uploadDatas () {
     // 双保险：按钮已按权限禁用，这里再拦一次 —— 权限不能只靠"按钮点不到"来保证
     if (!canUpload.value) {
-      showMsg(NO_UPLOAD_TIP, 'warning')
+      appStore.notify(NO_UPLOAD_TIP, 'warning')
       return
     }
     const pending = pendingRows.value
     if (pending.length === 0) {
-      showMsg('没有可上传的数据，请先选择 Excel 文件', 'error')
+      appStore.notify('没有可上传的数据，请先选择 Excel 文件', 'error')
       return
     }
     uploading.value = true
@@ -1619,12 +1701,14 @@
       if (res.missingKey) parts.push(`跳过 ${res.missingKey} 行（无 SKU）`)
       if (res.conflictRows) parts.push(`同键冲突丢弃 ${res.conflictRows} 行`)
       const failed = res.failures.length
-      const failedTail = failed ? `；${failed} 条写入失败（详见控制台）` : ''
-      showMsg(
+      const detailCount = res.conflicts.length + res.unmappedColumns.length + failed
+      const failedTail = detailCount ? `；${detailCount} 项需处理（见「下载失败清单」）` : ''
+      appStore.notify(
         `已替换：${pending.length} 行 → 入库 ${res.unique} 行；${parts.join('，')}${failedTail}`,
-        failed ? 'error' : 'success',
+        detailCount ? 'error' : 'success',
       )
-      // 明细只进控制台：冲突键 / 未入库列 / 失败原因，都是排查用的
+      // 明细同时给界面和控制台：冲突键 / 未入库列 / 失败原因都要能查到
+      reportUploadProblems(res)
       if (res.conflicts.length > 0) console.warn('[setDatas] 唯一键冲突（同键不同内容）:', res.conflicts)
       if (res.unmappedColumns.length > 0) console.warn('[setDatas] 未入库的列:', res.unmappedColumns)
       if (failed) console.warn('[setDatas] 写入失败明细:', res.failures)
@@ -1639,7 +1723,13 @@
       await reload(true)
     } catch (error) {
       console.error('[setDatas] 上传失败:', error)
-      showMsg(error instanceof Error ? error.message : String(error), 'error')
+      failureLines.value = [{
+        category: '上传失败',
+        where: '上传请求',
+        target: attachment.value?.name ?? '',
+        reason: errorMessage(error),
+      }]
+      appStore.notify(`上传失败：${errorMessage(error)}（明细见「下载失败清单」）`, 'error')
     } finally {
       uploading.value = false
     }

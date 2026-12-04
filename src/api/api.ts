@@ -1,3 +1,5 @@
+import { devLog } from '@/utils/devLog'
+import { fetchWithTimeout } from '@/utils/fetchTimeout'
 import type { ApprovalOrder } from '@/types/approval'
 import pb from '@/pocketbase.ts'
 // 头像地址规则（同源路径 / 飞书签名 URL / 纯路径）只写在 utils/avatar，这里取首选地址
@@ -31,10 +33,10 @@ export function proxyAvatar (rawUrl?: string): string | undefined {
 }
 
 async function feishuGet<T = any> (path: string, label: string): Promise<T> {
-  console.log(`[${label}] 请求:`, path)
-  const res = await fetch(path, { method: 'GET' })
+  devLog(`[${label}] 请求:`, path)
+  const res = await fetchWithTimeout(path, { method: 'GET' })
   const data = await res.json()
-  console.log(`[${label}] 响应:`, data)
+  devLog(`[${label}] 响应:`, data)
   if (!res.ok) {
     throw new Error(`${label} 失败: HTTP ${res.status}`)
   }
@@ -83,7 +85,7 @@ export interface OrgTreeResponse {
 export async function resetPassword (email: string) {
   try {
     const res = await pb.collection('users').requestPasswordReset(email)
-    console.log('重置邮件已发送，请查收')
+    devLog('重置邮件已发送，请查收')
     return res
   } catch (error) {
     console.error('发送失败', error)
@@ -179,9 +181,10 @@ export async function fetchOrgTreeCache (): Promise<OrgTreeResponse> {
  * 仅点击"刷新组织架构"按钮时调用。
  */
 export async function refreshOrgTree (): Promise<OrgTreeResponse> {
-  const res = await fetch('/api/org-tree/refresh', { method: 'POST' })
+  const res = await fetchWithTimeout('/api/org-tree/refresh', { method: 'POST' })
   const data = await res.json()
-  console.log('[refreshOrgTree] 响应:', data)
+  console.log('refreshOrgTree', data)
+  devLog('[refreshOrgTree] 响应:', data)
   if (!res.ok) {
     throw new Error(`刷新失败: HTTP ${res.status}`)
   }
@@ -205,13 +208,13 @@ export interface SendCardParams {
  * POST /api/feishu/send-card
  */
 export async function sendFeishuCard (params: SendCardParams) {
-  const res = await fetch('/api/feishu/send-card', {
+  const res = await fetchWithTimeout('/api/feishu/send-card', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   })
   const data = await res.json()
-  console.log('[sendFeishuCard] 响应:', data)
+  devLog('[sendFeishuCard] 响应:', data)
   if (!res.ok) {
     throw new Error(`发送失败: HTTP ${res.status}`)
   }
@@ -242,7 +245,7 @@ async function getToken (ifNew: boolean) {
   if (!ifNew && token && tokenTime && Date.now() - Number.parseInt(tokenTime) < 3600 * 1000) {
     return token
   }
-  const tokenRes = await fetch('/api/bi/token', {
+  const tokenRes = await fetchWithTimeout('/api/bi/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
   }).then((res: Response) => res.json())
@@ -368,7 +371,7 @@ export async function uploadBiRows (
     qs.set('prune', '1')
   }
   const suffix = qs.toString() ? `?${qs}` : ''
-  const res = await fetch(`/api/bi/upload${suffix}`, {
+  const res = await fetchWithTimeout(`/api/bi/upload${suffix}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rows, componentId: opts.componentId }),
@@ -410,7 +413,7 @@ export interface PurgeSummary {
  *    `dryRun = true` 只统计条数，用于在确认框里先显示"将要删除多少"。
  */
 export async function purgeBiData (dryRun = false): Promise<PurgeSummary> {
-  const res = await fetch(`/api/bi/purge${dryRun ? '?dryRun=1' : ''}`, {
+  const res = await fetchWithTimeout(`/api/bi/purge${dryRun ? '?dryRun=1' : ''}`, {
     method: 'POST',
     headers: { Authorization: pb.authStore.token },
   })
@@ -501,7 +504,7 @@ export async function syncBiSnapshots (
   if (opts.rekey) {
     qs.set('rekey', '1')
   }
-  const res = await fetch(`/api/bi/snapshot${qs.toString() ? `?${qs}` : ''}`, {
+  const res = await fetchWithTimeout(`/api/bi/snapshot${qs.toString() ? `?${qs}` : ''}`, {
     method: 'POST',
     headers: { Authorization: pb.authStore.token },
   })
@@ -541,7 +544,7 @@ export interface DeleteOrderSummary {
  *    前端删不掉也不该删：`approval_chain` 的 deleteRule 是空的（只有管理员能删）。
  */
 export async function deleteApprovalOrder (id: string): Promise<DeleteOrderSummary> {
-  const res = await fetch(`/api/approval/order?id=${encodeURIComponent(id)}`, {
+  const res = await fetchWithTimeout(`/api/approval/order?id=${encodeURIComponent(id)}`, {
     method: 'DELETE',
     headers: { Authorization: pb.authStore.token },
   })
@@ -590,7 +593,7 @@ export async function deleteOrdersByScope (scope: OrderDeleteScope, dryRun = fal
   if (dryRun) {
     qs.set('dryRun', '1')
   }
-  const res = await fetch(`/api/approval/orders?${qs}`, {
+  const res = await fetchWithTimeout(`/api/approval/orders?${qs}`, {
     method: 'DELETE',
     headers: { Authorization: pb.authStore.token },
   })
@@ -634,7 +637,7 @@ export interface MineOrdersResult {
  *    服务端拿这个 token 去问 PB"你是谁"，前端传什么身份都不作数。
  */
 export async function fetchMineOrders (tab: MineOrderTab): Promise<MineOrdersResult> {
-  const res = await fetch(`/api/mine/orders?tab=${encodeURIComponent(tab)}`, {
+  const res = await fetchWithTimeout(`/api/mine/orders?tab=${encodeURIComponent(tab)}`, {
     headers: { Authorization: pb.authStore.token },
   })
   const payload = await res.json().catch(() => null)
@@ -714,7 +717,7 @@ export async function fetchBiFacets (
   columns: string[],
 ): Promise<Record<string, string[]>> {
   const qs = new URLSearchParams({ componentId, columns: columns.join(',') })
-  const res = await fetch(`/api/bi/facets?${qs}`)
+  const res = await fetchWithTimeout(`/api/bi/facets?${qs}`)
   const payload = await res.json().catch(() => null)
   if (!res.ok || !payload || payload.code !== 0) {
     throw new Error(payload?.msg || `读取筛选选项失败：HTTP ${res.status}`)
@@ -727,11 +730,11 @@ export async function getDashbordDatas (
   parameters: AnalysisParam[] = [],
 ): Promise<Record<string, unknown>[]> {
   const token = await getToken(false)
-  console.log(token)
+  devLog(token)
   const all: Record<string, unknown>[] = []
   let pageIndex = 1
   for (; ;) {
-    const res: { code: number, errorMsg?: string, message?: string, data?: BiComponentData } = await fetch(
+    const res: { code: number, errorMsg?: string, message?: string, data?: BiComponentData } = await fetchWithTimeout(
       `${base}/api/public/analysis/v1/component/data`,
       {
         method: 'POST',
@@ -801,10 +804,10 @@ export interface YiyanData {
  */
 export async function getWord (): Promise<YiyanData | undefined> {
   try {
-    const res = await fetch('/api/word', { method: 'POST' })
+    const res = await fetchWithTimeout('/api/word', { method: 'POST' })
     return await res.json()
   } catch (error) {
-    console.log(error)
+    devLog(error)
   }
 }
 
@@ -873,7 +876,7 @@ export interface ReminderLogPayload {
 
 /** 读执行日志（「提醒设置」页的「执行日志」板块） */
 export async function fetchReminderLog (): Promise<ReminderLogPayload> {
-  const res = await fetch('/api/reminders/log')
+  const res = await fetchWithTimeout('/api/reminders/log')
   const payload = await res.json().catch(() => null)
   if (!res.ok || !payload || payload.code !== 0) {
     throw new Error(payload?.msg || `读取执行日志失败：HTTP ${res.status}`)
@@ -888,7 +891,7 @@ export async function fetchReminderLog (): Promise<ReminderLogPayload> {
  * 不带的话它和外部 cron 的记录长得一样，会被误读成"定时任务自己跑过"。
  */
 export async function runReminderOnce (): Promise<Partial<ReminderRunEntry>> {
-  const res = await fetch('/api/reminders/run?src=manual', { method: 'POST' })
+  const res = await fetchWithTimeout('/api/reminders/run?src=manual', { method: 'POST' })
   const payload = await res.json().catch(() => null)
   if (!res.ok || !payload || payload.code !== 0) {
     throw new Error(payload?.msg || `试算失败：HTTP ${res.status}`)

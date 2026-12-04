@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 import type { ApprovalChainItem, ApprovalFlow, ApprovalOrder } from '../src/types/approval'
 import { isFlowRef } from '../src/types/approval'
 /*
@@ -127,11 +128,11 @@ async function readAllOrders (): Promise<ApprovalOrder[]> {
     url.searchParams.set('sort', '-created')
     // 与 getApprovalOrder 一致：expand 要写字段名 relation（写集合名会被静默忽略）
     url.searchParams.set('expand', 'relation')
-    const res = await fetch(url.toString(), { headers: { Authorization: token } })
+    const res = await fetchWithTimeout(url.toString(), { headers: { Authorization: token } })
     if (!res.ok) {
       throw new Error(`读取审批单失败：HTTP ${res.status}`)
     }
-    const body: { items?: ApprovalOrder[], totalPages?: number } = await res.json()
+    const body = await res.json() as { items?: ApprovalOrder[], totalPages?: number }
     out.push(...(body.items ?? []))
     if (page >= (body.totalPages ?? 1)) {
       break
@@ -169,11 +170,11 @@ async function materializeFlowRefs (orders: ApprovalOrder[]): Promise<ApprovalOr
     // id 是 PB 自产的 15 位记录 id，防御转义只为不信任任何拼接值
     const filter = ids.slice(i, i + 80).map(id => `id='${id.replace(/'/g, String.raw`\'`)}'`).join('||')
     url.searchParams.set('filter', filter)
-    const res = await fetch(url.toString(), { headers: { Authorization: token } })
+    const res = await fetchWithTimeout(url.toString(), { headers: { Authorization: token } })
     if (!res.ok) {
       throw new Error(`读取流程快照失败：HTTP ${res.status}`)
     }
-    const body: { items?: Array<{ id: string, flow: unknown }> } = await res.json()
+    const body = await res.json() as { items?: Array<{ id: string, flow: unknown }> }
     for (const row of body.items ?? []) {
       if (Array.isArray(row.flow)) {
         flows.set(row.id, row.flow as ApprovalFlow)

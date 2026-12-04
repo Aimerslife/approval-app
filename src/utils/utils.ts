@@ -1,3 +1,4 @@
+import { devLog } from './devLog'
 import dayjs from 'dayjs'
 import duration from 'dayjs/plugin/duration'
 import relativeTime from 'dayjs/plugin/relativeTime'
@@ -170,7 +171,7 @@ export { formatDatas, formatNumber, parseFormattedNumber, shareValueText, trimTe
 
 export async function generateApprovalChain () {
   const res = await getApprovalFirstByFilter(`name="测试模板"`)
-  console.log(res)
+  devLog(res)
   // flow 是唯一事实源：模板没配流程就不建单，避免生成结构不完整的审批单
   const flow = res?.chain?.flow
   if (!flow?.length) {
@@ -203,6 +204,6 @@ export async function generateApprovalChain () {
     branchTerminal: renameBranchTerminalKeys(compactBranchTerminal(branchTerminalMapOf(res?.chain)), compact.branchIdMap),
     decisions: [],
   })
-  console.log(res2)
+  devLog(res2)
   return res2
 }

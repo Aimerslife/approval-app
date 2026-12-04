@@ -5,6 +5,7 @@
     <header class="ig-header ig-header--dense">
       <div class="ig-header-main">
         <div class="ig-hero-line" />
+
         <div class="d-flex gap-3 align-center">
           <h1 class="ig-title ig-title--sm">责任<span class="ig-hl">审批</span></h1>
           <span class="ig-eyebrow"><span class="ig-pulse" />独立审批</span>
@@ -45,6 +46,75 @@
         </nav>
       </div>
     </header>
+
+    <!--
+     * 责任划分摊责面板（表格前面）：角色设置页维护的那份《呆滞库存管理制度 · 责任归属与标准》
+     * （数据同弹窗开头那块与表格列，共用全局缓存 store；读失败静默不显示）。
+     * 默认收起只留一行摘要，展开看全部规则的各部门摊责比率（按类别分节，比率降序）。
+    -->
+    <div class="sj-resp px-4 pt-3 mb-2">
+      <v-sheet class="sj-panel pa-4">
+        <button
+          class="sj-resp-head"
+          type="button"
+          @click="respOpen = !respOpen"
+        >
+          <v-icon color="primary" size="16">mdi-chart-donut</v-icon>
+
+          <span class="text-[13px] font-bold">责任划分 · 呆滞库存摊责比率</span>
+
+          <span class="text-[12px] text-medium-emphasis">
+            {{ respRows.length }} 条规则 · 数据来源：角色设置 → 责任划分
+          </span>
+
+          <v-spacer />
+
+          <span class="text-[11px] text-medium-emphasis">{{ respOpen ? '收起' : '展开' }}</span>
+          <v-icon size="16">{{ respOpen ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+        </button>
+
+        <v-expand-transition>
+          <div v-if="respOpen" class="pt-3">
+            <!-- 没拉到规则时给一句话（读失败 / 库里没数据），别让展开后一片空白 -->
+            <div v-if="respRows.length === 0" class="text-[12px] text-medium-emphasis">
+              暂无责任划分规则；请在「角色设置 → 责任划分」里维护
+            </div>
+
+            <div v-for="(cat, ci) in respGrouped" :key="cat.category" :class="{ 'mt-4': ci > 0 }">
+              <div class="d-flex align-center ga-2 mb-2">
+                <v-chip color="info" label size="x-small" variant="tonal">{{ cat.category || '未分类' }}</v-chip>
+                <v-divider />
+              </div>
+
+              <div v-for="r in cat.rows" :key="`${r.reason}-${r.idx}`" class="sj-resp-row d-flex align-center ga-2 py-1">
+                <div class="sj-resp-reason text-[12px]">{{ r.reason }}</div>
+
+                <div class="d-flex flex-wrap ga-1">
+                  <v-chip
+                    v-for="[dept, ratio] in r.entries"
+                    :key="dept"
+                    color="primary"
+                    label
+                    size="x-small"
+                    variant="tonal"
+                  >
+                    {{ dept }} {{ formatRatio(ratio) }}
+                  </v-chip>
+                </div>
+                <!-- 「按归属部门各担 100%」（合计 > 100%）给个标记：读表时一眼分清两种口径 -->
+                <v-chip
+                  v-if="r.multi"
+                  color="warning"
+                  label
+                  size="x-small"
+                  variant="tonal"
+                >各担 100%</v-chip>
+              </div>
+            </div>
+          </div>
+        </v-expand-transition>
+      </v-sheet>
+    </div>
 
     <!-- 表格面板：ig 卡片表面（表面色/描边/圆角/投影走 --ig-* 令牌，暗色自适应） -->
     <div class="sj-body px-4 pb-3">
@@ -131,6 +201,12 @@
             </div>
 
             <span v-else class="text-[11px] text-medium-emphasis">{{ item.prevEmptyText }}</span>
+          </template>
+
+          <!-- 责任划分列：本单最新原因决策对应的摊责句子（悬浮看全句；没配规则/没选原因 → '—'） -->
+          <template #item.respText="{ item }">
+            <span v-if="item.respText" :title="item.respText">{{ item.respText }}</span>
+            <span v-else class="text-medium-emphasis">—</span>
           </template>
 
           <template #item.progress="{ item }">
@@ -224,7 +300,7 @@
       </v-sheet>
     </div>
 
-    <!-- 办理弹窗 / 结论详情弹窗 / 全局提示：挂在 ig-page 根下，不参与表格滚动区的 flex 高度分配 -->
+    <!-- 办理弹窗 / 结论详情弹窗：挂在 ig-page 根下，不参与表格滚动区的 flex 高度分配 -->
     <v-dialog v-model="dialog" max-width="440" :persistent="submitting">
       <!-- scrollable：与详情弹窗同款骨架 —— 责任划分 + 历史 + 表单叠起来，小屏会顶出视口 -->
       <v-card v-if="activeRow" scrollable>
@@ -278,17 +354,6 @@
           </div>
 
           <div v-else class="text-[12px] text-medium-emphasis mb-3">{{ activeRow.prevEmptyText }}</div>
-
-          <!-- 超管代批提示：结论记到未提交成员名下，意见里会标注真正的办理人 -->
-          <v-alert
-            v-if="activeRow.canOverride && !activeRow.canHandle"
-            class="mb-3"
-            density="compact"
-            type="warning"
-            variant="tonal"
-          >
-            超级管理员代批：结论将记到 {{ activeRow.pendingMembers.length }} 位未提交成员名下（意见里会标注代批人）
-          </v-alert>
 
           <div class="d-flex align-start ga-3 my-2">
             <div class="field-label mt-1">审批结论</div>
@@ -393,10 +458,6 @@
         </v-card-text>
       </v-card>
     </v-dialog>
-
-    <v-snackbar v-model="tip.show" :color="tip.color" location="top" timeout="3000">
-      {{ tip.text }}
-    </v-snackbar>
   </div>
 </template>
 
@@ -407,7 +468,10 @@
   // 展开行复用审批抽屉同款产品数据表格（同一份字段设置/高亮偏好，用户在两处看到的字段口径一致）
   import GoodsInfo from '@/components/GoodsInfo.vue'
   import { useIndependentSubmit } from '@/composables/useNodeSubmit'
+  import { useAppStore } from '@/stores/app'
   import { usePendingStore } from '@/stores/pending'
+  // 责任划分规则的全局缓存（表格「责任划分」列与办理弹窗共用同一份规则；进场拉一次）
+  import { useResponsibilityStore } from '@/stores/responsibility'
   import { useUserStore } from '@/stores/user'
   import {
     type ApprovalChainItem,
@@ -424,13 +488,13 @@
   import { flowContextOfOrder } from '@/utils/approvalFlow'
   // 审批结论语义色：全站唯一实现在 utils/approvalResultColor（与办理表单、时间线同口径）
   import { approvalResultColor } from '@/utils/approvalResultColor'
-  import { getApprovalOrder, loadResponsibilities } from '@/utils/collection'
+  import { getApprovalOrder } from '@/utils/collection'
   // 侧边栏「责任审批」角标的计数（与页面 todo 档同口径的只数版）
   import { countIndependentTodo } from '@/utils/independentTodo'
   // 动作权限：管理员以上（approval:manageAll）看所有独立审批环
   import { canAct } from '@/utils/permissions'
   // 责任划分：办理弹窗开头按本单原因显示各部门承担比率（规则维护入口在角色设置页）
-  import { formatRatio, type ResponsibilityRow } from '@/utils/responsibility'
+  import { formatRatio, type ResponsibilityRow, responsibilityRowOf, responsibilitySum } from '@/utils/responsibility'
   // 日期格式化：与 mine / home 表格同一份实现，别各写各的
   import { formatDate } from '@/utils/utils'
 
@@ -473,6 +537,8 @@
     lastGroup: { step: string, entries: HistoryEntry[] }
     /** 没有任何已提交结论时的占位文案 */
     prevEmptyText: string
+    /** 责任划分：本单最新原因决策对应的摊责句子（没选原因 / 规则表没配 → ''，显示 '—'） */
+    respText: string
     /** 进度文案（已提交人数） */
     progress: string
     /** 已提交占比 0~100（进度条用；成员为空时兜底 0 防除零） */
@@ -492,6 +558,7 @@
   }
 
   const userStore = useUserStore()
+  const appStore = useAppStore()
   // 侧边栏「责任审批」角标：load() 后回写最新的待办数（登录时 App.vue 已算过一次）
   const pending = usePendingStore()
   /** 跳主审批单办理页：?order_no= 与 home/mine、飞书深链同一 query 口径 */
@@ -577,6 +644,8 @@
     { title: '单号', key: 'orderNo', sortable: false },
     { title: '独立审批', key: 'title', sortable: false },
     { title: '审批结论', key: 'history', sortable: false },
+    // 责任划分：本单最新原因决策对应的各部门摊责（与办理弹窗开头那块同一份实现）
+    { title: '责任划分', key: 'respText', sortable: false },
     { title: '进度', key: 'progress', sortable: false, align: 'center' as const },
     { title: '状态', key: 'statusChip', sortable: false },
     { title: '操作', key: 'action', sortable: false, align: 'center' as const },
@@ -645,11 +714,13 @@
          *   · 单环节模式 = 同环全员已提交的（含我自己的，进度视图里本人结论同样算信息）。
          * 结构化成 history 数组，表格与弹窗各自组版式（着色用 radioColorOf）。
          */
-        const toEntry = (h: { name?: string, result?: string, resultLabel?: string, opinion?: string }): HistoryEntry => ({
+        const toEntry = (h: { name?: string, result?: string, resultLabel?: string, opinion?: string, at?: string }): HistoryEntry => ({
           name: h.name ?? '—',
           result: h.result ?? '',
           label: h.resultLabel || (h.result ? approvalResultLabel(h.result) : '—'),
           opinion: h.opinion?.trim() ?? '',
+          // handled 派生数据把办理时间放在 at（见 types/approval 的 SubApprovalState），传给历史列表展示
+          handled_at: h.at ?? '',
         })
         const history: Array<{ step: string, entries: HistoryEntry[] }> = []
         // 这一环在环序列里的位置（前面环节的全员结论要进 history；空结论占位文案也按它分叉）
@@ -720,6 +791,8 @@
           stepId: step?.id ?? state.nodeId,
           options: stepOptions?.length ? stepOptions : [...INDEPENDENT_DEFAULT_OPTIONS],
           prevEmptyText,
+          // 责任划分：本单最新原因决策 → 摊责句子（与办理弹窗开头那块同一份实现；空 = 表格显示 '—'）
+          respText: respStore.sentenceOf(order),
           history,
           lastGroup: history.at(-1) ?? { step: '', entries: [] },
           progress: `${doneCount}/${total}`,
@@ -793,9 +866,7 @@
     } catch (error) {
       console.error('[singleJudge] 加载独立审批失败:', error)
       loadError.value = true
-      tip.text = '加载失败，请稍后重试'
-      tip.color = 'error'
-      tip.show = true
+      appStore.notify('加载失败，请稍后重试', 'error')
     } finally {
       loading.value = false
     }
@@ -809,33 +880,25 @@
   const activeOrder = ref<ApprovalOrder | null>(null)
   const form = reactive({ result: '', opinion: '' })
 
-  /* ---------------- 责任划分（弹窗开头显示） ---------------- */
+  /* ---------------- 责任划分（表格列 / 弹窗开头 / 摊责面板共用） ---------------- */
 
-  /** 责任划分清单：维护表为准（空表回落文件默认 24 条）；读失败就静默，弹窗不显示该块 */
-  const respRows = ref<ResponsibilityRow[]>([])
-  async function loadRespRows () {
-    try {
-      respRows.value = (await loadResponsibilities()).rows
-    } catch (error) {
-      console.error('[singleJudge] 责任划分清单读取失败:', error)
-    }
-  }
+  /**
+   * 责任划分规则：走全局缓存 store（谁先进场谁拉一次，多页共用同一份）。
+   * 本地 ref 保留为 store.rows 的引用 —— 表格列 / 弹窗 / 摊责面板三处消费方零改动。
+   */
+  const respStore = useResponsibilityStore()
+  void respStore.ensure()
+  const respRows = computed<ResponsibilityRow[]>(() => respStore.rows)
 
   /**
    * 本单最新一次原因决策对应的责任划分规则（办理弹窗开头显示）。
-   * 原因键同源：办理选项叶子写入 extra.reason 的值 = REASON_OPTIONS 的值 = 规则表的 reason 键，
-   * 决策倒序取最近一次（原因可能在多环里被改选，以最新为准）。
+   * 走 utils 的 responsibilityRowOf：决策倒序取最近一次原因（老表单 extra.reason /
+   * 选项树 extra.option_text 双形态，见 decisionReasonOf）+ 归一化匹配（findRowByReason）。
    * 没选过原因 / 规则表里没配 → 返回 null，弹窗就不显示这块。
    */
-  const activeResp = computed<ResponsibilityRow | null>(() => {
-    const decisions = activeOrder.value?.chain?.decisions ?? []
-    for (let i = decisions.length - 1; i >= 0; i--) {
-      const reason = String(decisions[i]?.extra?.reason ?? '').trim()
-      if (!reason) continue
-      return respRows.value.find(r => r.reason === reason) ?? null
-    }
-    return null
-  })
+  const activeResp = computed<ResponsibilityRow | null>(() =>
+    responsibilityRowOf(activeOrder.value, respRows.value),
+  )
 
   /**
    * 责任划分 chips 的展示顺序：按承担比率降序摆（ratios 值 0~1），
@@ -846,24 +909,43 @@
     Object.entries(activeResp.value?.ratios ?? {}).sort((a, b) => b[1] - a[1]),
   )
 
-  const tip = reactive({ show: false, text: '', color: 'success' })
-  function showToast (text: string, color: string) {
-    tip.text = text
-    tip.color = color
-    tip.show = true
-  }
+  /* ---------------- 责任划分摊责面板（表格前面） ---------------- */
+
+  /** 面板展开开关：默认收起，只留一行摘要（表格仍是页面主角） */
+  const respOpen = ref(false)
+
+  /**
+   * 全部规则按「原因类别」分节，供摊责面板逐条展示：
+   *   · 每条规则的部门比率按降序摆（与弹窗开头那块同一口径，谁承担大头一眼见）；
+   *   · 同名规则合法共存（制度表外观专利侵权就有两行），key 带原始行索引保唯一；
+   *   · 合计 > 1 的行标「各担 100%」（responsibilitySum 口径，与角色设置页的说明一致）。
+   */
+  const respGrouped = computed(() => {
+    const groups = new Map<string, Array<{ reason: string, idx: number, entries: Array<[string, number]>, multi: boolean }>>()
+    for (const [idx, r] of respRows.value.entries()) {
+      // eslint-disable-next-line unicorn/no-array-sort -- TS lib 未到 ES2023（无 toSorted）；Object.entries 每次返回新数组，原地排序不碰外部状态
+      const entries = Object.entries(r.ratios ?? {}).sort((a: [string, number], b: [string, number]) => b[1] - a[1]) as Array<[string, number]>
+      const item = { reason: r.reason, idx, entries, multi: responsibilitySum(r) > 1 }
+      const key = r.category || ''
+      const bucket = groups.get(key)
+      if (bucket) bucket.push(item)
+      else groups.set(key, [item])
+    }
+    return [...groups.entries()].map(([category, rows]) => ({ category, rows }))
+  })
 
   const { submitIndependent, submitting } = useIndependentSubmit({
     order: activeOrder,
     onUpdated: () => {
       void load()
     },
-    onMessage: (text, color) => showToast(text, color),
+    onMessage: (text, color) => appStore.notify(text, color),
   })
 
   function openDialog (row: JudgeRow) {
     activeRow.value = row
     activeOrder.value = ordersById.get(row.orderId) ?? null
+    // 结论默认选中第一个选项（打开即可直接提交；办理人仍可改选）
     form.result = row.options[0] ?? ''
     form.opinion = ''
     dialog.value = true
@@ -882,7 +964,12 @@
 
   async function submit () {
     const row = activeRow.value
-    if (!row || !form.result) return
+    if (!row) return
+    // 没选结论就不发请求；提交按钮平时已禁用，这里兜住其它触发路径并给出可见提示
+    if (!form.result) {
+      appStore.notify('请选择审批结论后再提交', 'warning')
+      return
+    }
     await submitIndependent({
       // nodeId = decisions.stepId（简单模式是节点 id、子流程是组合 id，派生时已对齐）
       nodeId: row.stepId,
@@ -904,8 +991,6 @@
 
   onMounted(() => {
     void load()
-    // 责任划分规则很少变，进场拉一次即可（不再随每次 load()/提交重拉）；失败只影响弹窗开头那块，不拦办理
-    void loadRespRows()
   })
 </script>
 
@@ -1056,5 +1141,36 @@
 /* 压掉 GoodsInfo 根的 mb-8（弹窗场景的底部留白）——行内展开已有 td 的 padding-bottom */
 .sj-expand-goods {
   margin-bottom: 0;
+}
+
+/*
+ * 责任划分摊责面板（表格前面）：
+ *   · 头部整行可点（button 重置样式），hover 出浅底反馈；
+ *   · 原因列定宽折行，比率 chips 紧随其后，行与行之间用主题描边色分隔。
+ */
+.sj-resp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.15s;
+}
+
+.sj-resp-head:hover {
+  background-color: rgba(var(--v-theme-primary), 0.04);
+}
+
+.sj-resp-row + .sj-resp-row {
+  border-top: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.sj-resp-reason {
+  flex: 0 0 240px;
+  color: rgba(var(--v-theme-on-surface), 0.85);
 }
 </style>

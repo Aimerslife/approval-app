@@ -35,9 +35,21 @@
   --ig-primary-rgb: 16, 85, 201;
 
   /* ---- 背景合成（网格线与光晕各留一个变量，暗色主题覆盖用） ---- */
-  --ig-grid-color: rgba(16, 85, 201, 0.045);
+  /* 点阵形态按用户样张逐像素实测：2px 圆点 / 中心间距 26px / 正方形对齐。
+   * 点色不能照抄样张的 #ececec —— 那是画在纯白底上的；应用底色 --ig-bg 是
+   * #f7f8fc（亮度几乎相同），照抄会完全融底看不见，这里加深一档保证可见 */
+  --ig-grid-color: #d3d8e3;
+  --ig-grid-size: 26px;
+  --ig-grid-dot: 1px; /* 圆点半径：1px 半径 = 2px 直径 */
   --ig-glow-1: rgba(16, 85, 201, 0.1);
   --ig-glow-2: rgba(8, 145, 178, 0.08);
+  /* 径向水洗层（口径 2026-12-01 用户指定：左下角白 → 右上角蓝靛，且**白端必须盖住圆点**）：
+   * 水洗层画在背景合成**最上层**（层序见下方 .ig-grid-bg 块）——左下角不透明白直接罩住
+   * 点阵；右上角换成半透明蓝靛，点阵从色层下透出。--ig-wash-to 必须保持 rgba 半透明形态，
+   * 不能改回 color-mix 掺 --ig-bg（不透明色会把右上角的圆点一并盖掉）。
+   * 两端留变量是给暗色主题覆盖 —— 暗色下左下角不能撒白 */
+  --ig-wash-from: #ffffff;
+  --ig-wash-to: rgba(var(--ig-primary-rgb), 0.18);
 
   /* ---- 数据系列色（手册 §3.3：跨页语义色，不随主题/换肤改动） ---- */
   --ig-series-1: #6366f1;
@@ -59,7 +71,6 @@
   --ig-radius-lg: 18px;
   --ig-shadow: 0 14px 34px -20px rgba(26, 34, 51, 0.2);
   --ig-shadow-nav: 0 8px 24px -16px rgba(26, 34, 51, 0.25);
-  --ig-grid-size: 46px;
   --ig-grid-alpha: 0.045;
   --ig-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
@@ -83,9 +94,14 @@
   --ig-line-rgb: 38, 45, 61;
   --ig-primary-rgb: 76, 132, 255;
 
-  --ig-grid-color: rgba(76, 132, 255, 0.05);
+  /* 暗色点阵：深底上用半透明浅蓝点（样张是白底浅灰点，暗色等比换算） */
+  --ig-grid-color: rgba(147, 161, 197, 0.16);
   --ig-glow-1: rgba(76, 132, 255, 0.08);
   --ig-glow-2: rgba(8, 145, 178, 0.07);
+  /* 暗色不撒白：左下角回落到底色本身（同样不透明，盖住暗色点阵），
+   * 右上角用半透明主题蓝加深（点阵透出） */
+  --ig-wash-from: #10131b;
+  --ig-wash-to: rgba(var(--ig-primary-rgb), 0.22);
 
   --ig-shadow: 0 14px 34px -20px rgba(0, 0, 0, 0.6);
   --ig-shadow-nav: 0 8px 24px -16px rgba(0, 0, 0, 0.65);
@@ -105,10 +121,36 @@
 .ig-page {
   background-color: var(--ig-bg);
   background-image:
+    /* 径向水洗层在**最上层**（列表越靠前越靠上）：圆心 100% 100% = 左下角，半径拉到
+     * 对角。白色硬持到 45%（≈ 对角射线一半，覆盖近半幅背景），这段不透明白直接罩住
+     * 下层的圆点；之后平滑衰减，到右上角以半透明蓝靛压色，点阵从色层下透出
+     * （口径 2026-12-01 用户指定：白区约占一半且盖点、蓝靛端露点） */
+    radial-gradient(
+      160% 160% at 100% 100%,
+      var(--ig-wash-from) 0%,
+      var(--ig-wash-from) 45%,
+      color-mix(in srgb, var(--ig-wash-to) 55%, transparent) 72%,
+      var(--ig-wash-to) 100%
+    ),
+    /* 光晕画在水洗层下面，只在其半透明区隐约参与叠加 */
     radial-gradient(560px 300px at 8% -60px, var(--ig-glow-1), transparent 70%),
     radial-gradient(620px 340px at 96% 0, var(--ig-glow-2), transparent 70%),
-    repeating-linear-gradient(0deg, var(--ig-grid-color) 0 1px, transparent 1px var(--ig-grid-size)),
-    repeating-linear-gradient(90deg, var(--ig-grid-color) 0 1px, transparent 1px var(--ig-grid-size));
+    /* 点阵纹路沉底：左下角被不透明白端盖住、右上角透过半透明蓝靛隐约可见。
+     * 口径按用户样张逐像素实测：直径 2px 圆点、中心间距 26px、正方形对齐 */
+    radial-gradient(circle, var(--ig-grid-color) var(--ig-grid-dot), transparent calc(var(--ig-grid-dot) + 0.5px));
+  /* 前三层满绘自适应元素尺寸；点阵按 --ig-grid-size 平铺 */
+  background-size:
+    auto,
+    auto,
+    auto,
+    var(--ig-grid-size) var(--ig-grid-size);
+  /*
+   * ⚠️ 必须显式写 repeat：Vuetify 全局 reset 给 `* { background-repeat: no-repeat }`
+   * （node_modules/vuetify/lib/styles/generic/_reset.scss），不写的话「平铺」语义
+   * 被改成「只画一枚」——点阵缩成左上角一个点，表现为"看不到点阵"。
+   * 只有最后一层（点阵）要平铺；水洗与光晕层各画满一层即可 no-repeat。
+   */
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
 }
 
 body.ig-grid-bg {
@@ -617,6 +659,16 @@ body.ig-grid-bg {
 }
 
 /* ---- 菜单 / 下拉浮层（v-menu、v-select、v-autocomplete、v-combobox 共用） ---- */
+/*
+ * 外层浮层容器（.v-overlay__content）必须与下面的内层 .v-list 同一个圆角：
+ * Vuetify 给它默认 4px + overflow:hidden + 阴影 —— 内层被我们改成 12px 后，
+ * 阴影按外层 4px 画、边框按内层 12px 画，下拉角上出现"两层圆角"（实测反馈）。
+ * 这里对齐成 12px，阴影与边框走同一条曲线。
+ */
+.v-menu > .v-overlay__content {
+  border-radius: 12px;
+}
+
 .v-menu > .v-overlay__content > .v-list,
 .v-menu > .v-overlay__content > .v-card,
 .v-menu > .v-overlay__content > .v-sheet {
@@ -648,6 +700,31 @@ body.ig-grid-bg {
 .v-table,
 .v-data-table {
   --v-border-color: var(--ig-line-rgb);
+}
+
+/*
+ * 表格底色渐变（全站所有界面）：左下角白、沿径向向右上角加深。
+ *
+ * 表面底色画在 .v-table 根上（Vuetify 的 .v-data-table 根同时挂着 v-table 类，
+ * 数据表/普通表一处全收）：径向渐变叠 surface，圆心在左下角（100% 100% = CSS 坐标
+ * 左下），0% 处纯透明直接露出 surface 的白底，往右上角方向平滑加深到 0.22。
+ * 色源用 --ig-line-rgb（跟着浅/暗主题走，与行分割线同一令牌）；
+ * 暗色主题左下角同样露 surface 底（不撒白，与页面水洗层同一口径）。
+ * 行、表头默认透明或自带不透明底（fixed 表头 th 是 surface-2 实底），
+ * 渐变只从行间的缝隙透出来，不干扰文字与悬停色。
+ */
+.v-table {
+  background:
+    radial-gradient(
+      160% 160% at 100% 100%,
+      rgba(var(--ig-line-rgb), 0) 0%,
+      rgba(var(--ig-line-rgb), 0.04) 55%,
+      rgba(var(--ig-line-rgb), 0.07) 100%
+    ),
+    rgb(var(--v-theme-surface));
+  /* 显式顶掉 Vuetify reset 的 `* { background-repeat: no-repeat }`：
+   * 渐变层须铺满整个元素（单层满绘即 no-repeat，但要写出来防继承环境变化） */
+  background-repeat: no-repeat;
 }
 
 /*

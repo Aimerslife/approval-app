@@ -652,20 +652,13 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar
-      v-model="snackbar"
-      :color="color"
-      location="top"
-      :prepend-icon="`${color === 'success' ? 'mdi-check' : 'mdi-alert-circle-outline'}`"
-      timeout="1500"
-      variant="outlined"
-    >
-      {{ text }}
-    </v-snackbar>
   </v-container>
 </template>
 
 <script lang="ts" setup>
+  import { useAppStore } from '@/stores/app'
+  import { errorMessage } from '@/utils/errorMessage'
+  import { devLog } from '@/utils/devLog'
   import type { ApprovalModal } from '@/types/approval'
   import type { ApprovalTypeOverrideMap } from '@/utils/approvalTypes'
   import type { ApprovalTypeScope } from '@/utils/approvalTypeStore'
@@ -687,6 +680,8 @@
     type TemplatePayload,
     uniqueTemplateName,
   } from '@/utils/templateJson'
+
+  const appStore = useAppStore()
   const router = useRouter()
   const chians = ref<ApprovalModal[]>([])
 
@@ -747,16 +742,7 @@
   const streamName = ref<string>('')
   const streamNameRule = (v: string) => !!v || '审批流名称不能为空'
   const dialog = ref(false)
-  const snackbar = ref(false)
-  const color = ref('success')
-  const text = ref('')
   const currentId = ref('')
-  /** 统一提示：避免每处都手写 text / color / snackbar 三连，也保证失败走 error 样式 */
-  function notify (message: string, type: 'success' | 'error' = 'success') {
-    text.value = message
-    color.value = type
-    snackbar.value = true
-  }
   const headers = [
     { title: '名称', key: 'name' },
     { title: '状态', key: 'status' },
@@ -894,7 +880,7 @@
       typesTemplatesVersion = templatesVersion.value
     } catch (error) {
       console.error('[approvalModel] 读取审批类型失败:', error)
-      notify('审批类型读取失败，请稍后重试', 'error')
+      appStore.notify('审批类型读取失败，请稍后重试', 'error')
     } finally {
       typeLoading.value = false
     }
@@ -922,10 +908,10 @@
     try {
       await saveApprovalTypeOverride(typeScope.value, row.code, null)
       await loadTypes()
-      notify(`「${row.name}」已恢复默认`, 'success')
+      appStore.notify(`「${row.name}」已恢复默认`, 'success')
     } catch (error) {
       console.error('[approvalModel] 恢复审批类型默认失败:', error)
-      notify(approvalTypeWriteHint(error), 'error')
+      appStore.notify(approvalTypeWriteHint(error), 'error')
     }
   }
 
@@ -967,12 +953,12 @@
     // 校验不能复用 streamNameRule：它返回 true | string，
     // 非空时是 true、为空时是提示字符串（两者都 truthy），取反后恒为 false
     if (!streamName.value.trim()) {
-      notify('审批流名称不能为空', 'error')
+      appStore.notify('审批流名称不能为空', 'error')
       return
     }
     const currentNode = chians.value.find(item => item.id === currentId.value)
     if (!currentNode?.chain) {
-      notify('未找到源模板，请刷新后重试', 'error')
+      appStore.notify('未找到源模板，请刷新后重试', 'error')
       return
     }
     try {
@@ -982,14 +968,14 @@
         flow: currentNode.chain.flow,
         graph: currentNode.chain.graph,
       })
-      notify('复制成功，已放进「副本」页签', 'success')
+      appStore.notify('复制成功，已放进「副本」页签', 'success')
       dialog.value = false
       // 原页面不动：留在当前页签（正本列表刷新后视觉不变），不自动跳到「副本」；
       // 新副本在哪由提示文案说明，需要时再点页签过去看
       await getDatas()
     } catch (error) {
       console.error('[approvalModel] 复制模板失败:', error)
-      notify('复制失败，请稍后重试', 'error')
+      appStore.notify('复制失败，请稍后重试', 'error')
     }
   }
 
@@ -1001,11 +987,11 @@
       // 清单换了版本：「审批类型」页签的作用域下拉与「已自定义」判定都要跟着重算（见 templatesVersion）
       templatesVersion.value++
       fetchError.value = ''
-      console.log(res)
+      devLog(res)
     } catch (error) {
       // 失败态交给表格空态展示（带重试按钮）；原先无 catch，报错会直接 unhandled
-      fetchError.value = error instanceof Error ? error.message : String(error)
-      notify('模板列表读取失败，请稍后重试', 'error')
+      fetchError.value = errorMessage(error)
+      appStore.notify('模板列表读取失败，请稍后重试', 'error')
     } finally {
       loading.value = false
     }
@@ -1022,7 +1008,7 @@
     const users = await findTemplatesUsing(id)
     if (users.length > 0) {
       const names = users.slice(0, 3).map(u => `「${u.name || '未命名模板'}」`).join('、')
-      notify(
+      appStore.notify(
         `不能删除：${names}${users.length > 3 ? ` 等 ${users.length} 个模板` : ''}引用了这张模板，请先在那些模板里去掉引用`,
         'error',
       )
@@ -1065,23 +1051,23 @@
   async function promoteNode () {
     const name = streamName.value.trim()
     if (!name) {
-      notify('名称不能为空', 'error')
+      appStore.notify('名称不能为空', 'error')
       return
     }
     if (isTemplateCopy(name)) {
-      notify('名称里还带着「- 副本」，去掉后才能移入正本', 'error')
+      appStore.notify('名称里还带着「- 副本」，去掉后才能移入正本', 'error')
       return
     }
     if (chians.value.some(t => t.id !== currentId.value && String(t.name ?? '').trim() === name)) {
-      notify(`正本里已经有叫「${name}」的模板了，请换个名字`, 'error')
+      appStore.notify(`正本里已经有叫「${name}」的模板了，请换个名字`, 'error')
       return
     }
     const res = await updateApprovalModel(currentId.value, { name })
     if (!res) {
-      notify('移入失败，请稍后重试', 'error')
+      appStore.notify('移入失败，请稍后重试', 'error')
       return
     }
-    notify(`「${name}」已移入正本`, 'success')
+    appStore.notify(`「${name}」已移入正本`, 'success')
     dialog.value = false
     await getDatas()
   }
@@ -1091,7 +1077,7 @@
       await getDatas()
     }
     // 失败时也要走 error 样式：原先无论成败都用 success 绿色对勾，会误导操作者
-    notify(message, code === 0 ? 'success' : 'error')
+    appStore.notify(message, code === 0 ? 'success' : 'error')
     dialog.value = false
   }
 
@@ -1136,10 +1122,10 @@
     if (!t || String(t.section ?? '').trim() === section) return
     const res = await updateApprovalModel(id, { section })
     if (!res) {
-      notify('移动失败，请稍后重试', 'error')
+      appStore.notify('移动失败，请稍后重试', 'error')
       return
     }
-    notify(section ? `「${t.name}」已移入区块「${section}」` : `「${t.name}」已移出区块`, 'success')
+    appStore.notify(section ? `「${t.name}」已移入区块「${section}」` : `「${t.name}」已移出区块`, 'success')
     await getDatas()
   }
 
@@ -1179,25 +1165,25 @@
   async function newSectionConfirm () {
     const name = pendingNewName.value.trim()
     if (!name) {
-      notify('请填写区块名称', 'error')
+      appStore.notify('请填写区块名称', 'error')
       return
     }
     if (name === LOOSE_LABEL) {
-      notify(`区块名不能叫「${LOOSE_LABEL}」`, 'error')
+      appStore.notify(`区块名不能叫「${LOOSE_LABEL}」`, 'error')
       return
     }
     if (sectionNames.value.includes(name)) {
-      notify(`已经有叫「${name}」的区块了 —— 想移进去，直接把模板拖到它的组头上`, 'error')
+      appStore.notify(`已经有叫「${name}」的区块了 —— 想移进去，直接把模板拖到它的组头上`, 'error')
       return
     }
     sectionBusy.value = true
     try {
       const res = await updateApprovalModel(pendingNewId.value, { section: name })
       if (!res) {
-        notify('移动失败，请稍后重试', 'error')
+        appStore.notify('移动失败，请稍后重试', 'error')
         return
       }
-      notify(`「${currentItemName.value}」已移入新区块「${name}」`, 'success')
+      appStore.notify(`「${currentItemName.value}」已移入新区块「${name}」`, 'success')
       dialog.value = false
       await getDatas()
     } finally {
@@ -1224,7 +1210,7 @@
   async function renameSectionConfirm () {
     const next = sectionRenameNew.value.trim()
     if (!next) {
-      notify('区块名称不能为空', 'error')
+      appStore.notify('区块名称不能为空', 'error')
       return
     }
     if (next === sectionRenameOld.value) {
@@ -1232,27 +1218,27 @@
       return
     }
     if (next === LOOSE_LABEL) {
-      notify(`区块名不能叫「${LOOSE_LABEL}」`, 'error')
+      appStore.notify(`区块名不能叫「${LOOSE_LABEL}」`, 'error')
       return
     }
     if (sectionNames.value.includes(next)) {
-      notify(`已经有叫「${next}」的区块了（改名成同名区块等于合并，这里暂不支持）`, 'error')
+      appStore.notify(`已经有叫「${next}」的区块了（改名成同名区块等于合并，这里暂不支持）`, 'error')
       return
     }
     const group = itemsOfSection(sectionRenameOld.value)
     if (group.length === 0) {
-      notify('区块不存在，请刷新后重试', 'error')
+      appStore.notify('区块不存在，请刷新后重试', 'error')
       return
     }
     sectionBusy.value = true
     try {
       const results = await Promise.all(group.map(t => updateApprovalModel(t.id, { section: next })))
       if (results.some(r => !r)) {
-        notify('部分模板改名失败，请刷新后重试', 'error')
+        appStore.notify('部分模板改名失败，请刷新后重试', 'error')
         await getDatas()
         return
       }
-      notify(`区块已改名为「${next}」`, 'success')
+      appStore.notify(`区块已改名为「${next}」`, 'success')
       dialog.value = false
       await getDatas()
     } finally {
@@ -1271,18 +1257,18 @@
   async function deleteSectionConfirm () {
     const group = itemsOfSection(sectionDeleteName.value)
     if (group.length === 0) {
-      notify('区块不存在，请刷新后重试', 'error')
+      appStore.notify('区块不存在，请刷新后重试', 'error')
       return
     }
     sectionBusy.value = true
     try {
       const results = await Promise.all(group.map(t => updateApprovalModel(t.id, { section: '' })))
       if (results.some(r => !r)) {
-        notify('部分模板移出失败，请刷新后重试', 'error')
+        appStore.notify('部分模板移出失败，请刷新后重试', 'error')
         await getDatas()
         return
       }
-      notify(`区块「${sectionDeleteName.value}」已删除，组内模板移回未分组`, 'success')
+      appStore.notify(`区块「${sectionDeleteName.value}」已删除，组内模板移回未分组`, 'success')
       dialog.value = false
       await getDatas()
     } finally {
@@ -1308,10 +1294,10 @@
     try {
       const json = downloadTemplateJson(item)
       const flow = json.chain.flow?.length ?? 0
-      notify(`「${json.name}」已导出（${json.chain.chain.length} 个环节${flow ? ` / ${flow} 个流程节点` : ''}）`, 'success')
+      appStore.notify(`「${json.name}」已导出（${json.chain.chain.length} 个环节${flow ? ` / ${flow} 个流程节点` : ''}）`, 'success')
     } catch (error) {
       console.error('[approvalModel] 导出模板失败:', error)
-      notify('导出失败，请稍后重试', 'error')
+      appStore.notify('导出失败，请稍后重试', 'error')
     }
   }
 
@@ -1356,29 +1342,29 @@
   async function importNode () {
     const payload = importPayload.value
     if (!payload) {
-      notify('请先选择一个模板 JSON 文件', 'error')
+      appStore.notify('请先选择一个模板 JSON 文件', 'error')
       return
     }
     const name = importName.value.trim()
     if (!name) {
-      notify('模板名称不能为空', 'error')
+      appStore.notify('模板名称不能为空', 'error')
       return
     }
     importing.value = true
     try {
       const res = await addApproval(name, payload.status, { ...payload.chain })
       if (res instanceof Error) {
-        notify('导入失败，请稍后重试', 'error')
+        appStore.notify('导入失败，请稍后重试', 'error')
         return
       }
-      notify(`已导入「${name}」，可在表格里继续编辑`, 'success')
+      appStore.notify(`已导入「${name}」，可在表格里继续编辑`, 'success')
       dialog.value = false
       // 名字里带「- 副本」的会落在副本页签（与复制同一套规约），否则在正本
       tab.value = isTemplateCopy(name) ? 'copy' : 'main'
       await getDatas()
     } catch (error) {
       console.error('[approvalModel] 导入模板失败:', error)
-      notify('导入失败，请稍后重试', 'error')
+      appStore.notify('导入失败，请稍后重试', 'error')
     } finally {
       importing.value = false
     }

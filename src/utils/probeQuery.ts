@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import type { ApprovalFlow } from '@/types/approval'
 import pb from '@/pocketbase.ts'
 import { collectProbes } from '@/utils/approvalProbe'
@@ -32,7 +33,7 @@ export async function resolveProbes (
         // 占位符从**当前单**取值：与轮转行条件共用同一套绑定与报错
         filter = pb.filter(raw, bindFilterParams(raw, ctx))
       } catch (error) {
-        throw new Error(`${label}：${error instanceof Error ? error.message : String(error)}`)
+        throw new Error(`${label}：${errorMessage(error)}`)
       }
     }
     try {
@@ -49,7 +50,7 @@ export async function resolveProbes (
       answers[id] = res.totalItems > 0
     } catch (error) {
       // PB 的 400 文案对配置者没有意义（通常是列名不对），把原始信息带上便于定位
-      const why = error instanceof Error ? error.message : String(error)
+      const why = errorMessage(error)
       throw new Error(`${label}：查询失败 —— ${why}`)
     }
   }

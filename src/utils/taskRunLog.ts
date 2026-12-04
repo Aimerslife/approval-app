@@ -19,10 +19,11 @@
  * ⚠️ 代价说清楚：**刷新页面即清空**，只记本次会话的最近 MAX_RUNS 轮。
  *    普通的路由切换不丢（模块作用域），所以从 workStream 走开再回来还在。
  *
- * ## 为什么明细要截断
+ * ## 明细为什么全量保存
  *
- * 一页最多 200 行，正常批量不会触发截断；真超了就只留前 MAX_ITEMS 条，
- * 但**计数（成功 / 跳过 / 失败）始终是完整的** —— 截断只影响明细展示。
+ * 逐条结果（成功 / 跳过 / 失败）全部保存在内存里，不再按 200 条截断 ——
+ * 一旦截断，失败行很容易藏在前 200 条之外，事后就查不到「为什么没建出单」。
+ * 代价同上：**刷新页面即清空**，最多只留 MAX_RUNS 轮。
  */
 
 /** 一行结果的处理类型 —— 与 workStream.vue 里 TaskResult 的 kind 同义 */
@@ -50,20 +51,18 @@ export interface TaskRunEntry {
   created: number
   skipped: number
   failed: number
-  /** 明细总条数（可能大于 items.length —— 被截断了，见文件头） */
+  /** 明细总条数（与 items.length 一致，明细不截断） */
   total: number
   /** 这一轮**根本没跑起来**的原因（没勾选 / 选中的都已有单）—— 有值就说明一条都没建 */
   aborted?: string
   /** 这一轮**跑到一半挂了**（区别于 failed：那是单行失败）—— 有它就说明这轮不完整 */
   fatal?: string
-  /** 逐条明细（截断保存） */
+  /** 逐条明细（全量保存） */
   items: TaskRunItem[]
 }
 
 /** 最多留多少轮：弹窗只看最近几轮，20 足够回溯一下午的批量操作 */
 const MAX_RUNS = 20
-/** 单轮最多留多少条明细 */
-const MAX_ITEMS = 200
 
 /** 最新的排最前，弹窗直接按顺序渲染 */
 const runs: TaskRunEntry[] = []
@@ -93,16 +92,16 @@ export function recordTaskRun (input: {
     total: results.length,
     ...(input.aborted ? { aborted: input.aborted } : {}),
     ...(input.fatal ? { fatal: input.fatal } : {}),
-    items: results.slice(0, MAX_ITEMS).map(r => ({ kind: r.kind, label: r.label, detail: r.detail })),
+    items: results.map(r => ({ kind: r.kind, label: r.label, detail: r.detail })),
   })
   if (runs.length > MAX_RUNS) {
     runs.length = MAX_RUNS
   }
 }
 
-/** 给弹窗读的快照（带上留存上限，弹窗据此说明"只记最近多少轮 / 每轮最多多少条"） */
+/** 给弹窗读的快照（带上留存上限：最多 MAX_RUNS 轮；明细无截断） */
 export function readTaskRuns (): { limits: { runs: number, items: number }, items: TaskRunEntry[] } {
-  return { limits: { runs: MAX_RUNS, items: MAX_ITEMS }, items: runs }
+  return { limits: { runs: MAX_RUNS, items: Infinity }, items: runs }
 }
 
 /** 清空记录（弹窗上的「清空」用） */

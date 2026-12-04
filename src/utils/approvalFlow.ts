@@ -30,6 +30,20 @@ const RESULT_CODES = new Set(APPROVAL_RESULTS.map(r => r.value))
 const RESULT_LABEL_TO_CODE = new Map(APPROVAL_RESULTS.map(r => [r.label, r.value]))
 
 /**
+ * 画布节点类型 → 人话标签（并行会签编译期拦截非法节点时拼报错文案用）。
+ * 与画布按钮 / LoopCardCanvas 上的叫法保持一致；没列到的类型兜底显示原始 type。
+ */
+const NODE_TYPE_LABELS: Record<string, string> = {
+  condition: '条件分支',
+  probe: '数据查询',
+  loop: '组间轮询',
+  ref: '引用模板',
+  independent: '独立审批',
+  start: '开始',
+  end: '结束',
+}
+
+/**
  * 递归校验条件是否填全（条件组可任意嵌套，所以必须递归）。
  *
  * 放在模块级而不是 collectBranches 内部：单出线引用卡片的兜底分支
@@ -77,19 +91,89 @@ function findBad (items: ConditionExpr[], where: string): string | null {
 }
 
 /**
+ * 并行会签的**内部画布平铺**（independentInnerSteps 的并行分支抽出来单独成函数，
+ * 免得外层函数复杂度超标）：
+ *  · **不读连线** —— 并行的编辑方式就是"摆上去即环节"，多余的连线编译期直接忽略；
+ *  · 只允许审批 / 飞书提醒（并行没有"上一环结论"，条件分支与数据查询没有确定的
+ *    求值时机；嵌套卡片语义未定义）—— 与 LoopCardCanvas 的按钮隐藏同一口径；
+ *  · 顺序按画布位置（x 从左到右、同列 y 从上到下）—— 展示顺序与摆放一致且稳定。
+ */
+function parallelInnerSteps (
+  graph: { nodes?: any[], edges?: any[] } | undefined,
+): { subSteps?: ApprovalFlowStep[], error?: string } {
+  const biz = (graph?.nodes ?? []).filter((n: any) => n.type !== 'start' && n.type !== 'end')
+  const bad = biz.find((n: any) => n.type !== 'approval' && n.type !== 'notify')
+  if (bad) {
+    // 非法节点类型 → 人话标签（映射表而非嵌套三元；未知类型兜底原样显示）
+    const label = NODE_TYPE_LABELS[String(bad.type)] ?? String(bad.type ?? '未知')
+    return { error: `并行会签的内部流程只能放「审批」和「飞书提醒」节点，不能放「${label}」（并行模式下各环节同时办理，分支/查询没有确定的求值时机）` }
+  }
+  const steps: ApprovalFlowStep[] = [...biz]
+    // 位置排序：x 从左到右；同列按 y 从上到下 —— 展示顺序与画布摆放一致且稳定。
+    // eslint-disable-next-line unicorn/no-array-sort -- TS lib 未到 ES2023（无 toSorted）；排的是 [...biz] 副本，不碰外部状态
+    .sort((a: any, b: any) => (Number(a?.position?.x ?? 0) - Number(b?.position?.x ?? 0))
+      || (Number(a?.position?.y ?? 0) - Number(b?.position?.y ?? 0)))
+    .map((n: any) => {
+      const d = (n.data ?? {}) as ApprovalNodeData
+      // 成员原样拷贝（固定成员 / 动态负责人都在建单期由 resolveFlowRoles 解析成真人）
+      const members = (d.members ?? []).map((m: any) => ({ ...m }))
+      if (n.type === 'notify') {
+        return {
+          id: String(n.id),
+          type: 'notify' as const,
+          name: String(d.title ?? '').trim(),
+          members,
+          ...(d.content ? { content: d.content } : {}),
+        }
+      }
+      return {
+        id: String(n.id),
+        type: 'approval' as const,
+        name: String(d.title ?? '').trim(),
+        members,
+      }
+    })
+  // 成员校验只针对审批环节（提醒没有"必须有人办"的概念；提醒没人则发送侧报"没有可发送的对象"）
+  for (const s of steps) {
+    if (s.type === 'approval' && stepMembersOf(s).length === 0) {
+      return { error: `内部的「${s.name?.trim() || '某一环节'}」还没有审批人，请点开卡片编辑内部流程添加` }
+    }
+  }
+  if (!steps.some(s => s.type === 'approval')) {
+    return { error: '内部流程里没有审批环节，请点开卡片编辑' }
+  }
+  return { subSteps: steps }
+}
+
+/**
  * 独立审批卡片**内部画布 → 线性子链**（主流程与分支内同一套编译与校验，见
  * graphToFlowFrom 两处调用点）。没画内部流程返回空对象（= 单环节简单模式）。
  * error 为「内部流程：xxx」不带容器名的文案，调用方自己拼「「容器名」...」。
  */
 function independentInnerSteps (
   graph: { nodes?: any[], edges?: any[] } | undefined,
+  /**
+   * **并行会签模式**（卡片 data.parallel）：内部画布**不需要连线** ——
+   * 节点摆上去就是环节，顺序按画布位置（从左到右、同列从上到下）稳定排列。
+   * 只允许审批与飞书提醒节点（并行没有"上一环结论"，条件分支/数据查询无从求值，
+   * 嵌套卡片语义未定义，一律拦下）。
+   */
+  parallel = false,
 ): { subSteps?: ApprovalFlowStep[], error?: string } {
   const hasInner = !!graph?.nodes?.some((n: any) => n.type !== 'start' && n.type !== 'end')
   if (!hasInner) {
     return {}
   }
   /*
-   * 复用轮询卡片同一套 cardGraphToSteps —— 分支命名 / 成环检测 / 校验规则全部继承，
+   * 并行会签：不走连线遍历（graphToFlowFrom 要求"开始节点必须连出线"，与
+   * "免连线平铺"的编辑方式天然冲突），直接收集业务节点按位置排序转步骤。
+   * 校验口径与串行共用：每环必须有人、至少一环审批 —— 只是顺序由画布位置决定。
+   */
+  if (parallel) {
+    return parallelInnerSteps(graph)
+  }
+
+  /*
    * 不写第二套转换器（理由见 loopCardGraph 文件头）。放开的类型与各自推进语义
    * （见 types/approval 的 flattenIndependentChain）：审批=会签环节；提醒/查询=穿过；
    * 条件分支=按子链已产出结论拍平；引用模板=建单期整段拍平。
@@ -1171,7 +1255,9 @@ export function graphToFlowFrom (
          * collectIndependentContainers + rebuildChain 分支内 walkSteps 按容器分叉处理。
          */
         const g = pn.data?.graph as { nodes?: any[], edges?: any[] } | undefined
-        const inner = independentInnerSteps(g)
+        // 并行会签开关：卡片 data.parallel 透传（内部免连线平铺编译，见 independentInnerSteps）
+        const par = (pn.data as ApprovalNodeData)?.parallel === true
+        const inner = independentInnerSteps(g, par)
         if (inner.error) {
           return { steps, territory, error: `「${subName}」${inner.error}`, errorNodeId: p }
         }
@@ -1204,6 +1290,7 @@ export function graphToFlowFrom (
           name: subName,
           ...(hasInner ? { steps: subSteps ?? [], members: [] as any[] } : { members: ms }),
           ...independentOptionsField(pn.data),
+          ...(hasInner && par ? { parallel: true } : {}),
         })
         p = outs[0].target
         continue
@@ -1794,7 +1881,9 @@ export function graphToFlowFrom (
        * 与分支内的独立审批同一套（放开类型见该 helper 注释）。
        */
       const g = node.data?.graph as { nodes?: any[], edges?: any[] } | undefined
-      const inner = independentInnerSteps(g)
+      // 并行会签开关：卡片 data.parallel 透传（内部免连线平铺编译，见 independentInnerSteps）
+      const par = (node.data as ApprovalNodeData)?.parallel === true
+      const inner = independentInnerSteps(g, par)
       if (inner.error) {
         return { flow: [], error: `「${subName}」${inner.error}`, errorNodeId: cur }
       }
@@ -1816,6 +1905,7 @@ export function graphToFlowFrom (
         // 子流程模式下 members 恒为空（成员在子环节上），保留字段让节点形状稳定
         ...(hasInner ? { steps: subSteps ?? [], members: [] as any[] } : { members }),
         ...independentOptionsField(node.data),
+        ...(hasInner && par ? { parallel: true } : {}),
       })
       cur = outs[0].target
       continue
@@ -1832,6 +1922,31 @@ export function graphToFlowFrom (
 /* ==================== 条件求值的业务上下文 ==================== */
 
 /** 这些不是业务字段（记录元数据 / 关联展开），不参与条件求值 */
+/** legacy 单条件字段只接受平条件；conditions 里的元素可能是嵌套条件组，不能直接赋给 condition */
+function asSingleCondition (expr: ConditionExpr | undefined): BranchCondition | null {
+  if (!expr || Array.isArray(expr) || !('field' in expr)) {
+    return null
+  }
+  return expr
+}
+
+/** 本环节之前最后一条已办结论（没有就 undefined）；口径同 mainOf：取该环节的办理人那条 */
+function prevHandledResultOf (
+  chain: Array<Array<{ type?: string, result?: unknown }>> | undefined | null,
+  index: number,
+): string | undefined {
+  const steps = chain ?? []
+  for (let i = Math.min(index, steps.length) - 1; i >= 0; i--) {
+    const items = steps[i] ?? []
+    const item = items.find(x => x?.type === 'manager') ?? items[0]
+    const result = item?.result
+    if (result) {
+      return String(result)
+    }
+  }
+  return undefined
+}
+
 const META_KEYS = new Set([
   'id', 'sync_key', 'component_id', 'fetched_at', 'created', 'updated',
   'collectionId', 'collectionName', 'key', 'expand',
@@ -1942,276 +2057,4 @@ export function receiverTeamOf (
   return team ? (deptOfTeam(team) ?? '') : ''
 }
 
-/** 本环节之前**最后一条已办结论**（没有就 undefined）；口径同 mainOf：取该环节的办理人那条 */
-function prevHandledResultOf (
-  chain: Array<Array<{ type?: string, result?: unknown }>> | undefined | null,
-  index: number,
-): string | undefined {
-  const steps = chain ?? []
-  for (let i = Math.min(index, steps.length) - 1; i >= 0; i--) {
-    const items = steps[i] ?? []
-    const item = items.find(x => x?.type === 'manager') ?? items[0]
-    const result = item?.result
-    if (result) {
-      return String(result)
-    }
-  }
-  return undefined
-}
-
-export const REJECT_BACK_NAME = '回退上一级'
-/** 回退分支组里与驳回并列的主线分支名 */
-const MAIN_LINE_NAME = '主线'
-
-/** 回退分支的命中条件：上一环节审批结论 = reject */
-function rejectCondition (): BranchCondition {
-  return { field: 'result', op: 'eq', value: 'reject' }
-}
-
-/** 造一条「驳回 → 回退到 targetId 环节」的分支 */
-function makeRejectBackBranch (targetId: string): ApprovalBranch {
-  const c = rejectCondition()
-  return {
-    id: uid(),
-    name: REJECT_BACK_NAME,
-    // 兼容旧结构：单条件取首条；多条件走 conditions
-    condition: c,
-    logic: 'and',
-    conditions: [c],
-    // 回退分支不独占环节：命中后由 rebuildChain 的 loopBackTo 处理
-    steps: [],
-    loopBackTo: { stepId: targetId },
-    // 明确非出口。不写的话旧数据会回查画布快照（terminalMap），
-    // 而自动注入的分支不在画布上，查不到会被当「非出口」——写上更直白且不受快照影响
-    isEnd: false,
-  }
-}
-
-/**
- * 回退分支组的两个分支：[驳回→回退, 主线]。
- * 主线（无条件兜底分支）**必须**有：否则非驳回结论在 matchBranch 里拿不到兜底分支，
- * 会被判成「无分支命中 → 流程终止」，整个流程在第一个环节后就断了。
- */
-function rejectBackBranches (targetId: string): ApprovalBranch[] {
-  return [
-    makeRejectBackBranch(targetId),
-    {
-      id: uid(),
-      name: MAIN_LINE_NAME,
-      condition: null,
-      conditions: [],
-      steps: [],
-      isEnd: false,
-    },
-  ]
-}
-
-/**
- * legacy 的**单条件**字段（`condition`）只接受"平条件"（BranchCondition）。
- * `conditions` 里的元素是 `ConditionExpr`，可能是条件、也可能是嵌套条件组 ——
- * 直接把 `ConditionExpr` 赋给 `condition` 过不了类型检查（TS2322）。
- * 条件组不写进 `condition`：新数据一律看 `conditions`，legacy 字段只作兼容读取。
- */
-function asSingleCondition (expr: ConditionExpr | undefined): BranchCondition | null {
-  if (!expr || Array.isArray(expr) || !('field' in expr)) {
-    return null
-  }
-  return expr
-}
-
-/** 该分支首个"平条件"的字段名（条件组不算）——同 asSingleCondition 的收窄理由 */
-function firstConditionField (b: ApprovalBranch): string | undefined {
-  const first = asSingleCondition(branchConditions(b)[0])
-  return first?.field
-}
-
-/** 该分支组里是否已有「驳回 → targetId」的回退分支：重复保存时避免叠加 */
-function hasRejectBack (branches: ApprovalBranch[], targetId: string): boolean {
-  return branches.some(
-    b => b.loopBackTo?.stepId === targetId && firstConditionField(b) === 'result',
-  )
-}
-
-/** 往已有分支组里补一条回退分支；已存在则原样返回 */
-function appendRejectBack (branches: ApprovalBranch[], targetId: string) {
-  if (hasRejectBack(branches, targetId)) {
-    return
-  }
-  branches.push(makeRejectBackBranch(targetId))
-}
-
-export function ensureRejectLoopBack (flow: ApprovalFlow): ApprovalFlow {
-  const out: ApprovalFlow = []
-  let prevId: string | undefined
-
-  for (let i = 0; i < flow.length; i++) {
-    const node = flow[i]
-
-    if (node.type === 'branch') {
-      out.push(node)
-      for (const b of node.branches) {
-        b.steps = ensureRejectLoopBackInSteps(b.steps, prevId)
-      }
-      continue
-    }
-
-    /*
-     * 「组间轮询」卡片：内部子流程同样要补「驳回 → 回退上一级」。
-     *
-     * 卡片内部**首个**环节的"上一级"是卡片**之前**那个环节（incomingPrev）—— 与分支组内的
-     * 首个步骤同一口径；卡片作为整体只占一个 prevId（下一节点的驳回目标是卡片本身，
-     * 而卡片在展开后会被重映射到第一环的第一个环节，于是"整张卡片重走"）。
-     */
-    if (node.type === 'loop') {
-      out.push({ ...node, steps: ensureRejectLoopBackInSteps(node.steps, prevId) })
-      prevId = node.id
-      continue
-    }
-
-    /*
-     * 「数据查询」节点：它是**容器**（建单期只保留命中那条分支，见 utils/approvalProbe），
-     * 所以 ① 不占 prevId、② 分支里的步骤必须递归进去补回退。
-     *
-     * ⚠️ 以前这里落到下面的"默认分支"，查询分支里的环节一个回退分支都补不到 ——
-     *    展开后它们的「上一级」= 查询节点本身，而它不是一个可退回的环节，
-     *    于是这些环节在办理端**永远没有「回退」这个选项**。最典型的就是
-     *    "进入轮询的第一个环节"（轮询卡片常挂在查询的「存在 / 不存在」分支里，实测反馈）。
-     */
-    if (node.type === 'probe') {
-      out.push({
-        ...node,
-        branches: (node.branches ?? []).map(b => ({ ...b, steps: ensureRejectLoopBackInSteps(b.steps, prevId) })),
-      })
-      continue
-    }
-
-    /*
-     * 「引用模板」：与「组间轮询」**同一口径** —— 卡片作为整体只占一个 prevId
-     * （它本身没有内部步骤可递归，内容在源模板里、建单期才搬进来）。
-     *
-     * ⚠️ 这里的 `prevId = node.id` 是**引用卡片的 id**，展开后它就不存在了 ——
-     * 所以建单期展开时必须把"以它为目标的回退"重映射到搬进来那段的首个环节
-     * （见 utils/templateRef 的 remapRefTargets，与轮询卡片的 rename 是同一件事）。
-     *
-     * ⚠️ `branches`（画布上接了 ≥2 条出线 = 按结论分流）里的 steps 是**本模板自己的下游**，
-     *    这里**故意不进去补回退**：它们第一个环节的"上一级"应当是**被引用那一段的末尾环节**，
-     *    而那个 id 保存期还不知道（要等建单期把源模板搬进来）。
-     *    建单期展开时会带着正确的 prevId 补（见 utils/templateRef 里对
-     *    ensureRejectLoopBackInSteps 的调用；那个函数幂等，所以一并补齐其余环节也不会重复）。
-     */
-    if (node.type === 'ref') {
-      out.push(node)
-      prevId = node.id
-      continue
-    }
-
-    /*
-     * 「独立审批」：旁路环节、不可被「驳回回退」（它不是主链上的办理环节，
-     * 没有可驳回的结论）——所以**不占 prevId**：它后面环节的「驳回 → 回退上一级」
-     * 要跳过它、直接回到上一个真实审批环节。若让它落进默认分支，后面环节的
-     * 回退目标会指向它，办理端点「驳回」就会报"目标环节不可办"。
-     */
-    if (node.type === 'independent') {
-      out.push(node)
-      continue
-    }
-
-    out.push(node)
-    const next = flow[i + 1]
-    if (prevId) {
-      // 后面已紧跟分支组 → 并进去，保留手绘分支；否则新建一个分支组
-      if (next && next.type === 'branch') {
-        appendRejectBack(next.branches, prevId)
-      } else {
-        const group: ApprovalFlowBranchNode = {
-          id: `${node.id}:reject-back`,
-          type: 'branch',
-          branches: rejectBackBranches(prevId),
-        }
-        out.push(group)
-      }
-    }
-    prevId = node.id
-  }
-  return out
-}
-
-/**
- * 分支内的步骤序列同样处理；incomingPrev 是分支组之前最后一个审批环节（作为首个步骤的「上一级」）。
- *
- * **幂等**：已经有了「驳回 → targetId」的分支不会被叠加（见 appendRejectBack / hasRejectBack）。
- * 所以它可以在**建单期**再跑一遍 —— 「引用模板」把源模板的内容搬进来之后，用它给
- * "搬进来那一段的**首个环节**"补上指向**本流程**上一环的回退（见 utils/templateRef）。
- * 源模板内部各环节的回退分支在源模板保存时就已经补好了，这里只会给边界补。
- */
-export function ensureRejectLoopBackInSteps (
-  steps: ApprovalFlowStep[],
-  incomingPrev?: string,
-): ApprovalFlowStep[] {
-  const out: ApprovalFlowStep[] = []
-  let prevId = incomingPrev
-
-  for (let i = 0; i < steps.length; i++) {
-    const s = steps[i]
-
-    /*
-     * 分支组 / 数据查询：都是**容器**，本身不占 prevId；分支里的首个步骤拿到的"上一级"
-     * 仍是最外层的 prevId（查询在建单期会展开成单分支，见 utils/approvalProbe）。
-     *
-     * ⚠️ 漏掉 probe 的后果：查询「存在 / 不存在」分支里的环节（如挂在里面的轮询卡片）
-     *    一个回退分支都补不到 → 办理端没有「回退」选项，且不报错。
-     */
-    if ((s.type === 'branch' || s.type === 'probe') && s.branches?.length) {
-      out.push(s)
-      for (const b of s.branches) {
-        b.steps = ensureRejectLoopBackInSteps(b.steps, prevId)
-      }
-      continue
-    }
-
-    /*
-     * 「组间轮询」卡片（分支链里的步骤形态）：内部子流程同样要补「驳回 → 回退上一级」。
-     * 卡片作为整体只占一个 prevId：卡片内部首个环节的"上一级"就是卡片**之前**那个环节
-     * （incomingPrev 一路传下去），与分支组内首个步骤同一口径。
-     */
-    if (s.type === 'loop') {
-      out.push({ ...s, steps: ensureRejectLoopBackInSteps(s.steps ?? [], prevId) })
-      prevId = s.id
-      continue
-    }
-
-    /*
-     * 「引用模板」步骤：与「组间轮询」步骤**同一口径** —— 整体只占一个 prevId、不注入回退组。
-     * 它这个 id 展开后不存在，所以建单期会把"以它为目标的回退"重映射到搬进来那段的首个环节
-     * （见 utils/templateRef 的 remapRefTargets），否则它后面的步骤一驳回就会报"目标不存在"。
-     * `branches`（按结论分流）里的步骤同样留到建单期补 —— 理由见 ensureRejectLoopBack 里的说明。
-     */
-    if (s.type === 'ref') {
-      out.push(s)
-      prevId = s.id
-      continue
-    }
-
-    // 「独立审批」步骤：同顶层口径 —— 不占 prevId（不可被回退），见 ensureRejectLoopBack 里的说明
-    if (s.type === 'independent') {
-      out.push(s)
-      continue
-    }
-
-    out.push(s)
-    const next = steps[i + 1]
-    if (prevId) {
-      if (next && next.type === 'branch' && next.branches?.length) {
-        appendRejectBack(next.branches, prevId)
-      } else {
-        out.push({
-          id: `${s.id}:reject-back`,
-          type: 'branch',
-          branches: rejectBackBranches(prevId),
-        })
-      }
-    }
-    prevId = s.id
-  }
-  return out
-}
+export { REJECT_BACK_NAME, ensureRejectLoopBack, ensureRejectLoopBackInSteps } from './rejectLoopBack'

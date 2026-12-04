@@ -1,3 +1,4 @@
+import { errorMessage, errorCode } from '../src/utils/errorMessage'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,9 +33,9 @@ export async function readPeople (): Promise<PersonRow[]> {
   try {
     const raw = await readFile(PEOPLE_FILE, 'utf8')
     return normalizePeople(JSON.parse(raw))
-  } catch (error: any) {
-    if (error?.code !== 'ENOENT') {
-      console.warn('[People] 读取 data/people.json 失败，按空清单处理:', error?.message ?? error)
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') {
+      console.warn('[People] 读取 data/people.json 失败，按空清单处理:', errorMessage(error))
     }
     return []
   }

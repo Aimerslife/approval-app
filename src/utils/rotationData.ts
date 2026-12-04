@@ -1,3 +1,4 @@
+import { errorMessage } from './errorMessage'
 import type { ApprovalFlow, ConditionExpr, RotationSpec } from '@/types/approval'
 import pb from '@/pocketbase.ts'
 import { matchBranch } from '@/types/approval'
@@ -90,7 +91,7 @@ function buildRowFilter (
     } catch (error) {
       // 绑定失败是**配置/数据问题**（列名写错、该列没值），不是"没有符合条件的组"：
       // 报出来判这一条建单失败，别静默当成空集合
-      throw new Error(`${label}：${error instanceof Error ? error.message : String(error)}`)
+      throw new Error(`${label}：${errorMessage(error)}`)
     }
   }
 

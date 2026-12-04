@@ -6,7 +6,7 @@
         <PageHeader
           description="只读演练 · 不入库 · 不发通知"
           icon="mdi-flask-outline"
-          title="模拟运行"
+          title="模拟沙盒"
         />
 
         <p class="mock-sub text-[12px] text-medium-emphasis">
@@ -136,36 +136,36 @@
 
       <!-- ============ 运行态：主页同款详情视图 + 模拟侧栏 ============ -->
       <template v-else>
-        <div class="d-flex align-center ga-2 flex-grow-0 flex-wrap">
-          <v-icon color="primary" icon="mdi-flask-outline" size="20" />
-          <h2 class="ig-header ig-header--dense">模拟运行</h2>
-          <span class="text-[12px] text-medium-emphasis">模拟数据 · 不入库 · 不发通知</span>
+        <PageHeader
+          description="模拟数据 · 不入库 · 不发通知"
+          icon="mdi-flask-outline"
+          title="模拟沙盒"
+        >
+          <template #actions>
+            <span class="mock-no mock-mono font-weight-medium">{{ mockOrder?.order_no }}</span>
+            <span class="mock-tpl">模板：{{ pickedTemplate?.name }}</span>
 
-          <span class="mock-no mock-mono font-weight-medium">{{ mockOrder?.order_no }}</span>
-          <span class="mock-tpl">模板：{{ pickedTemplate?.name }}</span>
+            <v-chip
+              v-if="ended"
+              color="success"
+              label
+              size="x-small"
+              variant="tonal"
+            >流程已走完</v-chip>
 
-          <v-chip
-            v-if="ended"
-            color="success"
-            label
-            size="x-small"
-            variant="tonal"
-          >流程已走完</v-chip>
-
-          <v-spacer />
-
-          <v-btn
-            class="text-none"
-            color="warning"
-            density="comfortable"
-            prepend-icon="mdi-restart"
-            size="small"
-            variant="tonal"
-            @click="backToSetup"
-          >
-            <span class="mb-1">重新模拟</span>
-          </v-btn>
-        </div>
+            <v-btn
+              class="text-none"
+              color="warning"
+              density="comfortable"
+              prepend-icon="mdi-restart"
+              size="small"
+              variant="tonal"
+              @click="backToSetup"
+            >
+              <span class="mb-1">重新模拟</span>
+            </v-btn>
+          </template>
+        </PageHeader>
 
         <div class="mock-run-grid">
           <!-- 主办面：与主页审批抽屉同一份组件（头部/信息/时间线/办理栏一体）；办理选项统一由快照里的审批类型全集下发 -->
@@ -240,7 +240,7 @@
       </template>
     </v-sheet>
 
-    <v-snackbar v-model="snackbarOpen" :color="mockMessage?.type" location="top" timeout="3500">
+    <v-snackbar v-model="snackbarOpen" :color="mockMessage?.type" location="top" timeout="3000">
       {{ mockMessage?.text }}
     </v-snackbar>
   </v-container>
@@ -583,7 +583,7 @@
   /** 模拟单不存在的抄送/转办：只提示，不做任何事 */
   function onMockSelect () {
     // 与真实办理唯一的差异之一：抄送/转办会写库，模拟里没有意义
-    window.alert('模拟运行不执行抄送/转办（会写真实数据）')
+    showMock('模拟运行不执行抄送/转办（会写真实数据）', 'warning')
   }
 
   /*

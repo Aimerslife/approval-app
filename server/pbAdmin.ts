@@ -1,3 +1,5 @@
+import { errorMessage } from '../src/utils/errorMessage'
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 import { config } from './config'
 
 /**
@@ -31,20 +33,20 @@ export async function adminToken (): Promise<string> {
     '/api/admins/auth-with-password',
   ]) {
     try {
-      const res = await fetch(new URL(path, PB_URL).toString(), {
+      const res = await fetchWithTimeout(new URL(path, PB_URL).toString(), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identity: email, password }),
       })
       if (res.ok) {
-        const body: { token?: string } = await res.json()
+        const body = await res.json() as { token?: string }
         if (body?.token) {
           return String(body.token)
         }
       }
       errors.push(`${path}: HTTP ${res.status}`)
     } catch (error) {
-      errors.push(`${path}: ${error instanceof Error ? error.message : String(error)}`)
+      errors.push(`${path}: ${errorMessage(error)}`)
     }
   }
   throw new Error(`PB 管理员登录失败（检查 .env.local 的 PB_ADMIN_EMAIL / PB_ADMIN_PASSWORD）：${errors.join('; ')}`)
@@ -80,14 +82,14 @@ export async function assertUser (token: string): Promise<CallerIdentity> {
   if (!token) {
     throw new Error('缺少登录凭据（请求头里没有 token）')
   }
-  const res = await fetch(new URL('/api/collections/users/auth-refresh', PB_URL).toString(), {
+  const res = await fetchWithTimeout(new URL('/api/collections/users/auth-refresh', PB_URL).toString(), {
     method: 'POST',
     headers: { Authorization: token },
   })
   if (!res.ok) {
     throw new Error(`登录凭据无效或已过期（HTTP ${res.status}），请重新登录后再试`)
   }
-  const body: { record?: Record<string, unknown> } = await res.json()
+  const body = await res.json() as { record?: Record<string, unknown> }
   const record = body?.record ?? {}
   return {
     id: String(record.id ?? ''),
@@ -110,14 +112,14 @@ export async function assertSuperAdmin (token: string, action = '执行该操作
   if (!token) {
     throw new Error('缺少登录凭据（请求头里没有 token）')
   }
-  const res = await fetch(new URL('/api/collections/users/auth-refresh', PB_URL).toString(), {
+  const res = await fetchWithTimeout(new URL('/api/collections/users/auth-refresh', PB_URL).toString(), {
     method: 'POST',
     headers: { Authorization: token },
   })
   if (!res.ok) {
     throw new Error(`登录凭据无效或已过期（HTTP ${res.status}），请重新登录后再试`)
   }
-  const body: { record?: Record<string, unknown> } = await res.json()
+  const body = await res.json() as { record?: Record<string, unknown> }
   const record = body?.record ?? {}
   const role = String(record.role ?? '')
   if (role !== 'superAdmin') {

@@ -1,3 +1,4 @@
+import { devLog } from '@/utils/devLog'
 import { defineStore } from 'pinia'
 import { getDashbordDatas } from '@/api/api'
 import pb from '@/pocketbase'
@@ -118,7 +119,7 @@ export const useBiDataStore = defineStore('biData', () => {
     try {
       const existing = await readCache(componentId)
       await (existing ? pb.collection(COLLECTION).update(existing.id, payload) : pb.collection(COLLECTION).create(payload))
-      console.log(
+      devLog(
         `[biData] 已写入 PB 缓存：${data.length} 行 / ${(bytes / 1_048_576).toFixed(1)}MB`,
       )
     } catch (error) {
@@ -157,7 +158,7 @@ export const useBiDataStore = defineStore('biData', () => {
 
     if (!force && cacheUsable && cached) {
       apply(cached.rows, cached.fetched_at, componentId)
-      console.log(`[biData] 命中 PB 缓存：${cached.rows.length} 行（拉取于 ${cached.fetched_at}）`)
+      devLog(`[biData] 命中 PB 缓存：${cached.rows.length} 行（拉取于 ${cached.fetched_at}）`)
       return
     }
 

@@ -1,3 +1,5 @@
+import { errorMessage } from '../src/utils/errorMessage'
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 /**
  * biSync.ts
  *
@@ -67,7 +69,7 @@ async function tryShardedFetch (
   seenColumns: Set<string>,
 ): Promise<Record<string, unknown>[] | null> {
   const post = async (parameters?: { name: string, value: unknown }[]) => {
-    const res = await fetch(`${BI_BASE}/api/public/analysis/v1/component/data`, {
+    const res = await fetchWithTimeout(`${BI_BASE}/api/public/analysis/v1/component/data`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `${token}` },
       body: JSON.stringify({
@@ -244,7 +246,7 @@ async function mapWithConcurrency<T, R> (
   limit: number,
   fn: (item: T, index: number) => Promise<R>,
 ): Promise<R[]> {
-  const results = Array.from({ length: items.length })
+  const results = Array.from({ length: items.length }) as R[]
   let cursor = 0
   const worker = async () => {
     while (cursor < items.length) {
@@ -272,7 +274,7 @@ export async function fetchBiToken (): Promise<string> {
   const url
     = `${BI_BASE}/api/v1/corp/oauth/token?accessKeyId=${encodeURIComponent(BI_ACCESS_KEY_ID)}`
       + `&accessKeySecret=${encodeURIComponent(BI_ACCESS_KEY_SECRET)}`
-  const res = await fetch(url, { method: 'GET', headers: { 'Content-Type': 'application/json' } })
+  const res = await fetchWithTimeout(url, { method: 'GET', headers: { 'Content-Type': 'application/json' } })
   const body: any = await res.json()
   if (!body?.success || !body?.data) {
     throw new Error('获取 BI token 失败: ' + (body?.errorMsg || body?.message || `HTTP ${res.status}`))
@@ -303,15 +305,15 @@ async function fetchAllBiRows (
       if (sharded) {
         return { rows: sharded, columns: [...seenColumns] }
       }
-    } catch (error: any) {
-      console.warn('[biSync] ⚠️ 分片拉取异常，退化为全量翻页: ' + (error?.message ?? error))
+    } catch (error) {
+      console.warn('[biSync] ⚠️ 分片拉取异常，退化为全量翻页: ' + (errorMessage(error)))
     }
   }
 
   let pageIndex = 1
 
   for (;;) {
-    const res = await fetch(`${BI_BASE}/api/public/analysis/v1/component/data`, {
+    const res = await fetchWithTimeout(`${BI_BASE}/api/public/analysis/v1/component/data`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Authorization': `${token}` },
       body: JSON.stringify({ componentId, pageRequest: { pageIndex, pageSize: BI_PAGE_SIZE } }),
@@ -368,7 +370,7 @@ async function pbAdminToken (): Promise<string> {
   ]
   const errors: string[] = []
   for (const path of candidates) {
-    const res = await fetch(new URL(path, PB_URL).toString(), {
+    const res = await fetchWithTimeout(new URL(path, PB_URL).toString(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identity: PB_ADMIN_EMAIL, password: PB_ADMIN_PASSWORD }),
@@ -390,7 +392,7 @@ async function pbAuthed (
   body?: unknown,
 ): Promise<{ status: number, data: any }> {
   const token = await pbAdminToken()
-  const res = await fetch(new URL(path, PB_URL).toString(), {
+  const res = await fetchWithTimeout(new URL(path, PB_URL).toString(), {
     method,
     headers: {
       'Content-Type': 'application/json',
@@ -677,7 +679,7 @@ export async function upsertBySyncKey (
   let existingReadFailed = false
   try {
     existing = await readExistingRows(componentId)
-  } catch (error: any) {
+  } catch (error) {
     if (!dryRun) {
       throw error
     }
@@ -685,7 +687,7 @@ export async function upsertBySyncKey (
     console.warn(
       '[biSync] 读不到库里现有数据（通常是没配 PB_ADMIN_EMAIL / PB_ADMIN_PASSWORD）：'
       + '本次只报去重与冲突，created / updated / unchanged / orphaned 一律按 0 计。'
-      + '原因: ' + (error?.message ?? error),
+      + '原因: ' + (errorMessage(error)),
     )
     existing = new Map()
   }

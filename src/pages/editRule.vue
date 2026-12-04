@@ -47,19 +47,6 @@
     </v-sheet>
 
     <!--
-      提示统一挂视口顶部（location="top"，Vuetify 会 teleport 到 overlay 层，z-index 2400+）。
-      ⚠️ 不要再包 v-layout + contained：contained 是相对父元素定位，
-      而本页 87vh 编辑器把文档撑得比视口高，提示会被钉在编辑器下方屏幕外 —— 表现就是
-      "点了发布没有任何成功/失败提示"（实际弹了，只是整条都在折叠线以下）。
-    -->
-    <v-snackbar v-model="loading" loading location="top" text="保存中" :timeout="-1" />
-
-    <v-snackbar v-model="success" color="success" location="top" prepend-icon="$complete" text="已保存!" timeout="2000" />
-
-    <!-- 发布 / 未发布等结果提示（与其它页同款 snackbar 形状） -->
-    <v-snackbar v-model="hint.show" :color="hint.color" location="top" :text="hint.text" timeout="3000" />
-
-    <!--
       发布弹窗：标题 + 简略信息（对应库里的 title / subscribe）。
       这两项就是文档列表卡片上显示的东西（见 pages/knowledge.vue），所以发布时一起收齐 ——
       否则列表里会出现"没名字的卡片"。两项都必填。
@@ -70,7 +57,11 @@
 
         <v-card-text>
           <div class="text-[12px] text-medium-emphasis mb-3">
-            这两项会显示在文档列表的卡片上；确认后这篇文档才会出现在列表里（正文以最近一次保存为准）。
+            这两项会显示在文档列表的卡片上；确认后这篇文档才会出现在列表里。
+            <span v-if="contentDirty" class="text-error font-weight-medium">
+              正文有未保存改动，确认发布的是最近一次保存的正文；当前编辑内容不会生效。
+            </span>
+            <span v-else>正文以最近一次保存为准。</span>
           </div>
 
           <v-text-field v-model="publishForm.title" density="compact" hide-details="auto" label="标题"
@@ -83,7 +74,33 @@
         <v-card-actions>
           <v-spacer />
           <v-btn variant="text" @click="publishOpen = false">取消</v-btn>
+          <v-btn
+            v-if="contentDirty"
+            color="warning"
+            :loading="loading || publishing"
+            variant="tonal"
+            @click="saveAndPublish"
+          >保存并发布</v-btn>
           <v-btn color="primary" :loading="publishing" variant="flat" @click="confirmPublish">确认发布</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- 正文有未保存改动时的发布确认：明确「发布的是旧正文」，并给一步到位的保存并发布 -->
+    <v-dialog v-model="publishDirtyOpen" max-width="460">
+      <v-card>
+        <v-card-title class="text-[15px]">正文尚未保存</v-card-title>
+
+        <v-card-text class="text-[13px]">
+          当前编辑的正文与最近一次保存的内容不一致。此时发布只会发布<b>最近一次保存的正文</b>，本次改动不会生效。
+          可点「保存并发布」先保存当前正文再发；标题与简略信息若为空，会在下一步弹窗里补齐。
+        </v-card-text>
+
+        <v-card-actions>
+          <v-spacer />
+          <v-btn variant="text" @click="publishDirtyOpen = false">取消</v-btn>
+          <v-btn color="warning" variant="text" @click="publishOldContent">仍要发布旧正文</v-btn>
+          <v-btn color="primary" :loading="loading || publishing" variant="flat" @click="saveAndPublish">保存并发布</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -91,29 +108,33 @@
   </div>
 </template>
 <script setup lang="ts">
-import { type Footers, MdEditor } from 'md-editor-v3'
+  import { devLog } from '@/utils/devLog'
+import { config, type Footers, MdEditor } from 'md-editor-v3'
 import 'md-editor-v3/lib/style.css'
+import hljs from '@/utils/mdHljs'
 import { useTheme } from 'vuetify'
 import BackNode from '@/components/BackNode.vue'
+import { useAppStore } from '@/stores/app'
 import { createDocument, type DocumentModel, getDocumentByOne, publishDocument, saveDocument } from '@/utils/collection'
+
+const appStore = useAppStore()
+
+/*
+ * highlight.js 配成本地实例（setup 期同步执行，先于任何代码块渲染）——
+ * md-editor-v3 默认从 jsdelivr CDN 拉 hljs，内网部署会高亮失效（见 utils/mdHljs.ts）。
+ */
+config({ editorExtensions: { highlight: { instance: hljs } } })
+
 const route = useRoute()
 const router = useRouter()
 const data = ref<DocumentModel>({} as DocumentModel)
 const loading = ref(false)
-const success = ref(false)
 const content = ref('')
+/** 最近一次成功保存的正文：与编辑器内容比对，用来判断发布的是不是当前编辑的版本 */
+const savedContent = ref('')
+const contentDirty = computed(() => content.value !== savedContent.value)
 const id = ref('')
 const publishing = ref(false)
-const hint = ref<{ show: boolean, text: string, color: 'success' | 'error' | 'warning' }>({
-  show: false,
-  text: '',
-  color: 'success',
-})
-
-/** 统一提示（与其它页同款，避免到处手写 snackbar 三连） */
-function showHint(text: string, color: 'success' | 'error' | 'warning' = 'success') {
-  hint.value = { show: true, text, color }
-}
 
 /* ============================ 主题（明 / 暗） ============================ */
 
@@ -160,7 +181,7 @@ function onUploadImg(files: File[], callback: (urls: string[]) => void) {
     reader.onload = () => resolve(String(reader.result ?? ''))
     reader.onerror = () => reject(reader.error)
     reader.readAsDataURL(file)
-  }))).then(callback).catch(() => showHint('图片读取失败，请重试', 'error'))
+  }))).then(callback).catch(() => appStore.notify('图片读取失败，请重试', 'error'))
 }
 
 /**
@@ -175,27 +196,29 @@ function onUploadImg(files: File[], callback: (urls: string[]) => void) {
 async function onSave(text: string) {
   const targetId = targetIdOf()
   loading.value = true
-  success.value = false
+  appStore.notify('保存中', 'info')
   try {
     if (!targetId) {
       // 新增流程：列表页「新增」进来时还没有记录，首次保存直接落库创建
       const created = await createDocument(text)
       if (!created) {
-        showHint('创建文档失败，请重试', 'error')
+        appStore.notify('创建文档失败，请重试', 'error')
         return
       }
       data.value = created
+      savedContent.value = text
       // 新 id 回写地址栏：之后 Ctrl+S 走更新、刷新页面也能续编同一篇
       router.replace({ query: { ...route.query, id: created.id } })
-      showHint('已创建文档草稿（发布并填标题后才会出现在列表）', 'success')
+      appStore.notify('已创建文档草稿（发布并填标题后才会出现在列表）', 'success')
       return
     }
     const res = await saveDocument(text, targetId, data.value.published)
     if (res.code !== 0) {
-      showHint(res.message, 'error')
+      appStore.notify(res.message, 'error')
       return
     }
-    success.value = true
+    appStore.notify('已保存!', 'success')
+    savedContent.value = text
   } finally {
     loading.value = false
   }
@@ -205,8 +228,10 @@ async function getDates(id: string) {
   if (dates) {
     data.value = dates
     content.value = data.value.content
+    // 加载即干净基准：之后编辑器的改动才计入 dirty
+    savedContent.value = content.value
   }
-  console.log(dates)
+  devLog(dates)
 }
 
 /*
@@ -219,6 +244,7 @@ async function getDates(id: string) {
 
 /** 发布弹窗：标题 + 简略信息（库里是 title / subscribe，也正是列表卡片显示的两项） */
 const publishOpen = ref(false)
+const publishDirtyOpen = ref(false)
 const publishForm = ref({ title: '', subscribe: '' })
 
 /** 两个输入都必填（"要求输入标题和简略信息"）：空 / 纯空白都算没填 */
@@ -238,7 +264,12 @@ function targetIdOf(): string {
  */
 function openPublish() {
   if (!targetIdOf()) {
-    showHint('这篇文档还没有保存过（没有可发布的记录）：先在编辑器里按 Ctrl+S 保存', 'warning')
+    appStore.notify('这篇文档还没有保存过（没有可发布的记录）：先在编辑器里按 Ctrl+S 保存', 'warning')
+    return
+  }
+  // 正文有改动时先拦一道：避免用户以为发布的就是刚编辑的内容
+  if (contentDirty.value) {
+    publishDirtyOpen.value = true
     return
   }
   publishForm.value = {
@@ -246,6 +277,33 @@ function openPublish() {
     subscribe: String(data.value.subscribe ?? '').trim(),
   }
   publishOpen.value = true
+}
+
+/** 明知有改动仍只发布旧正文：发布弹窗里会再次提示「以已保存内容为准」 */
+function publishOldContent() {
+  publishDirtyOpen.value = false
+  publishForm.value = {
+    title: String(data.value.title ?? '').trim(),
+    subscribe: String(data.value.subscribe ?? '').trim(),
+  }
+  publishOpen.value = true
+}
+
+/** 一步操作：先按当前正文落库，再走发布；标题/简略信息不齐时补齐后再确认 */
+async function saveAndPublish() {
+  await onSave(content.value)
+  // onSave 失败时已自行提示，dirty 仍为 true，不再往下走
+  if (contentDirty.value) return
+  publishDirtyOpen.value = false
+  // 保留用户在弹窗里已填过的内容，只补空的
+  publishForm.value.title = publishForm.value.title || String(data.value.title ?? '').trim()
+  publishForm.value.subscribe = publishForm.value.subscribe || String(data.value.subscribe ?? '').trim()
+  if (!publishForm.value.title || !publishForm.value.subscribe) {
+    publishOpen.value = true
+    appStore.notify('正文已保存，请补齐标题与简略信息后确认发布', 'warning')
+    return
+  }
+  await confirmPublish()
 }
 
 /**
@@ -259,20 +317,20 @@ async function confirmPublish() {
   const targetId = targetIdOf()
   if (!targetId) {
     publishOpen.value = false
-    showHint('这篇文档还没有保存过（没有可发布的记录）：先在编辑器里按 Ctrl+S 保存', 'warning')
+    appStore.notify('这篇文档还没有保存过（没有可发布的记录）：先在编辑器里按 Ctrl+S 保存', 'warning')
     return
   }
   const title = publishForm.value.title.trim()
   const subscribe = publishForm.value.subscribe.trim()
   if (!title || !subscribe) {
-    showHint('请填写标题与简略信息', 'warning')
+    appStore.notify('请填写标题与简略信息', 'warning')
     return
   }
   publishing.value = true
   try {
     const res = await publishDocument(targetId, { title, subscribe })
     if (res.code !== 0) {
-      showHint(res.message, 'error')
+      appStore.notify(res.message, 'error')
       return
     }
     data.value.title = title
@@ -281,7 +339,7 @@ async function confirmPublish() {
     data.value.status = 1
     data.value.published = true
     publishOpen.value = false
-    showHint('已发布（正文以最近一次保存为准）', 'success')
+    appStore.notify('已发布（正文以最近一次保存为准）', 'success')
   } finally {
     publishing.value = false
   }

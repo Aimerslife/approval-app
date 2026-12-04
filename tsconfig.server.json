@@ -1,0 +1,26 @@
+{
+  /*
+   * app server 的**独立**类型检查（`yarn type-check:server`）。
+   *
+   * 为什么不塞进 tsconfig.node.json：node 工程是 composite 的（被根 tsconfig references），
+   * 把 server 塞进去会连带把 server 引到的 src/* 拖进 node 工程 —— 与 tsconfig.app.json
+   * 撞"同一文件两个工程"的边界（TS6307），而且 node 工程没有 `@/` 的 paths，
+   * src 里那些别名 import 全部 TS2307。
+   *
+   * 这份配置与 **tsx 的运行时口径一致**（tsx 只认根 tsconfig 的 paths，见根 tsconfig
+   * 注释里 2026-10 的事故记录）：module ESNext + paths @/*，非 composite、不 emit，
+   * server 引到的 src 文件由 import 链自然拉进 program 一并检查。
+   */
+  "extends": "@tsconfig/node22/tsconfig.json",
+  "include": ["server/**/*.ts"],
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  }
+}

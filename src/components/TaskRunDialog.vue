@@ -21,6 +21,33 @@
       <v-divider />
 
       <v-card-text class="pa-0" style="max-height: 65vh">
+        <div v-if="runs.length > 0" class="d-flex align-center flex-wrap ga-2 pa-3 pb-1">
+          <v-select
+            v-model="kindFilter"
+            class="filter-select"
+            density="compact"
+            hide-details
+            :items="kindOptions"
+            label="状态"
+            style="max-width: 160px"
+            variant="outlined"
+          />
+
+          <v-text-field
+            v-model="search"
+            class="filter-input"
+            clearable
+            density="compact"
+            hide-details
+            label="搜索 SKU / 原因"
+            prepend-inner-icon="mdi-magnify"
+            style="max-width: 260px"
+            variant="outlined"
+          />
+
+          <span class="text-[11px] text-medium-emphasis">命中 {{ matchedCount }} 条</span>
+        </div>
+
         <div v-if="runs.length === 0" class="pa-6 text-center text-[13px] text-medium-emphasis">
           本次会话还没有开启过任务。<br>
           点上面的「开启任务」批量建单之后，这里会逐轮记下结果与原因（每行一条）。
@@ -49,21 +76,17 @@
             </v-expansion-panel-title>
 
             <v-expansion-panel-text>
-              <div v-if="run.items.length === 0" class="text-[12px] text-medium-emphasis">
-                这一轮没有明细（一条都没走到建单）。
+              <div v-if="itemsOf(run).length === 0" class="text-[12px] text-medium-emphasis">
+                {{ hasFilter ? '当前筛选没有匹配的明细。' : '这一轮没有明细（一条都没走到建单）。' }}
               </div>
 
               <template v-else>
-                <div v-for="(item, i) in run.items" :key="`${item.label}-${i}`" class="d-flex ga-2 py-1 text-[12px]">
+                <div v-for="(item, i) in itemsOf(run)" :key="`${item.label}-${i}`" class="d-flex ga-2 py-1 text-[12px]">
                   <v-icon :color="kindColor(item.kind)" icon="mdi-circle" size="8" />
 
                   <span class="font-weight-medium">{{ item.label }}</span>
 
                   <span class="text-medium-emphasis">{{ item.detail || '' }}</span>
-                </div>
-
-                <div v-if="run.total > run.items.length" class="pt-1 text-[11px] text-medium-emphasis">
-                  只列了前 {{ limits.items }} 条（这一轮共 {{ run.total }} 条）
                 </div>
               </template>
             </v-expansion-panel-text>
@@ -75,7 +98,7 @@
 
       <v-card-actions class="px-4 pb-3">
         <span class="text-[11px] text-medium-emphasis">
-          只记本次会话最近 {{ limits.runs }} 轮（刷新页面即清空）
+          只记本次会话最近 {{ limits.runs }} 轮（刷新页面即清空）；明细全量保留，不在弹窗里截断
         </span>
 
         <v-spacer />
@@ -87,14 +110,39 @@
 </template>
 
 <script lang="ts" setup>
-  import { ref } from 'vue'
+  import { computed, ref } from 'vue'
   import { clearTaskRuns, readTaskRuns, type TaskRunEntry, type TaskRunItemKind } from '@/utils/taskRunLog'
   import { formatDate } from '@/utils/utils'
 
   const visible = ref(false)
   /** 打开时读一份快照：期间可能又开了几批任务，不能只在挂载时读一次 */
   const runs = ref<TaskRunEntry[]>([])
-  const limits = ref({ runs: 20, items: 200 })
+  const limits = ref({ runs: 20, items: Infinity })
+
+  /**
+   * 状态筛选 + 简单搜索。默认「全部状态 / 空搜索」—— 失败行绝不被默认藏掉。
+   * 筛选只影响明细展示，不改变每轮的成功 / 跳过 / 失败计数。
+   */
+  const kindFilter = ref<'all' | TaskRunItemKind>('all')
+  const search = ref('')
+  const kindOptions = [
+    { title: '全部状态', value: 'all' },
+    { title: '成功', value: 'created' },
+    { title: '跳过', value: 'skipped' },
+    { title: '失败', value: 'failed' },
+  ] as const
+  const hasFilter = computed(() => kindFilter.value !== 'all' || search.value.trim() !== '')
+
+  function itemsOf (run: TaskRunEntry) {
+    const keyword = search.value.trim().toLowerCase()
+    return run.items.filter(item => {
+      if (kindFilter.value !== 'all' && item.kind !== kindFilter.value) {
+        return false
+      }
+      return !keyword || `${item.label} ${item.detail ?? ''}`.toLowerCase().includes(keyword)
+    })
+  }
+  const matchedCount = computed(() => runs.value.reduce((n, r) => n + itemsOf(r).length, 0))
 
   function openDialog () {
     const snapshot = readTaskRuns()

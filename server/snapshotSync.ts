@@ -1,3 +1,5 @@
+import { errorMessage } from '../src/utils/errorMessage'
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 import { BI_ROW_FIELDS, makeSyncKey } from '../src/utils/biRowFields'
 // 配置（env 只在那里读一次；它自己 import './env'，所以下面再 import 也只是排序需要）
 import { config } from './config'
@@ -226,14 +228,14 @@ async function readRows (
   if (ids.length > 0) {
     // ids 走 filter 里的引号拼接前先去掉引号/反斜杠，避免把它们拼进 filter 表达式
     const esc = ids.map(id => `id="${id.replace(/["\\]/g, '')}"`).join(' || ')
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       new URL(`/api/collections/bi_rows/records?perPage=${PB_PAGE_SIZE}&filter=${encodeURIComponent(esc)}`, PB_URL).toString(),
       { headers: { Authorization: token } },
     )
     if (!res.ok) {
       throw new Error(`按 id 读 bi_rows 失败：HTTP ${res.status}`)
     }
-    const body: { items?: Record<string, unknown>[] } = await res.json()
+    const body = await res.json() as { items?: Record<string, unknown>[] }
     out.push(...(body.items ?? []))
     return limit > 0 ? out.slice(0, limit) : out
   }
@@ -241,7 +243,7 @@ async function readRows (
   let page = 1
   for (;;) {
     const filter = encodeURIComponent(`component_id="${componentId}"`)
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       new URL(
         `/api/collections/bi_rows/records?page=${page}&perPage=${PB_PAGE_SIZE}`
         + `&filter=${filter}&skipTotal=1`,
@@ -252,7 +254,7 @@ async function readRows (
     if (!res.ok) {
       throw new Error(`读取 bi_rows 失败：HTTP ${res.status}`)
     }
-    const body: { items?: Record<string, unknown>[] } = await res.json()
+    const body = await res.json() as { items?: Record<string, unknown>[] }
     const items = body.items ?? []
     out.push(...items)
     if (limit > 0 && out.length >= limit) {
@@ -435,7 +437,7 @@ export async function syncSnapshots (opts: {
       while (cursor < pending.length) {
         const job = pending[cursor++]
         try {
-          const res = await fetch(
+          const res = await fetchWithTimeout(
             new URL(`/api/collections/bi_rows/records/${job.id}`, PB_URL).toString(),
             {
               method: 'PATCH',
@@ -458,7 +460,7 @@ export async function syncSnapshots (opts: {
         } catch (error) {
           failed++
           if (failures.length < 20) {
-            failures.push(`${job.sku || job.id}：${error instanceof Error ? error.message : String(error)}`)
+            failures.push(`${job.sku || job.id}：${errorMessage(error)}`)
           }
         }
       }

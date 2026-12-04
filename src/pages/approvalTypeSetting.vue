@@ -183,8 +183,10 @@
                 <v-expansion-panel-text>
                   <!--
                     字段编辑的**行排列**（2 列一行；后缀 / 行数 / 必填这类小项占半列）。
-                    不用 v-row / v-col：Vuetify 4 的响应式列宽在这里不生效（v-col 被挤成
-                    一行等宽小列），改用自带 grid —— 每行放什么只由下面的 CSS 决定，所见即所得。
+                    自带 grid 而非 v-row / v-col：展开面板里的字段项宽窄不一（占 2 列 / 1 列 /
+                    整行三种），v-col 表达不了这种行布局，这里的行排列只由下面的 CSS 决定，所见即所得。
+                    （Vuetify 4 的 v-col 本身没问题 —— 早期被 unocss-preset-vuetify 的同名规则
+                    压掉导致"列宽不生效"，已在 uno.config.ts exclude: ['grid'] 修复。）
                   -->
                   <div class="field-grid">
                     <div>
@@ -589,7 +591,7 @@
         :loading="saving"
         variant="flat"
         @click="save"
-      >保存</v-btn>
+      >保存草稿（未启用）</v-btn>
     </v-sheet>
 
     <!-- 整层恢复默认 -->
@@ -610,15 +612,6 @@
       </v-card>
     </v-dialog>
 
-    <v-snackbar
-      v-model="hint.show"
-      :color="hint.color"
-      location="top"
-      timeout="3000"
-      variant="tonal"
-    >
-      {{ hint.text }}
-    </v-snackbar>
   </v-container>
 </template>
 
@@ -627,6 +620,7 @@
   import type { ApprovalTypeScope } from '@/utils/approvalTypeStore'
   import OptionFormRenderer from '@/components/approval/OptionFormRenderer.vue'
   import BackNode from '@/components/BackNode.vue'
+  import { useAppStore } from '@/stores/app'
   import { useUserStore } from '@/stores/user'
   import {
     DEFAULT_TYPE_TEMPLATES,
@@ -647,6 +641,8 @@
   } from '@/utils/approvalTypeStore'
   import { getApprovalOptions } from '@/utils/collection'
   import { canAccess } from '@/utils/permissions'
+
+  const appStore = useAppStore()
 
   /**
    * 「审批类型」设置页（见 utils/approvalTypes 的文件头）。
@@ -681,15 +677,6 @@
   const resetting = ref(false)
   const resettingCode = ref(false)
   const confirmReset = ref(false)
-  const hint = ref<{ show: boolean, text: string, color: 'success' | 'error' | 'warning' }>({
-    show: false,
-    text: '',
-    color: 'success',
-  })
-
-  function showHint (text: string, color: 'success' | 'error' | 'warning' = 'warning') {
-    hint.value = { show: true, text, color }
-  }
 
   // ===== 作用域 =====
 
@@ -845,7 +832,7 @@
   async function save () {
     const codes = Object.keys(dirty.value).filter(code => draft.value[code])
     if (codes.length === 0) {
-      showHint('没有需要保存的改动')
+      appStore.notify('没有需要保存的改动', 'warning')
       return
     }
     saving.value = true
@@ -859,10 +846,10 @@
         })
       }
       await reload()
-      showHint(`已保存 ${codes.length} 个审批类型`, 'success')
+      appStore.notify(`草稿已保存 ${codes.length} 个审批类型（办理页尚未启用，不影响线上办理表单）`, 'success')
     } catch (error) {
       console.error('[approvalTypeSetting] 保存审批类型失败:', error)
-      showHint(approvalTypeWriteHint(error), 'error')
+      appStore.notify(approvalTypeWriteHint(error), 'error')
     } finally {
       saving.value = false
     }
@@ -874,10 +861,10 @@
     try {
       await saveApprovalTypeOverride(scope.value, selectedCode.value, null)
       await reload()
-      showHint(`「${selectedTemplate.value.name}」已恢复默认`, 'success')
+      appStore.notify(`「${selectedTemplate.value.name}」已恢复默认`, 'success')
     } catch (error) {
       console.error('[approvalTypeSetting] 恢复默认失败:', error)
-      showHint(approvalTypeWriteHint(error), 'error')
+      appStore.notify(approvalTypeWriteHint(error), 'error')
     } finally {
       resettingCode.value = false
     }
@@ -889,10 +876,10 @@
       await resetApprovalTypeScope(scope.value)
       await reload()
       confirmReset.value = false
-      showHint('已整层恢复默认', 'success')
+      appStore.notify('已整层恢复默认', 'success')
     } catch (error) {
       console.error('[approvalTypeSetting] 整层恢复默认失败:', error)
-      showHint(approvalTypeWriteHint(error), 'error')
+      appStore.notify(approvalTypeWriteHint(error), 'error')
     } finally {
       resetting.value = false
     }
@@ -1040,7 +1027,7 @@
   }
 
   function onPick () {
-    showHint('预览里不会真的打开选人面板；办理时会按团队表筛选出组别 / 团队', 'warning')
+    appStore.notify('预览里不会真的打开选人面板；办理时会按团队表筛选出组别 / 团队', 'warning')
   }
 
   // ===== 生命周期 =====

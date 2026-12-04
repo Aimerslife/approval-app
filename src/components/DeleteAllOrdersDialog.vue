@@ -70,6 +70,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { errorMessage } from '@/utils/errorMessage'
   import { computed, ref } from 'vue'
   import { type DeleteHistorySummary, deleteOrdersByScope, type OrderDeleteScope } from '@/api/api'
   import { usePendingStore } from '@/stores/pending'
@@ -146,7 +147,7 @@
       targeted.value = (await deleteOrdersByScope(props.scope, true)).targeted
     } catch (error) {
       open.value = false
-      emit('error', error instanceof Error ? error.message : String(error))
+      emit('error', errorMessage(error))
     } finally {
       counting.value = false
     }
@@ -167,7 +168,7 @@
       void pendingStore.refreshSjMe()
       emit('deleted', summary)
     } catch (error) {
-      emit('error', error instanceof Error ? error.message : String(error))
+      emit('error', errorMessage(error))
     } finally {
       deleting.value = false
     }

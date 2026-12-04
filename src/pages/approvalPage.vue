@@ -1,6 +1,22 @@
 <template>
-  <v-container class="ig-page pt-0 px-0" fluid>
+  <v-container class="pt-0 px-0" fluid>
+    <!-- URL 带单号却查不到 / 无权查看：明确报错，绝不静默回退到列表第一张 -->
+    <v-alert
+      v-if="loadError"
+      class="mb-4"
+      type="error"
+      variant="tonal"
+    >
+      <div class="d-flex align-center ga-2 flex-wrap">
+        <span class="text-[14px]">未找到该审批单或无权查看</span>
+        <v-spacer />
+        <v-btn size="small" variant="text" @click="backToTodo">返回待办</v-btn>
+        <v-btn color="primary" size="small" variant="tonal" @click="getDatas()">重试</v-btn>
+      </div>
+    </v-alert>
+
     <v-sheet
+      v-if="!loadError"
       ref="headerBarRef"
       class="sticky top-8 z-10 mt-0 px-5 py-3 d-flex justify-between"
       :class="{ 'tabs-scrolled': scrolled }"
@@ -64,7 +80,7 @@
       </div>
     </v-sheet>
 
-    <v-row gap="0">
+    <v-row v-if="!loadError" gap="0">
       <v-col ref="leftColRef" class="relative" cols="6">
         <!-- 底部留白跟固定办理面板的实测高度走（展开时面板变高，留白同步增加） -->
         <v-container class="pb-10" :style="{ paddingBottom: timelinePaddingBottom }">
@@ -72,6 +88,11 @@
 
           <!-- 轮询各团队已接多少（只读；没有轮询环时组件自己不渲染） -->
           <RotationReceipts class="mb-3" :items="rotationReceipts" label="轮询接收情况" />
+
+          <!--
+            责任划分不再摆时间线上方：已收进「责任审批」办理弹窗（ApprovalNode 的独立审批弹窗，
+            本页通过 :order 下发整单），与责任审批页 /singleJudge 同一形态。
+          -->
 
           <v-timeline density="compact" side="end" truncate-line="both" width="100%">
             <ApprovalNode
@@ -87,6 +108,7 @@
               :length="runtime.chain.length"
               :next-steps="nextStepsOf(g, stepOptionItems, stepResultOptions)"
               :option-context="optionContextOf(orderDatas, runtime.chain, g.indexes[0])"
+              :order="orderDatas"
               :prev-time="g.startTimes[0]"
               :receiver-team="receiverTeam"
               :remaining-qty="remainingQty"
@@ -188,16 +210,6 @@
       </v-col>
     </v-row>
 
-    <v-snackbar
-      v-model="snackbar.show"
-      :color="snackbar.color"
-      location="top"
-      timeout="3000"
-      variant="tonal"
-    >
-      {{ snackbar.text }}
-    </v-snackbar>
-
     <v-overlay v-model="overlay" @click="overlay = false">
       <div class="d-flex align-center justify-center" style="width: 100vw; height: 100vh">
         <v-img
@@ -241,8 +253,11 @@
   import SelectNode from '@/components/streamNodes/SelectNode.vue'
   // 环节办理的落库逻辑（首页抽屉共用同一份，见 composables/useNodeSubmit.ts）
   import { useIndependentSubmit, useNodeSubmit } from '@/composables/useNodeSubmit'
+  import { useAppStore } from '@/stores/app'
   // 组织目录：链路成员瘦身后（见 types/approval 的 slimFlowMembers），email / 部门按 open_id 现查
   import { useAvatarDirectory } from '@/stores/avatarDirectory'
+  // 责任划分规则的全局缓存（时间线上方的摊责句子从这里查；进场拉一次，表格/详情同源）
+  import { useResponsibilityStore } from '@/stores/responsibility'
   // 登录用户：右上角「上一个 / 下一个」按他锚定队列（见 queueAnchor，需求口径是"自己名下的单"）
   import { useUserStore } from '@/stores/user'
   import {
@@ -282,13 +297,20 @@
   import { workingHoursBetween } from '@/utils/workingHours'
 
   const { toClipboard } = useClipboard()
+  const appStore = useAppStore()
+
+  /*
+   * 责任划分规则的全局缓存：本页不再直接显示摊责（时间线上方那块已收进
+   * 「责任审批」办理弹窗，见 ApprovalNode 的独立审批弹窗），只负责进场拉一次，
+   * 供弹窗内的摊责块与其它页面共用同一份规则。
+   */
+  const respStore = useResponsibilityStore()
 
   async function copyOrderNo (order_no: string | undefined) {
     try {
       if (order_no) {
         await toClipboard(order_no)
-        snackbar.value.text = '订单号已复制'
-        snackbar.value.show = true
+        appStore.notify('订单号已复制', 'success')
       }
     } catch (error) {
       console.error('复制失败:', error)
@@ -320,6 +342,14 @@
   const route = useRoute()
   const router = useRouter()
   const orderNo = ref((route.query.order_no as string) ?? '')
+  /**
+   * 按 URL 单号取数失败（查不到 / 无权查看 / 查询抛错）。
+   * 置位后页面只显示错误提示，绝不静默回退到列表第一张；`orderNo` 始终保持 URL 上那个单号。
+   */
+  const loadError = ref(false)
+  function backToTodo () {
+    void router.push({ path: '/home' })
+  }
 
   function onScroll () {
     // 向上滚动（scrollTop > 0）时显示阴影
@@ -352,7 +382,7 @@
     const who = currentApprover.value
     const receiveId = who?.open_id || who?.email || ''
     if (!receiveId) {
-      showMsg('当前环节没有可发送的对象（缺 open_id 与邮箱），无法催办', 'warning')
+      appStore.notify('当前环节没有可发送的对象（缺 open_id 与邮箱），无法催办', 'warning')
       return
     }
     const base = import.meta.env.VITE_PUBLIC_BASE_URL || window.location.origin
@@ -391,10 +421,10 @@
         msg_type: 'interactive',
         content: JSON.stringify(card),
       })
-      showMsg(`已催办：${who?.name ?? receiveId}`, 'success')
+      appStore.notify(`已催办：${who?.name ?? receiveId}`, 'success')
     } catch (error) {
       console.error('[催办] 发送失败:', error)
-      showMsg('催办消息发送失败，请稍后重试', 'error')
+      appStore.notify('催办消息发送失败，请稍后重试', 'error')
     }
   }
   // 底部固定条同步左侧 v-col 的宽度与左偏移（fixed 脱离文档流，无法用百分比继承父容器宽度）
@@ -742,18 +772,31 @@
     stepIds: runtime.value.stepIds,
     flow: orderDatas.value?.chain?.flow,
   }))
-  /** 保存结果提示 */
-  const snackbar = ref<{ show: boolean, text: string, color: string }>({ show: false, text: '', color: 'success' })
-  function showMsg (text: string, color: 'success' | 'error' | 'warning' = 'success') {
-    snackbar.value = { show: true, text, color }
-  }
-
   async function getDatas () {
     // 优先按 URL 上的单号取：首页「前往审批」、飞书卡片回跳、催办链接都靠它。
-    // 之前无论 URL 带什么都只取列表第一条，所以点哪一行看到的都是同一张单。
+    // 只有 URL **没带单号**时才取列表第一张；带了单号却查不到 / 查询抛错时置 loadError，
+    // 保留原单号交给页面报错，绝不静默打开别的单（避免看到一张与自己无关的单据）。
     const wanted = orderNo.value.trim()
-    const one = wanted ? await getApprovalOrderByNo(wanted) : undefined
-    const order = one ?? (await getApprovalOrder())[0] ?? null
+    loadError.value = false
+    let order: ApprovalOrder | null = null
+    try {
+      if (wanted) {
+        order = await getApprovalOrderByNo(wanted) ?? null
+        if (!order) loadError.value = true
+      } else {
+        order = (await getApprovalOrder())[0] ?? null
+      }
+    } catch (error) {
+      console.error('[approvalPage] 读取审批单失败:', error)
+      // 带单号才报错：无单号时取列表失败只是空列表，维持原来的空态行为
+      if (wanted) loadError.value = true
+    }
+    if (loadError.value) {
+      orderDatas.value = null
+      product.value = {}
+      void loadApproverQueue()
+      return
+    }
     orderDatas.value = order
     // 产品取**这张单关联的那条数据**（expand.relation），不再是 bi_rows 的第一条（原来是 getProduct()，
     // 拿到的是全库第一行，跟这张单没关系）。
@@ -838,7 +881,7 @@
     const order = orderDatas.value
     const snapshot = order?.chain
     if (!order?.id || !snapshot) {
-      showMsg('审批单数据未加载，请稍后重试', 'warning')
+      appStore.notify('审批单数据未加载，请稍后重试', 'warning')
       return
     }
     const isTransfer = payload.action === 'transfer'
@@ -848,7 +891,7 @@
     const idx = runtime.value.currentStep >= 0 ? runtime.value.currentStep : chain.length - 1
     const stepId = runtime.value.stepIds[idx]
     if (!stepId) {
-      showMsg('没有可添加抄送人的环节', 'warning')
+      appStore.notify('没有可添加抄送人的环节', 'warning')
       return
     }
 
@@ -878,7 +921,7 @@
     if (existed.some(m => (m.open_id && member.open_id
       ? m.open_id === member.open_id
       : m.name === member.name))) {
-      showMsg(isTransfer ? '该审批人已在当前环节' : '该抄送人已在列表中', 'warning')
+      appStore.notify(isTransfer ? '该审批人已在当前环节' : '该抄送人已在列表中', 'warning')
       return
     }
     extraMembers[stepId] = [...existed, member]
@@ -888,10 +931,10 @@
         chain: { ...snapshot, extraMembers },
       })
       orderDatas.value = { ...order, ...updated }
-      showMsg(isTransfer ? `已转办给 ${u.name}` : `已添加抄送人：${u.name}`, 'success')
+      appStore.notify(isTransfer ? `已转办给 ${u.name}` : `已添加抄送人：${u.name}`, 'success')
     } catch (error) {
       console.error(isTransfer ? '转办失败:' : '添加抄送人失败:', error)
-      showMsg(isTransfer ? '转办失败，请稍后重试' : '添加失败，请稍后重试', 'error')
+      appStore.notify(isTransfer ? '转办失败，请稍后重试' : '添加失败，请稍后重试', 'error')
     }
   }
 
@@ -906,7 +949,7 @@
     onUpdated: updated => {
       orderDatas.value = { ...orderDatas.value, ...updated }
     },
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
   })
 
   async function onNodeSubmit (payload: NodeSubmitPayload) {
@@ -936,7 +979,7 @@
     onUpdated: updated => {
       orderDatas.value = { ...orderDatas.value, ...updated }
     },
-    onMessage: showMsg,
+    onMessage: (text, color) => appStore.notify(text, color),
   })
 
   async function onIndependentSubmit (payload: IndependentSubmitPayload) {
@@ -975,6 +1018,8 @@
       dockHeight.value = dock.getBoundingClientRect().height
     }
     getDatas()
+    // 责任划分规则（时间线上方的摊责句子）：全局缓存拉一次，与首页/我的表格同源
+    void respStore.ensure()
   })
 
   onUnmounted(() => {

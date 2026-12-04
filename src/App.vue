@@ -1,5 +1,7 @@
 <template>
   <v-app>
+    <a class="skip-link" href="#main-content">跳到主要内容</a>
+
     <template v-if="!isPublic">
       <v-system-bar v-show="!isEditorFullscreen" class="!fixed top-0 left-0 app-titlebar px-2" window>
         <!-- 左侧：菜单 + 品牌 -->
@@ -22,7 +24,7 @@
           <v-icon-btn size="24" title="提醒设置" variant="text" @click="routerGo('/alarmSetting')">
             <v-icon size="15">mdi-alarm-check</v-icon>
           </v-icon-btn>
-          <v-icon-btn size="24" title="审批说明" variant="text" @click="routerGo('/knowledge')">
+          <v-icon-btn size="24" title="说明文档" variant="text" @click="routerGo('/knowledge')">
             <v-icon size="15">mdi-book-open-variant</v-icon>
           </v-icon-btn>
 
@@ -38,15 +40,15 @@
 
           <v-divider class="win-divider mx-1" vertical />
 
-          <v-icon-btn size="24" variant="text">
+          <v-icon-btn size="24" variant="text" aria-hidden="true" tabindex="-1">
             <v-icon size="13">mdi-square</v-icon>
           </v-icon-btn>
 
-          <v-icon-btn size="24" variant="text">
+          <v-icon-btn size="24" variant="text" aria-hidden="true" tabindex="-1">
             <v-icon size="13">mdi-circle</v-icon>
           </v-icon-btn>
 
-          <v-icon-btn size="24" variant="text">
+          <v-icon-btn size="24" variant="text" aria-hidden="true" tabindex="-1">
             <v-icon size="13">mdi-triangle</v-icon>
           </v-icon-btn>
         </div>
@@ -88,14 +90,14 @@
                 <v-divider />
 
                 <v-list>
-                  <v-list-item>
+                  <v-list-item @click="routerGo('/userSetting')">
                     <div class="menu-row">
                       <v-icon size="18">mdi-account</v-icon>
                       <span class="text-[12px]">个人信息</span>
                     </div>
                   </v-list-item>
 
-                  <v-list-item>
+                  <v-list-item @click="routerGo('/mine')">
                     <div class="menu-row">
                       <v-icon size="18">mdi-bell</v-icon>
                       <span class="text-[12px]">我的任务</span>
@@ -126,22 +128,26 @@
         </v-sheet>
         <v-divider />
         <v-list nav>
-          <v-list-item v-for="(item, index) in links" :key="item.icon" active-class="ig-nav-active" link rounded="9px"
-            :to="item.to">
-            <template #prepend>
-              <v-icon :icon="item.icon" size="20" />
-              <v-badge v-if="item.to === '/mine' && pending.count > 0" bordered color="error"
-                :content="pending.count > 99 ? '99+' : String(pending.count)" location="top right" :offset-x="-100"
-                :offset-y="-10" />
-              <!-- 责任审批：轮到我办 / 可代批的独立审批环数。判定埋在 chain JSON 里没法 COUNT，
-                   登录时算一次 + 责任审批页 load 后回写（见 stores/pending.refreshSj） -->
-              <v-badge v-else-if="item.to === '/singleJudge' && pending.sjCount > 0" bordered color="error"
-                :content="pending.sjCount > 99 ? '99+' : String(pending.sjCount)" location="top right"
-                :offset-x="-100" :offset-y="-10" />
-            </template>
+          <template v-for="group in links" :key="group.title">
+            <v-list-subheader>{{ group.title }}</v-list-subheader>
 
-            <v-list-item-title class="text-[12px]" v-text="item.text" />
-          </v-list-item>
+            <v-list-item v-for="item in group.items" :key="item.icon" active-class="ig-nav-active" link rounded="9px"
+              :to="item.to">
+              <template #prepend>
+                <v-icon :icon="item.icon" size="20" />
+                <v-badge v-if="item.to === '/mine' && pending.count > 0" bordered color="error"
+                  :content="pending.count > 99 ? '99+' : String(pending.count)" location="top right" :offset-x="-100"
+                  :offset-y="-10" />
+                <!-- 责任审批：轮到我办 / 可代批的独立审批环数。判定埋在 chain JSON 里没法 COUNT，
+                     登录时算一次 + 责任审批页 load 后回写（见 stores/pending.refreshSj） -->
+                <v-badge v-else-if="item.to === '/singleJudge' && pending.sjCount > 0" bordered color="error"
+                  :content="pending.sjCount > 99 ? '99+' : String(pending.sjCount)" location="top right"
+                  :offset-x="-100" :offset-y="-10" />
+              </template>
+
+              <v-list-item-title class="text-[12px]" v-text="item.text" />
+            </v-list-item>
+          </template>
         </v-list>
 
         <template #append>
@@ -160,9 +166,33 @@
       </v-navigation-drawer>
     </template>
 
-    <v-main>
+    <v-main id="main-content" tabindex="-1">
       <router-view />
     </v-main>
+
+    <!-- 全局通知：页面调用 useAppStore().notify() 即可统一显示 -->
+    <v-snackbar :key="appStore.noticeKey" :model-value="appStore.notice.show" :color="appStore.notice.color"
+      :timeout="appStore.notice.timeout" location="top" variant="tonal" role="status" aria-live="polite"
+      aria-atomic="true" @update:model-value="closeNotice">
+      {{ appStore.notice.text }}
+    </v-snackbar>
+
+    <!-- 退出登录二次确认：取消时不动登录态，确认后才清 cookie 并回登录页 -->
+    <v-dialog v-model="logoutDialog" max-width="420">
+      <v-card>
+        <v-card-title class="text-[15px]">退出登录</v-card-title>
+
+        <v-card-text class="text-[13px]">
+          确定要退出当前账号吗？退出后需要重新使用飞书登录。
+        </v-card-text>
+
+        <v-card-actions class="px-4 pb-3">
+          <v-spacer />
+          <v-btn variant="text" @click="logoutDialog = false">取消</v-btn>
+          <v-btn color="primary" variant="flat" @click="confirmLogout">退出登录</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </v-app>
 </template>
 
@@ -173,9 +203,10 @@ import UserAvatar from '@/components/UserAvatar.vue'
 import { drawerSet, isEditorFullscreen } from '@/composables/useEditorFullscreen'
 // PB 后台地址（顶栏「Collection」用）—— 与数据 API 同一个 PB 实例，只是路径不同，见该文件说明
 import { PB_ADMIN_URL } from '@/pocketbase'
+import { useAppStore } from '@/stores/app'
 import { usePendingStore } from '@/stores/pending'
 import { useUserStore } from '@/stores/user'
-import { canAccess, canAct } from '@/utils/permissions'
+import { canAccess, canAct, entryPath, normalizeRole } from '@/utils/permissions'
 
 // 主题跟随 createVuetify 的 light/dark 主题，并记住用户上次的选择
 const theme = useTheme()
@@ -183,13 +214,18 @@ const savedTheme = localStorage.getItem('app-theme')
 if (savedTheme === 'light' || savedTheme === 'dark') {
   theme.global.name.value = savedTheme
 }
+const appStore = useAppStore()
 const userStore = useUserStore()
 const menu = ref(false)
 userStore.init()
 // 再从服务端拉一次最新记录覆盖 cookie 快照。
 // 必须做：PB 登录态是 base64 塞进单个 cookie 的（浏览器上限 4096 字节），
 // 带上 preferences 后必然超限、cookie 被静默丢弃，读到的就是旧记录 → 设置"下次重置"。
-userStore.refreshFromServer()
+// 首次刷新带来的角色变化属于初始化，不算"角色被改了"，等它结束再开启角色 watch。
+let roleSyncReady = false
+void userStore.refreshFromServer().finally(() => {
+  roleSyncReady = true
+})
 // 偏好存在独立集合 user_preferences 里（不再挂在 users 上，否则登录 cookie 会超 4096 字节被丢），
 // 所以要在启动时单独读一次；两个用到偏好的页面都 watch 着它。
 userStore.loadPreferences()
@@ -199,20 +235,44 @@ const allLinks = [
   { icon: 'mdi-arrange-send-backward', text: '我的审批单', to: '/mine' },
   // 独立审批：表格视图逐条办理，只摆分配给我的环（提交后回写主审批单）
   { icon: 'mdi-check-decagram', text: '责任审批', to: '/singleJudge' },
+  // 「看板」是 /analyze 在快速导航页里的别名（见 pages/index.vue），同一路由不重复挂菜单项
   { icon: 'mdi-chart-areaspline', text: '分析', to: '/analyze' },
   { icon: 'mdi-creation', text: '任务', to: '/workStream' },
   { icon: 'mdi-file-table-box', text: '数据', to: '/setDatas' },
   { icon: 'mdi-tag-check', text: '审批模板', to: '/approvalModel' },
-  { icon: 'mdi-flask-outline', text: '模拟运行', to: '/mockRun' },
+  { icon: 'mdi-flask-outline', text: '模拟沙盒', to: '/mockRun' },
   // 费用设置：亚马逊 FBA 美国站配送费率参考表
   { icon: 'mdi-currency-usd', text: '费用设置', to: '/feeSettings' },
   { icon: 'mdi-account-group-outline', text: '角色设置', to: '/roleSetting' },
 ]
 /**
- * 侧边栏菜单：**按角色过滤**。
+ * 侧边栏分组（区域划分）：
+ *   1. 审批任务 —— 所有审批单、我的审批单、责任审批
+ *   2. 数据查看 —— 数据、分析
+ *   3. 业务配置 —— 任务、审批模板、模拟沙盒
+ *   4. 系统设置 —— 角色设置、费用设置
+ * 只放 to，菜单文案/图标仍以 allLinks 为准，避免改到既有指向。
+ * （/logic 不在任何分组里：路由存在但已无菜单入口，与原状一致。）
+ */
+const navGroups = [
+  { title: '审批任务', paths: ['/home', '/mine', '/singleJudge'] },
+  { title: '数据查看', paths: ['/setDatas', '/analyze'] },
+  { title: '业务配置', paths: ['/workStream', '/approvalModel', '/mockRun'] },
+  { title: '系统设置', paths: ['/roleSetting', '/feeSettings'] },
+]
+/**
+ * 侧边栏菜单：**按角色过滤后分组**。
  * 用的是与路由守卫同一张表（utils/permissions.ts），所以"能看见的"与"进得去的"必然一致。
  */
-const links = computed(() => allLinks.filter(item => canAccess(userStore.appRole, item.to)))
+const links = computed(() => navGroups
+  .map(group => ({
+    title: group.title,
+    items: group.paths.flatMap(path => {
+      const item = allLinks.find(link => link.to === path)
+      return item && canAccess(userStore.appRole, item.to) ? [item] : []
+    }),
+  }))
+  .filter(group => group.items.length > 0))
 const drawer = computed(() => !isEditorFullscreen.value && drawerSet.value)
 const icons = [
   'mdi-vuetify',
@@ -221,7 +281,14 @@ const icons = [
   'mdi-vuejs',
 ]
 const router = useRouter()
-async function handleLogout() {
+const logoutDialog = ref(false)
+/** 菜单里只弹确认框，取消就什么都不做（不清登录态） */
+function handleLogout() {
+  menu.value = false
+  logoutDialog.value = true
+}
+async function confirmLogout() {
+  logoutDialog.value = false
   await userStore.logout()
   router.push('/login')
 }
@@ -268,9 +335,32 @@ watch(() => route.path, () => {
   }
 })
 
+/**
+ * 角色被服务端改了：当前页若新角色进不去，回工作台并全局提示。
+ * roleSyncReady 保证首次 init / refreshFromServer 带来的角色变化不被当成"权限已更新"。
+ */
+watch(() => userStore.appRole, (newRole, oldRole) => {
+  if (!roleSyncReady || newRole === oldRole) {
+    return
+  }
+
+  const role = normalizeRole(newRole)
+  if (canAccess(role, route.path)) {
+    return
+  }
+
+  void router.replace(entryPath(role))
+  appStore.notify('权限已更新，已跳转到你的工作台')
+})
+
 onBeforeUnmount(() => pending.stop())
 function setDrawer() {
   drawerSet.value = !drawerSet.value
+}
+function closeNotice(show: boolean) {
+  if (!show) {
+    appStore.clearNotice()
+  }
 }
 function onClick() {
   const next = theme.global.name.value === 'light' ? 'dark' : 'light'
@@ -284,6 +374,31 @@ function routerGo(path: string) {
 </script>
 
 <style lang="scss" scoped>
+/* 跳到主要内容：默认只留 1px 供键盘/读屏定位，键盘聚焦时才展开 */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 3000;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border-radius: 4px;
+  background: #1055c9;
+  color: #fff;
+}
+
+.skip-link:focus-visible {
+  width: auto;
+  height: auto;
+  padding: 8px 12px;
+  clip-path: none;
+  outline: 2px solid #fff;
+}
+
 /* 品牌蓝顶栏：还原 ig 化前的 primary 蓝底（#1055C9）。
  * 深浅主题恒用同一深蓝（暗色下沉稳、白字对比度 9:1+），配套文字/品牌标/
  * 分隔线切到白色系；侧边栏保持 surface 平面，形成「蓝条 + 白栏」层级。 */
@@ -318,6 +433,13 @@ function routerGo(path: string) {
 .ig-drawer {
   background: var(--ig-surface);
   border-right: 1px solid var(--ig-line);
+}
+
+/* 导航条目上下各收 1px（Vuetify 默认 padding-block 4px + margin-top 4px → 3px）：列表更紧凑。
+   只命中抽屉内的列表 —— 顶栏用户下拉菜单 teleport 到 body，不是 .ig-drawer 后代，不受影响 */
+.ig-drawer :deep(.v-list .v-list-item) {
+  margin-block-start: 2px;
+  padding-block: 3px;
 }
 
 /* 导航激活态：主色文字 + 主色软底（压掉 Vuetify 的 currentColor overlay，避免双底色叠加） */

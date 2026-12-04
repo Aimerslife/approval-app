@@ -32,6 +32,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { errorMessage } from '@/utils/errorMessage'
   import { computed, ref } from 'vue'
   import { deleteApprovalOrder, type DeleteOrderSummary } from '@/api/api'
   import { usePendingStore } from '@/stores/pending'
@@ -76,7 +77,7 @@
       void pendingStore.refreshSjMe()
       emit('deleted', summary)
     } catch (error) {
-      emit('error', error instanceof Error ? error.message : String(error))
+      emit('error', errorMessage(error))
     } finally {
       deleting.value = false
     }
