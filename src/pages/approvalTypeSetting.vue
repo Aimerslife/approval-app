@@ -4,11 +4,6 @@
     <div class="d-flex align-start justify-space-between flex-wrap ga-3 mb-4 px-1">
       <div>
         <BackNode title="审批类型" />
-
-        <div class="text-[12px] text-medium-emphasis mt-1">
-          每种审批结论"**选中之后要填什么**"在这里配：控件（下拉 / 单选 / 数量 / 文本…）、字段、必填与校验。
-        </div>
-
         <div class="text-[11px] text-medium-emphasis mt-1">
           默认对**所有**审批模板生效；也可以只覆盖某一张模板。没配的项自动沿用上一层（内置默认 → 全局 → 模板）。
         </div>
@@ -155,7 +150,6 @@
             <div class="d-flex align-center mt-4 mb-2">
               <div class="field-title">字段（选中这个结论后要填的东西）</div>
               <v-spacer />
-
               <v-btn
                 class="text-none"
                 color="primary"
@@ -181,13 +175,6 @@
                 </v-expansion-panel-title>
 
                 <v-expansion-panel-text>
-                  <!--
-                    字段编辑的**行排列**（2 列一行；后缀 / 行数 / 必填这类小项占半列）。
-                    自带 grid 而非 v-row / v-col：展开面板里的字段项宽窄不一（占 2 列 / 1 列 /
-                    整行三种），v-col 表达不了这种行布局，这里的行排列只由下面的 CSS 决定，所见即所得。
-                    （Vuetify 4 的 v-col 本身没问题 —— 早期被 unocss-preset-vuetify 的同名规则
-                    压掉导致"列宽不生效"，已在 uno.config.ts exclude: ['grid'] 修复。）
-                  -->
                   <div class="field-grid">
                     <div>
                       <div class="field-title mb-1">键名（写进 extra 的键）</div>
@@ -644,26 +631,8 @@
 
   const appStore = useAppStore()
 
-  /**
-   * 「审批类型」设置页（见 utils/approvalTypes 的文件头）。
-   *
-   * 结构：左边 22 个结论码（按用途分组）→ 右边编排该结论的字段 + 实时预览。
-   * 作用域是"默认（全局）"或"某一张审批模板"：模板级能覆盖全局，全局能覆盖内置默认。
-   *
-   * ⚠️ 本期只做**配置与预览**：办理页仍走原实现（components/ApprovalNode.vue 的 v-if 那一套），
-   * 等切换那一步做完这份配置才真正生效（切换时必须逐条比对渲染结果与写入的 extra 字段）。
-   */
   const userStore = useUserStore()
 
-  /**
-   * 从「审批模板」页的「审批类型」表格点「编辑」过来时带的两项参数：
-   *   · `code`  —— 要编哪一类结论（为空 = 沿用"第一个真的要填东西的结论"那套默认落点）
-   *   · `scope` —— 作用域（模板 id；为空 = 全局默认）
-   *
-   * 不认这两项时页面行为与以前**完全一致**（直接从菜单/旧入口打开的人不受影响）。
-   * ⚠️ 先在这一层收敛成"合不合法"，后面 buildDraft / reload 都只看收敛后的结果 ——
-   * 否则一个被删掉的模板 id 会让下拉显示空白，改半天写到一层看不见的覆盖上。
-   */
   const route = useRoute()
   const initialCode = String(route.query.code ?? '').trim()
   const initialCodeValid = DEFAULT_TYPE_TEMPLATES.some(t => t.code === initialCode)

@@ -204,14 +204,7 @@
         </v-card-text>
 
         <v-divider />
-
         <v-card-actions class="px-4">
-          <span class="text-caption text-medium-emphasis text-[13px]">
-            与「产品详情」里的字段设置是同一份（关掉一处，两处都不显示；高亮那边是加粗列、这边是橙黄底）；
-            图片 / 名称 / 销售状态那排标签是卡片的标识，不在这里管。改动自动保存
-          </span>
-
-          <v-spacer />
           <v-btn color="primary" size="small" variant="flat" @click="settingsOpen = false">完成</v-btn>
         </v-card-actions>
       </v-card>

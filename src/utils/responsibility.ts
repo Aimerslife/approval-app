@@ -236,6 +236,35 @@ export function findRowByReason (
 }
 
 /**
+ * 一个原因在责任规则里**配了比率**的部门集合。
+ *
+ * 为什么需要它：办理页选开发类原因时会让办理人挑「二级原因」（实际是承担部门），
+ * 挑出来的部门最终就按责任规则摊责 —— 规则表里没配比率的部门挑了也无意义
+ * （摊责整块不显示），所以候选里要把它们滤掉。
+ *
+ * 判定口径与 `cleanRatio` / `responsibilitySentence` 同款：合法数字且 > 0 才算「配了」
+ * （0 与缺席同义：不承担）。规则表里没这条原因 → 空集合
+ * （逐项过滤后二级候选整个落空，表现是"没有可选项"而不是"随便选"，
+ * 见 ApprovalHandleForm 的二次候选拦截说明）。
+ */
+export function ratioDeptsOfReason (
+  rows: readonly ResponsibilityRow[],
+  reason: string | null | undefined,
+): Set<string> {
+  const row = findRowByReason(rows, String(reason ?? '').trim())
+  const depts = new Set<string>()
+  if (!row) {
+    return depts
+  }
+  for (const [dept, ratio] of Object.entries(row.ratios)) {
+    if (typeof ratio === 'number' && ratio > 0) {
+      depts.add(dept)
+    }
+  }
+  return depts
+}
+
+/**
  * 从一条办理决策的 extra 里提取「原因」键。
  *
  * 原因在决策里有两代落库形态（真实库两种都存在）：

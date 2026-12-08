@@ -113,12 +113,12 @@
         </v-select>
 
         <v-select
-          v-if="leafChildren.length > 0"
+          v-if="leafSecondChildren.length > 0"
           v-model="pickedChild"
           class="filter-select"
           density="compact"
           hide-details
-          :items="leafChildren"
+          :items="leafSecondChildren"
           max-width="200px"
           :menu-props="{ contentClass: 'filter-menu' }"
           placeholder="请选择"
@@ -274,6 +274,8 @@
   } from '@/types/approval'
   // 审批类型（选中结论后要填什么）：办理期**只读单据快照**，见 utils/approvalTypes 文件头的边界说明
   import type { ApprovalTypeTemplate } from '@/utils/approvalTypes'
+  // 摊责规则的全局缓存（谁先进场谁拉，多张表单共享同一份请求）——二级原因候选按它的 rows 过滤
+  import { useResponsibilityStore } from '@/stores/responsibility'
   import {
     APPROVAL_RESULTS,
     filterOfferedOptions,
@@ -293,6 +295,8 @@
   import { isFieldVisible, REASON_OPTIONS, SECOND_REASON_OPTIONS, type TypeField, type TypeLimitSource, typeTemplateFromSnapshot } from '@/utils/approvalTypes'
   // 「选择接收团队」的平铺清单也认同一张团队表：候选从这儿取，别在组件里另抄一份
   import { teamRowsForReceiver } from '@/utils/organazation'
+  // 责任划分规则（二级原因候选按它过滤）：ratioDeptsOfReason 给"某原因配了比率的部门集合"
+  import { ratioDeptsOfReason } from '@/utils/responsibility'
   // 「选择接收组别」的候选：团队表（utils/organazation）——不是整棵飞书通讯录，见组件说明
   import TeamPicker from '../TeamPicker.vue'
   // 表单字段的**唯一渲染器**：审批类型页预览、办理页两处共用同一份实现
@@ -388,6 +392,15 @@
     resultOptions: () => ({}),
     chained: false,
   })
+
+  /*
+   * 责任划分规则（摊责比率的维护表）：二级原因候选要按它过滤 ——
+   * 规则里没配比率的部门不作为二级原因出现（选了也无法摊责，见下面的 secondDeptCandidates）。
+   * ensure() 全局缓存、谁先进场谁拉（stores/responsibility 的头注释）；不 await：候选是
+   * 响应式的，规则到达后下拉自动刷新。失败时回落默认 24 条（loadResponsibilities 内部兜）。
+   */
+  const respStore = useResponsibilityStore()
+  void respStore.ensure()
 
   const emit = defineEmits<{
     (e: 'submit', payload: NodeSubmitPayload): void
@@ -855,13 +868,34 @@
    *   · 叶子本身就是原因 → 去掉「原因」下拉（值由叶子镜像，见 collectResult）；
    *   · 叶子带二级、且那一串就是「二级原因」候选 → 去掉「二级原因」下拉
    *     （值由「二级选项」镜像，见下面的 seedSecondReason）。否则会出现两个"二级…"下拉。
+   *
+   * 模板直出的「二级原因」下拉（选项树没带二级时它是唯一入口）也按责任规则过滤：
+   * options 只留配了比率的部门；全部滤光 → 整个字段不渲染（没有可摊责的部门时
+   * 不该留一个空下拉，必选校验见 OptionFormRenderer / validateSelf，空态放行的理由同 leafSecondChildren）。
    */
   const typeFields = computed(() => {
     const dropReason = !!leafReasonOption.value
     const dropSecondReason = childIsSecondReason.value
-    return typeTemplate.value.fields.filter(f =>
-      !(dropReason && f.key === 'reason') && !(dropSecondReason && f.key === 'second_reason'),
-    )
+    const depts = secondRatioDepts.value
+    const out: TypeField[] = []
+    for (const f of typeTemplate.value.fields) {
+      if (dropReason && f.key === 'reason') {
+        continue
+      }
+      if (dropSecondReason && f.key === 'second_reason') {
+        continue
+      }
+      if (f.key === 'second_reason') {
+        const opts = (f.options ?? []).filter(o => !isSecondDeptValue(o.value) || depts.has(String(o.value).trim()))
+        if (opts.length === 0) {
+          continue
+        }
+        out.push({ ...f, options: opts })
+        continue
+      }
+      out.push(f)
+    }
+    return out
   })
 
   /** 渲染器要的上限 / 旁注数值（口径与改造前的 receiveCapText / stockQtyText 一致） */
@@ -1347,6 +1381,47 @@
   /** 选中的二级文案（一级没有二级时为空，不提交它） */
   const pickedChild = ref('')
 
+  /*
+   * 当前选中的「原因」（两个来路，口径同 reasonBelong）：
+   *   · 模板里直接有「原因」下拉 → 渲染器写入 typeValues.reason；
+   *   · 选项树的叶子本身就是原因 → 按叶子文案回查 REASON_OPTIONS。
+   * 二级原因（细分到部门）的候选要按责任规则过滤，得先知道选的是哪个原因。
+   */
+  const currentReason = computed(() => {
+    const direct = String(typeValues.value.reason ?? '').trim()
+    if (direct) {
+      return direct
+    }
+    const leaf = pickedLeaf.value
+    return leaf ? String(REASON_OPTIONS.find(o => o.value === leaf.text)?.value ?? '') : ''
+  })
+
+  /*
+   * 责任规则（角色设置 → 责任划分）里给当前原因**配了比率**的部门集合。
+   *
+   * 2026-12-07 按业务口径新增：办理选开发类原因会出「二级原因」（细分到部门），
+   * 挑的部门将来就按这张规则表摊责 —— 规则里没配百分比的部门不该出现在二级候选里
+   * （选了也摊不了责）。规则表里没这条原因 → 空集合 = 二级候选全部不展示。
+   */
+  const secondRatioDepts = computed<Set<string>>(() => ratioDeptsOfReason(respStore.rows, currentReason.value))
+
+  /*
+   * 选项树的二级候选（**过滤版**）：候选是部门名（childIsSecondReason 认的那一套）时，
+   * 只留责任规则里配了比率的；不是部门名的候选（别的分类体系的二级）原样保留不动。
+   * 界面上那个「二级选项」下拉与 validateSelf 的必选拦截都用这份 ——
+   * 全被滤光时下拉整个消失、必选拦截放行（没有可摊责的部门时不该拦着办理人提交）。
+   */
+  /** 这段候选文案是不是「二级原因」那套部门名（两处过滤共用，忽略首尾空白比对） */
+  function isSecondDeptValue (v: unknown): boolean {
+    const key = String(v).trim()
+    return SECOND_REASON_OPTIONS.some(o => String(o.value).trim() === key)
+  }
+
+  const leafSecondChildren = computed(() => {
+    const depts = secondRatioDepts.value
+    return leafChildren.value.filter(k => !isSecondDeptValue(k) || depts.has(String(k).trim()))
+  })
+
   /**
    * 选项树的「二级选项」是不是**就是「二级原因」那一套**（开发类的原因要再细分到部门）。
    *
@@ -1355,12 +1430,16 @@
    * 只有对得上才敢合并：万一某张模板的二级是别的分类，就仍由类型模板那个字段来问。
    *
    * 另外要求当前结论的模板**确实有** second_reason 字段：否则没必要镜像。
+   *
+   * 比对用的是**过滤后**的二级候选（leafSecondChildren，责任规则滤掉没比率的部门）：
+   * 没比率的全滤光时为 false —— 这时镜像链路整个退场（下拉消失 + second_reason 不落值），
+   * 而不是留一个空下拉逼办理人选。
    */
   const childIsSecondReason = computed(() => {
     if (!typeTemplate.value.fields.some(f => f.key === 'second_reason')) {
       return false
     }
-    const kids = leafChildren.value
+    const kids = leafSecondChildren.value
     if (kids.length === 0) {
       return false
     }
@@ -1463,10 +1542,14 @@
   /**
    * 换选一级叶子时二级**清空**（办理选项默认第一项，但二级仍默认空、只留 placeholder），
    * 必选拦截见 handleConfirm。
+   *
+   * 残值判定也用**过滤后**的候选（leafSecondChildren）：换叶子自不必说，
+   * 责任规则刚加载完 / 被改、把当前已选部门滤掉时，这个残值同样要撤 ——
+   * 框里挂着一个候选清单里已经不存在的部门，提交记录会写出"选了没比率的原因"。
    */
-  watch(pickedLeaf, leaf => {
+  watch([pickedLeaf, leafSecondChildren], () => {
     const cur = pickedChild.value
-    if (!leaf?.children?.includes(cur)) {
+    if (!leafSecondChildren.value.includes(cur)) {
       pickedChild.value = ''
     }
   })
@@ -1504,6 +1587,32 @@
       Object.assign(next, hit.data ?? {})
       seededSecondReason = true
     }
+    typeValues.value = next
+  }, { immediate: true })
+
+  /*
+   * 模板直出的「二级原因」下拉：换选原因后，上一个原因的二级残值要撤 ——
+   * 尤其按责任规则过滤之后，残值大概率已经不在候选里（框里挂着一个选不了的部门，
+   * 提交记录会写出"给没比率的原因摊责"）。字段整个被滤光时同样清。
+   * 镜像链路（childIsSecondReason=true）的值由 pickedChild 的残值清理保证，不归这里管。
+   * 放在镜像 watch 之后：immediate 会在 setup 期读 typeFields（→ childIsSecondReason），
+   * 声明顺序错了又是那个 TDZ 坑。
+   */
+  watch([currentReason, secondRatioDepts], () => {
+    if (childIsSecondReason.value) {
+      return
+    }
+    const cur = String(typeValues.value.second_reason ?? '')
+    if (!cur) {
+      return
+    }
+    const field = typeFields.value.find(f => f.key === 'second_reason')
+    if (field?.options?.some(o => String(o.value) === cur)) {
+      return
+    }
+    const next = { ...typeValues.value }
+    delete next.second_reason
+    delete next.second_reason_target
     typeValues.value = next
   }, { immediate: true })
 
@@ -1909,7 +2018,12 @@
     if (hasNodeLevelTree.value && !pickedLeaf.value) {
       return '请选择「办理选项」后再提交'
     }
-    if (pickedLeaf.value?.children?.length && !pickedChild.value) {
+    /*
+     * 二级必选拦截同样用**过滤后**的候选：没比率的全滤光（leafSecondChildren 为空）
+     * 时不拦 —— 责任规则里没配比率的部门不能选，等于这一环没有二级可填，
+     * 拦着只会让办理人无路可走（与"树里只配了驳回就退回原清单"同一口径）。
+     */
+    if (pickedLeaf.value?.children?.length && leafSecondChildren.value.length > 0 && !pickedChild.value) {
       return '请选择「二级选项」后再提交'
     }
 

@@ -46,12 +46,8 @@
         -->
         <template v-else-if="isIndependentStep">
           <v-icon color="#EA580C" size="16">mdi-account-multiple-check-outline</v-icon>
-          <!-- 标题只补差量（见 independentTitle）：stepName 已把容器名写在最前，
-               简单模式 title 与它同文、子流程模式是「容器名 · 环节名」，整段再摆一遍就是重复 -->
           <span v-if="independentTitle" class="text-body-small font-weight-medium">{{ independentTitle }}</span>
-          <v-chip color="orange" label size="x-small" variant="tonal">独立审批</v-chip>
-          <!-- 并行会签容器等待中（independent.waiting，见 pushIndependentChain）：与「x/y 已提交」并排给一句语义 -->
-          <span v-if="indWaiting" class="text-[11px] text-orange-darken-2">等待全员提交</span>
+          <span v-if="indWaiting" class="text-[11px] text-orange-darken-2">等待全员提交（历史单据）</span>
           <span v-if="independentDoneText" class="text-[11px] text-medium-emphasis">{{ independentDoneText }}</span>
         </template>
 
@@ -855,10 +851,9 @@
   /** 独立审批环上带标记的那条成员（independent: { title, options, nodeId }） */
   const independentItem = computed(() => props.data.find(i => i.independent))
   /*
-   * **并行会签容器**的"等待全员提交"标记（independent.waiting，见 pushIndependentChain）：
-   * 串行容器没有该字段（undefined）；并行容器全员办完前恒 true、办完后不写。
-   * 时间线头部据此给一句「等待全员提交」—— 并行环没有"上一环"可言，
-   * 沿用串行语境的文案会让人以为内部还没轮到。
+   * 历史单据兼容：independent.waiting 是全并行改造前（2026-12-08 前）并行容器的
+   * "等待全员提交"标记 —— 引擎已不再写它（容器不阻塞主链、没有全员等待）。
+   * 老快照里可能还带着，这里防御性读出来渲染，避免旧单展示断层。
    */
   const indWaiting = computed(() => independentItem.value?.independent?.waiting === true)
   /*

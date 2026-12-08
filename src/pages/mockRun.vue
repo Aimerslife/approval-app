@@ -599,7 +599,8 @@
       payload.done(false)
       return
     }
-    // 与 useIndependentSubmit 同一口径：子流程模式下没解锁的环节不收结论（防越环）
+    // 与 useIndependentSubmit 同一口径：全并行下环节恒解锁，这个护栏正常永不触发
+    // （保留只为兜过期页面拿着已不存在的环节 id 绕过 UI 提交）
     const states = subApprovalStateOf(flow, snapshot.decisions ?? [], new Set(), snapshot.context)
     const stepState = states.find(s => s.steps?.some(st => st.id === payload.nodeId))?.steps?.find(st => st.id === payload.nodeId)
     if (stepState && !stepState.unlocked) {

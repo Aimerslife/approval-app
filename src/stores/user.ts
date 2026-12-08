@@ -98,6 +98,17 @@ export interface UserPreferences {
    * 下次进页面按它初始化 —— 这就是"平时是否展开"的个人设置。
    */
   approvalPanelOpen?: boolean
+  /**
+   * **责任审批页**（pages/singleJudge.vue）产品行内列的显隐 —— 与 goodsFieldVisibility
+   * **独立**的一份。那边是「审批抽屉 / 产品卡」详情视图的偏好（每字段一行纵排），
+   * 这边是表格行内列，粒度与场景都不同，各存一套互不干扰。
+   * 存法同口径：只存被**关掉**的（默认全显示），BI 增删字段自动回落默认。
+   */
+  sjGoodsVisibility?: Record<string, boolean>
+  /** 责任审批页产品行内列的高亮。只存被**勾上**的（默认不高亮），与 goodsFieldHighlight 独立 */
+  sjGoodsHighlight?: Record<string, boolean>
+  /** 责任审批页产品行内列的排列顺序（字段 key 数组）。没重排过是空数组，读取侧回落默认顺序 */
+  sjGoodsOrder?: string[]
   /** 预留：以后新增偏好类型直接加字段，读取侧做好兜底即可 */
   [key: string]: unknown
 }
@@ -258,6 +269,16 @@ export const useUserStore = defineStore('user', () => {
     }
     if (typeof src.approvalPanelOpen === 'boolean') {
       out.approvalPanelOpen = src.approvalPanelOpen
+    }
+    // ⚠️ 新增键同样必须加进白名单（漏了 = 存得进去、读不回来，见上面 248 行的说明）
+    if (src.sjGoodsVisibility && typeof src.sjGoodsVisibility === 'object') {
+      out.sjGoodsVisibility = src.sjGoodsVisibility as Record<string, boolean>
+    }
+    if (src.sjGoodsHighlight && typeof src.sjGoodsHighlight === 'object') {
+      out.sjGoodsHighlight = src.sjGoodsHighlight as Record<string, boolean>
+    }
+    if (Array.isArray(src.sjGoodsOrder)) {
+      out.sjGoodsOrder = src.sjGoodsOrder.filter((key): key is string => typeof key === 'string')
     }
     return out
   }

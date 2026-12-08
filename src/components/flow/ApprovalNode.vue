@@ -82,15 +82,26 @@
             -->
       <template v-if="isIndependent && isSubFlow">
         <div class="member-row">
-          <v-icon color="#EA580C" size="12">mdi-file-tree-outline</v-icon>
-          <span class="member-name">内部子流程 · {{ subFlowCount }} 环</span>
-          <!-- 模式切换：依次办理 = 上一环全员提交解锁下一环（串行会签）；
-               同时办理 = 全部环节同时解锁、全员办完才走卡片唯一出线（并行会签） -->
+          <v-icon :color="parallelMode ? '#C2410C' : '#EA580C'" size="12">
+            {{ parallelMode ? 'mdi-account-group-outline' : 'mdi-file-tree-outline' }}
+          </v-icon>
+
+          <span class="member-name">{{ parallelMode ? '同时办理' : '内部子流程' }} · {{ subFlowCount }} 环</span>
+
+          <!--
+           * 模式切换：全并行改造（2026-12-08）后运行期行为一致 —— 环节同时解锁、
+           * 容器不阻塞主链、人人各自办理互不等待；这个开关只剩**编辑器文案**差异
+           * （并行 = 环节不连线直接摆、串行 = 需要连线按顺序）。保留切换是为了
+           * 兼容老单据的展示与用户的编辑习惯，不改变任何推进行为。
+           * 「并行会签」卡片（data.parallel 预置 true）与「独立审批」是同一节点类型，
+           * 这里仍可互切 —— 拖哪张卡只是预设不同
+           -->
           <button
             class="mode-toggle"
+            :class="{ 'mode-parallel': parallelMode }"
             :title="parallelMode
-              ? '当前：同时办理（并行会签）。点击切换为依次办理'
-              : '当前：依次办理（串行会签）。点击切换为同时办理 —— 全部环节同时收到待办，全员办完才进入下一环节'"
+              ? '当前：同时办理（环节不连线、摆好即可）。点击切换为依次办理（需要连线）'
+              : '当前：依次办理（环节需按顺序连线）。点击切换为同时办理（环节不需要连线）'"
             type="button"
             @click.stop="toggleParallel"
           >
@@ -98,7 +109,11 @@
           </button>
         </div>
 
-        <div class="empty-hint">成员在内部流程里配置（点下方「编辑内部流程」）；卡片上的成员列表已停用</div>
+        <div class="empty-hint">
+          {{ parallelMode
+            ? '环节不需要连线，摆好位置即同时办理；每个人各自提交、互不等待'
+            : '成员在内部流程里配置（点下方「编辑内部流程」）；卡片上的成员列表已停用' }}
+        </div>
       </template>
 
       <template v-for="(m, i) in (isIndependent && isSubFlow ? [] : props.data.members)" :key="i">
@@ -174,8 +189,8 @@
           v-if="isIndependent"
           class="add-btn"
           :title="parallelMode
-            ? '在卡片里放审批 / 飞书提醒节点（不需要连线）：全部环节同时收到待办，所有人办完流程才走卡片唯一出线'
-            : '放几个审批环节进来，按顺序依次办理（上一环全员提交后解锁下一环）'"
+            ? '在卡片里放审批 / 飞书提醒节点（不需要连线）：全部环节同时收到待办，每个人各自提交、互不等待'
+            : '放几个审批环节进来，按连线顺序摆放；各环节同时解锁，办理互不等待'"
           @click.stop="emit('edit')"
         >
           <v-icon class="mr-1" size="11">mdi-file-tree-outline</v-icon>编辑内部流程
@@ -281,11 +296,13 @@
     (props.data.graph?.nodes ?? []).filter(n => n?.type === 'approval').length)
 
   /*
-   * ===== 子流程的办理模式（串行会签 / 并行会签）=====
+   * ===== 子流程的办理模式（依次办理 / 同时办理）=====
    * 存在 data.parallel（仅子流程模式有意义）：
-   *   · false / 缺省 = 依次办理 —— 上一环全员提交才解锁下一环（老行为，卡片不变）；
-   *   · true = 同时办理 —— 内部环节不需要连线、全部同时解锁，全员办完主链才走卡片
-   *     唯一出线（语义见 types/approval 的 ApprovalFlowIndependentNode.parallel）。
+   *   · 全并行改造（2026-12-08）后运行期两种模式行为一致 —— 环节同时解锁、
+   *     容器不阻塞主链、人人各自提交互不等待（见 types/approval 的
+   *     ApprovalFlowIndependentNode.parallel 注释）；这个开关只剩**编辑器布局**差异：
+   *   · false / 缺省 = 依次办理 —— 内部环节需要连线、按连线顺序摆放；
+   *   · true = 同时办理 —— 内部环节不需要连线、摆好位置即环节。
    * 就地改 props.data（与 options / graph 的同一写法：卡片数据本来就是画布快照，
    * 保存期随画布一起编译落库）。
    */
@@ -813,6 +830,15 @@ input.member-dept:focus {
 
 .mode-toggle:hover {
     background: var(--flow-role-approve-bg, rgba(234, 88, 12, 0.1));
+}
+
+/*
+ * 并行态（「并行会签」卡片 / 切到「同时办理」）：加底色的实心胶囊 ——
+ * 与串行的描边空心胶囊一眼区分，拖错卡片能在画布上立刻看出来。
+ */
+.mode-toggle.mode-parallel {
+    background: #EA580C;
+    color: #fff;
 }
 
 /*

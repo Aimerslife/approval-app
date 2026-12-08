@@ -20,7 +20,7 @@
         </div>
       </div>
 
-      <div class="ig-meta-row">
+      <div class="ig-meta-row d-flex align-center">
         <span class="ig-tag">读取 {{ fetchedAt || '—' }}</span>
         <span class="ig-pill">共 {{ totalItems }} 行</span>
 

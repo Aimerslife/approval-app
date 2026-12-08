@@ -98,6 +98,13 @@
                       <v-icon class="mr-2" color="#EA580C" size="15">mdi-account-multiple-check-outline</v-icon>
                     </template>
                   </v-list-item>
+
+                  <!-- 并行会签：独立审批的「同时办理」预置版 —— 全员同时收待办、全部办完才走唯一出口 -->
+                  <v-list-item title="并行会签" @click="addParallelNode">
+                    <template #prepend>
+                      <v-icon class="mr-2" color="#C2410C" size="15">mdi-account-group-outline</v-icon>
+                    </template>
+                  </v-list-item>
                 </v-list>
               </v-menu>
             </div>
@@ -1032,17 +1039,10 @@
 
           <!-- 审批类型清单预览：办理选项的统一下发来源（enabled 全集，见 utils/approvalTypes） -->
           <v-dialog v-model="typeDialog" max-width="560" scrollable>
-            <v-card>
-              <v-card-title class="text-h6">审批类型（办理选项自动匹配）</v-card-title>
-
+            <v-card class="p-2">
+              <v-card-title class="text-[18px]">审批类型（办理选项自动匹配）</v-card-title>
               <v-card-text>
-                <div class="text-caption text-medium-emphasis">
-                  办理时每一环节的「选择处理方式」由这份清单统一下发（启用的全部类型），
-                  选中后表单按类型模板渲染；流转仍按画布里该环节的分支线走 —— 类型清单在「审批类型设置」页维护。
-                </div>
-
-                <div v-if="typeLoading" class="text-caption text-medium-emphasis py-4">加载中…</div>
-
+                <div v-if="typeLoading" class="text-caption text-medium-emphasis">加载中…</div>
                 <template v-else>
                   <div v-for="grp in groupedTypes" :key="grp.category" class="mt-3">
                     <div class="text-subtitle-2 text-medium-emphasis">{{ grp.category }}</div>
@@ -2543,6 +2543,41 @@
         members: [],
         // 预置内部画布的开始/结束锚点（与轮询卡片同一做法）：点「编辑内部流程」
         // 打开就能直接放环节、连线；只有放了审批环节才算进入子流程模式
+        graph: {
+          nodes: [
+            { id: uid(), type: 'start', position: { x: 220, y: 0 } },
+            { id: uid(), type: 'end', position: { x: 220, y: 220 } },
+          ],
+          edges: [],
+          viewport: { x: 0, y: 0, zoom: 1 },
+        },
+      },
+    })
+  }
+
+  /**
+   * 加一张「并行会签」卡片：**独立审批的「同时办理」预置版**。
+   *
+   * 与「独立审批」是**同一个节点类型**（type: 'independent'，data.parallel 预置 true）——
+   * 编译、引擎、提交、通知、待办的全链路都是现成的（见 types/approval 的
+   * ApprovalFlowIndependentNode.parallel），这里只是把"打开卡片再点切换"变成
+   * "拖出来就是并行"。行为语义：
+   *   · 内部放审批 / 飞书提醒节点，**不需要连线**（摆好位置即环节，按画布位置排序）；
+   *   · 全部环节**同时**收到待办与提醒；
+   *   · 所有人办完才走卡片的**唯一出线**（成员结论不参与选路，选什么结果都往下走）。
+   */
+  function addParallelNode () {
+    const seq = nodes.value.filter(n => n.type === 'independent').length + 1
+    addNodeToCanvas({
+      id: uid(),
+      type: 'independent',
+      position: { x: 0, y: 0 },
+      data: {
+        title: `并行会签${seq}`,
+        members: [],
+        // 并行会签标记：编译期 data.parallel 透传（见 utils/approvalFlow 的 independentInnerSteps），
+        // 运行期主链阻塞在容器上（全员办完才走唯一出线，见 types/approval 的 pushIndependentChain）
+        parallel: true,
         graph: {
           nodes: [
             { id: uid(), type: 'start', position: { x: 220, y: 0 } },

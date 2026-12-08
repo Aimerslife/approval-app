@@ -32,47 +32,66 @@
           共 {{ orgData.total_departments }} 个部门 · {{ orgData.total_members }} 人
         </v-chip>
 
-        <!-- **人员收藏夹**（总人数右侧）：点击以悬浮菜单展开，数量跟着收藏数走 -->
+        <!-- **人员收藏夹**（总数右侧）：有收藏时是琥珀 pill（星 + 数量），点击以悬浮菜单展开 -->
         <v-menu v-model="favOpen" :close-on-content-click="false" location="bottom start" offset="6">
           <template #activator="{ props: menuProps }">
             <v-btn
               v-bind="menuProps"
-              class="ml-1"
-              :color="favOpen ? 'warning' : undefined"
+              class="fav-trigger ml-2"
+              :color="favorites.length > 0 || favOpen ? 'warning' : undefined"
               size="26"
-              variant="text"
+              :variant="favorites.length > 0 || favOpen ? 'tonal' : 'text'"
             >
-              <v-icon size="18">{{ favorites.length > 0 ? 'mdi-star' : 'mdi-star-outline' }}</v-icon>
-              <span v-if="favorites.length > 0" class="text-[12px] font-weight-bold ml-0.5">{{ favorites.length }}</span>
+              <v-icon size="16">{{ favorites.length > 0 ? 'mdi-star' : 'mdi-star-outline' }}</v-icon>
+              <span v-if="favorites.length > 0" class="text-[12px] font-weight-bold ml-1">{{ favorites.length }}</span>
             </v-btn>
           </template>
 
-          <!-- 悬浮菜单本体：点人 = 树上点人（同一个 select 事件，右侧面板照常收人） -->
-          <v-card class="fav-menu p-2" elevation="8">
-            <div v-if="favorites.length === 0" class="text-[12px] text-medium-emphasis pa-2">
-              暂无收藏 · 悬浮下方人员点击星标收藏
+          <!-- 悬浮菜单本体：标题行 + 限高列表；点人 = 树上点人（同一个 select 事件，右侧面板照常收人） -->
+          <v-card class="fav-menu" elevation="8">
+            <div class="fav-head d-flex align-center ga-1 px-3 pt-2 pb-1">
+              <v-icon color="warning" size="14">mdi-star</v-icon>
+              <span class="text-[13px] font-weight-bold">收藏夹</span>
+              <v-spacer />
+              <span class="text-[11px] text-medium-emphasis">{{ favorites.length }} 人</span>
             </div>
 
-            <div v-else class="fav-list">
+            <v-divider />
+
+            <div v-if="favorites.length === 0" class="fav-empty text-center pa-4">
+              <v-icon class="fav-empty-icon" color="warning" size="22">mdi-star-plus-outline</v-icon>
+              <div class="text-[12px] text-medium-emphasis mt-1">暂无收藏</div>
+              <div class="text-[11px] text-disabled mt-0.5">悬浮下方人员，点击星标即可收藏</div>
+            </div>
+
+            <div v-else class="fav-list d-flex flex-column ga-1 pa-1">
               <div
                 v-for="f in favorites"
                 :key="f.open_id"
-                class="fav-row d-flex align-center ga-2 px-2 py-1 rounded cursor-pointer"
+                class="fav-row d-flex align-center ga-2 px-2 py-1 rounded-lg cursor-pointer"
+                :title="f.department_path"
                 @click="pickFavorite(f)"
               >
-                <v-avatar size="22">
+                <v-avatar class="shrink-0" color="primary" size="26" variant="tonal">
                   <v-img v-if="f.avatar" cover :src="f.avatar" />
-                  <v-icon v-else size="13">mdi-account</v-icon>
+                  <v-icon v-else size="14">mdi-account</v-icon>
                 </v-avatar>
 
-                <span class="text-[13px] shrink-0">{{ f.name }}</span>
-                <span class="text-[11px] text-medium-emphasis text-truncate">{{ f.department_path }}</span>
-                <v-spacer />
+                <div class="min-w-0 flex-1">
+                  <div class="d-flex align-center ga-1">
+                    <span class="text-[13px] font-weight-medium text-truncate">{{ f.name }}</span>
+                    <v-icon v-if="f.is_tenant_manager" color="error" size="12" title="管理员">mdi-shield-crown-outline</v-icon>
+                    <v-icon v-if="f.is_leader" color="warning" size="12" title="负责人">mdi-star-four-points-outline</v-icon>
+                  </div>
+
+                  <div class="text-[11px] text-medium-emphasis text-truncate">{{ f.department_path }}</div>
+                </div>
 
                 <v-icon
-                  class="fav-remove"
+                  class="fav-remove shrink-0"
                   color="warning"
-                  size="15"
+                  size="16"
+                  title="移除收藏"
                   @click.stop="toggleFavoriteById(f.open_id)"
                 >mdi-star</v-icon>
               </div>
@@ -525,6 +544,13 @@
 
 /* ===== 人员收藏 ===== */
 
+/* 触发按钮改 pill 形（星 + 数量）：直接压 .v-btn 的圆角（9px），别用 rounded-* 工具类
+   —— UnoCSS 与 Vuetify 的 .v-btn 规则同特异性，谁在后谁赢，实测工具类压不住 */
+button.fav-trigger,
+.v-btn.fav-trigger {
+  border-radius: 999px;
+}
+
 /* 树上的收藏星：默认隐形，悬浮该行才显形（已收藏的常显实心，见 --on） */
 .fav-star {
   opacity: 0;
@@ -558,14 +584,23 @@
    v-menu 的内容被 teleport 到 overlay 容器（body 下），本组件的 scoped 属性够不着，
    这几个类必须放全局；统一加 .fav-menu 前缀防止污染其它页面。 */
 .fav-menu {
-  min-width: 252px;
-  max-width: 330px;
+  min-width: 280px;
+  max-width: 340px;
 }
 
-/* 限高内部滚动：收藏多了也不撑爆屏幕 */
+/* 限高内部滚动：收藏多了也不撑爆屏幕（细滚动条跟着主题，与树区同款） */
 .fav-menu .fav-list {
-  max-height: 240px;
+  max-height: 264px;
   overflow-y: auto;
+}
+
+.fav-menu .fav-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.fav-menu .fav-list::-webkit-scrollbar-thumb {
+  background: rgb(var(--v-theme-on-surface) / 30%);
+  border-radius: 3px;
 }
 
 .fav-menu .fav-row {
@@ -573,16 +608,26 @@
 }
 
 .fav-menu .fav-row:hover {
-  background: rgb(var(--v-theme-primary) / 8%);
+  background: rgb(var(--v-theme-warning) / 10%);
 }
 
-/* 移除星默认淡、悬浮行才实 */
+/* 移除星默认淡、悬浮行才实；悬浮时轻微放大给"可点"暗示 */
 .fav-menu .fav-remove {
   opacity: 0.55;
-  transition: opacity 0.15s ease;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  cursor: pointer;
 }
 
 .fav-menu .fav-row:hover .fav-remove {
   opacity: 1;
+}
+
+.fav-menu .fav-remove:hover {
+  transform: scale(1.2);
+}
+
+/* 空态的引导星：淡入呼吸一圈的静态淡色，不抢主题 */
+.fav-menu .fav-empty-icon {
+  opacity: 0.7;
 }
 </style>

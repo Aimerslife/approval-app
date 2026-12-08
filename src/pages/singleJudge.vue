@@ -121,13 +121,24 @@
       <v-sheet class="sj-panel p-4">
 
         <!--
-       * 行展开（折叠）：v-model:expanded + item-key，展开按钮由 data-table-expand 列自动渲染；
-       * 展开行内容见 #expanded-row 插槽（主审批单关联的产品数据，默认全部展开）。
-       * striped 移除 → 斑马纹改由 row-props 按 index 加 class（见 rowStripeProps）：
-       * striped 是 CSS nth-child 实现，展开行插在数据行之间会平移奇偶、全表条纹错乱。
+       * 产品数据**平铺成行内列**（主页审批单表格同款版式：一行 = 一条任务的全貌，
+       * 扫读不用逐行展开）。列集/顺序/高亮由本页**独立**的字段设置驱动（见 goodsHeaders
+       * 与「产品列设置」弹窗），偏好存 sjGoods* 键，与审批抽屉「产品详情」的 goodsField* 互不影响。
+       * 斑马纹恢复 striped="odd"（行内没有展开行插队，nth-child 条纹不会错位）。
       -->
+        <!-- 设置入口：右上角齿轮（版式照 GoodsInfo 的字段设置入口），打开本页「产品列设置」弹窗 -->
+        <div class="d-flex justify-end mb-2">
+          <v-icon-btn
+            color="info"
+            icon="mdi-cog-outline"
+            size="small"
+            title="产品列设置"
+            variant="text"
+            @click="goodsSettingsOpen = true"
+          />
+        </div>
+
         <v-data-table
-          v-model:expanded="expanded"
           v-model:page="page"
           border
           class="sj-table text-[12px]"
@@ -141,8 +152,33 @@
           :items-per-page="perPage"
           :loading="loading"
           :page-count="pageCount"
-          :row-props="rowStripeProps"
+          striped="odd"
         >
+          <!--
+         * 产品行内列（动态）：列集来自本页独立的字段设置（goodsHeaders）。
+         * 图片列出缩略图（hover 右侧浮大图，与 workStream 表格同款 HoverImage）；
+         * 其余列出文本（数字走 formatNumber 千分位，空值 '—'），高亮列加粗 + 主色。
+        -->
+          <template
+            v-for="col in goodsHeaders"
+            :key="col.key"
+            #[`item.${col.key}`]="{ value }"
+          >
+            <HoverImage
+              v-if="col.key === GOODS_KEY_PREFIX + GOODS_IMAGE_KEY"
+              :size="36"
+              :src="value ? String(value) : null"
+            />
+
+            <div
+              v-else
+              class="sj-goods-cell"
+              :class="{ 'sj-goods-hl': isGoodsHighlighted(col.key.slice(GOODS_KEY_PREFIX.length)) }"
+            >
+              {{ goodsTextOf(value) }}
+            </div>
+          </template>
+
           <!-- 单号列：可点击跳到主审批单办理页（approvalPage 按 ?order_no 深链）+ 建单时间 -->
           <template #item.orderNo="{ item }">
             <div
@@ -162,6 +198,19 @@
           <template #item.title="{ item }">
             <div>{{ item.title }}</div>
             <div v-if="item.stepLabel" class="text-[11px] text-medium-emphasis">{{ item.stepLabel }}</div>
+          </template>
+
+          <!-- 当前审批人列：本环还没提交结论的成员（即现在该谁办）；我自己的名字高亮，全员提交后显示 '—' -->
+          <template #item.approvers="{ item }">
+            <span v-if="item.pendingMembers.length === 0" class="text-medium-emphasis">—</span>
+
+            <span v-else>
+              <template v-for="(name, i) in item.pendingMembers" :key="`${name}-${i}`">
+                <span v-if="i > 0" class="text-medium-emphasis">、</span>
+
+                <span :class="{ 'sj-approvers-me': isMyName(name) }">{{ name }}</span>
+              </template>
+            </span>
           </template>
 
           <!--
@@ -263,19 +312,6 @@
             <span v-else class="text-[11px] text-medium-emphasis">—</span>
           </template>
 
-          <!--
-         * 展开行：主审批单关联的产品数据（order.expand.relation —— getApprovalOrder 带 expand:'relation'）。
-         * 复用审批抽屉同款 GoodsInfo（同一份字段设置/高亮偏好），layout="multi" 每字段一行纵排
-         * （展开单元格窄，横排几十列要来回横向滚）；没关联到产品时走它的空态文案。
-        -->
-          <template #expanded-row="{ columns, item }">
-            <tr class="sj-expand-row">
-              <td :colspan="columns.length">
-                <GoodsInfo class="sj-expand-goods" layout="multi" :product="item.product" />
-              </td>
-            </tr>
-          </template>
-
           <!-- 空状态：加载失败（可重试）与「确实没有任务」分开摆，别把故障伪装成无事可做 -->
           <template #no-data>
             <div v-if="loadError" class="d-flex flex-column align-center py-8 text-medium-emphasis">
@@ -299,6 +335,81 @@
         </v-data-table>
       </v-sheet>
     </div>
+
+    <!--
+     * 产品列设置弹窗（本页独立）：显隐 / 高亮 / 拖拽排序，版式照 GoodsInfo 的字段设置面板。
+     * 偏好存 sjGoods* 键，与审批抽屉「产品详情」的 goodsField* 相互独立、互不影响。
+    -->
+    <v-dialog v-model="goodsSettingsOpen" max-width="520" scrollable>
+      <v-card>
+        <v-card-title class="d-flex align-center ga-3 text-[14px]">
+          <span class="font-bold">产品列设置</span>
+
+          <v-chip color="success" label size="x-small" variant="tonal">
+            当前显示 {{ goodsVisibleCount }} 列
+          </v-chip>
+
+          <v-spacer />
+          <v-btn size="small" variant="text" @click="resetGoodsSettings">恢复默认</v-btn>
+        </v-card-title>
+
+        <v-divider />
+
+        <v-card-text class="pa-2">
+          <div class="sj-col-head text-medium-emphasis">
+            <span />
+            <span class="sj-col-head__name">字段</span>
+            <span>显示</span>
+            <span>高亮</span>
+          </div>
+
+          <!-- 拖动排序用原生 HTML5 拖拽（与 GoodsInfo 的字段设置同一套做法，不引新依赖） -->
+          <div
+            v-for="(item, index) in goodsOrderedFields"
+            :key="item.key"
+            class="sj-col-item"
+            :class="{ 'sj-col-item--drag': goodsDragIndex === index, 'sj-col-item--over': goodsOverIndex === index }"
+            draggable="true"
+            @dragend="onGoodsDragEnd"
+            @dragover.prevent="onGoodsDragOver(index)"
+            @dragstart="onGoodsDragStart(index)"
+            @drop.prevent="onGoodsDrop(index)"
+          >
+            <v-icon class="sj-col-item__handle" icon="mdi-drag-vertical" size="16" />
+
+            <span class="sj-col-item__title" :title="item.title">{{ item.title }}</span>
+
+            <v-switch
+              class="sj-col-item__switch"
+              color="primary"
+              density="compact"
+              false-icon="mdi-close"
+              hide-details
+              :model-value="isGoodsVisible(item.key)"
+              true-icon="mdi-check"
+              @update:model-value="toggleGoodsVisible(item.key)"
+            />
+
+            <v-switch
+              class="sj-col-item__switch"
+              color="#FF9800"
+              hide-details
+              :model-value="isGoodsHighlighted(item.key)"
+              @update:model-value="toggleGoodsHighlight(item.key)"
+            />
+          </div>
+        </v-card-text>
+
+        <v-divider />
+
+        <v-card-actions class="px-4">
+          <span class="text-caption text-medium-emphasis text-[13px]">拖动左侧手柄调整顺序；这里的设置只作用于本页表格，与审批单详情里的产品字段设置相互独立。改动自动保存</span>
+
+          <v-spacer />
+          <v-btn color="#0052D9" size="small" variant="flat" @click="goodsSettingsOpen = false">完成</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
 
     <!-- 办理弹窗 / 结论详情弹窗：挂在 ig-page 根下，不参与表格滚动区的 flex 高度分配 -->
     <v-dialog v-model="dialog" max-width="440" :persistent="submitting">
@@ -462,11 +573,11 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref, watch } from 'vue'
+  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
   // 已提交结论列表（环名分组 + 色点 + 意见）：办理弹窗与详情弹窗共用同一份版式
   import SjHistoryList, { type HistoryEntry } from '@/components/approval/ApprovalHistoryList.vue'
-  // 展开行复用审批抽屉同款产品数据表格（同一份字段设置/高亮偏好，用户在两处看到的字段口径一致）
-  import GoodsInfo from '@/components/GoodsInfo.vue'
+  // 图片列缩略图（hover 右侧浮大图）：与 workStream / GoodsInfo 表格同款组件
+  import HoverImage from '@/components/HoverImage.vue'
   import { useIndependentSubmit } from '@/composables/useNodeSubmit'
   import { useAppStore } from '@/stores/app'
   import { usePendingStore } from '@/stores/pending'
@@ -488,11 +599,15 @@
   import { flowContextOfOrder } from '@/utils/approvalFlow'
   // 审批结论语义色：全站唯一实现在 utils/approvalResultColor（与办理表单、时间线同口径）
   import { approvalResultColor } from '@/utils/approvalResultColor'
+  // 产品行内列：视图归一（PB 记录/BI 行 → 中文 key 对象）、千分位、字段清单（与主页表格同一份）
+  import { toProductView } from '@/utils/biRowFields'
   import { getApprovalOrder } from '@/utils/collection'
   // 侧边栏「责任审批」角标的计数（与页面 todo 档同口径的只数版）
   import { countIndependentTodo } from '@/utils/independentTodo'
+  import { formatNumber } from '@/utils/number'
   // 动作权限：管理员以上（approval:manageAll）看所有独立审批环
   import { canAct } from '@/utils/permissions'
+  import { PRODUCT_FIELDS, type ProductField } from '@/utils/productFields'
   // 责任划分：办理弹窗开头按本单原因显示各部门承担比率（规则维护入口在角色设置页）
   import { formatRatio, type ResponsibilityRow, responsibilityRowOf, responsibilitySum } from '@/utils/responsibility'
   // 日期格式化：与 mine / home 表格同一份实现，别各写各的
@@ -521,8 +636,12 @@
     orderId: string
     orderNo: string
     createdText: string
-    /** 主审批单关联的产品数据（order.expand.relation，BI 行快照）；没关联为 null（展开行走空态） */
-    product: Record<string, unknown> | null
+    /**
+     * 产品数据（行内列用）：按 PRODUCT_FIELDS 清单收非空值后的「中文 key → 值」对象。
+     * 来源 order.expand.relation 过 toProductView 归一；没关联或无任何值时为空对象
+     * （列仍渲染，值为 '—'，空态语义见 goodsTextOf）。
+     */
+    goods: Record<string, unknown>
     /** 独立审批名（画布卡片标题） */
     title: string
     /** 子流程模式的环名（简单模式为空） */
@@ -620,36 +739,242 @@
     page.value = 1
   })
 
+  /* ==================== 产品行内列（本页独立的字段设置） ==================== */
   /*
-   * 行展开（产品数据）：默认全部展开 —— rows 每次重建（进页 / 提交后 reload）都重置全开，
-   * 数据没变时用户手动收起的行保持原状（watch 只在 rows 引用变化时触发）。
+   * 产品数据不再走「行内展开块」，而是平铺成行内列（主页审批单表格同款版式）。
+   * 列集 / 顺序 / 高亮由**本页独立**的偏好驱动，存 sjGoods* 三个键 —— 与审批抽屉
+   * GoodsInfo 的 goodsField* 完全互不影响（两边口径不同：那边是「详情里看哪些」，
+   * 这边是「列表里扫哪些」）。偏好机制照搬 GoodsInfo 的面板：
+   *   · 显隐只存「与默认不同」的项（默认可见的存关掉的、默认隐藏的存开起来的）；
+   *   · 高亮只存勾上的（默认不高亮）；顺序只有真的重排过才写全量；
+   *   · BI 增删字段后没存过的键自动回落默认值，不会被旧快照锁死。
    */
-  const expanded = ref<string[]>([])
-  watch(rows, list => {
-    expanded.value = list.map(r => r.key)
-  })
 
-  /*
-   * 斑马纹接管（原 striped="odd" 是 CSS nth-child 实现，展开行插在数据行之间会平移奇偶、
-   * 全表条纹错乱）—— 改为按行 index 加 class：index 是页内数据行序，不受展开行影响。
-   * class 色值与 Vuetify $table-stripe-color 一致（见样式区 .sj-stripe）。
+  /** 列 key 前缀：表格列 key = `goods.${字段 key}`，避免与行上其它字段撞名（v-data-table 按 key 取单元格值） */
+  const GOODS_KEY_PREFIX = 'goods.'
+  /** 图片字段在 PRODUCT_FIELDS 清单里的 key（该列渲染缩略图而非文本） */
+  const GOODS_IMAGE_KEY = '图片链接'
+
+  /**
+   * 默认可见列 = 主页审批单表格的产品列（SKU / 主MODEL / 部门 / 平台）。
+   * PRODUCT_FIELDS 的 visualable 是「产品详情」口径，这里不共用，避免一处调整把两处列表一起带偏。
    */
-  function rowStripeProps ({ index }: { index: number }): { class?: string } {
-    return { class: index % 2 === 0 ? 'sj-stripe' : undefined }
+  const SJ_DEFAULT_GOODS_KEYS: ReadonlySet<string> = new Set(['SKU', '主MODEL', '部门', '平台'])
+
+  const sjColVisible = ref<Record<string, boolean>>({})
+  const sjColHighlight = ref<Record<string, boolean>>({})
+  /** 面板拖出来的顺序（字段 key 数组）。空数组 = 没重排过，走字段清单的默认顺序 */
+  const sjColOrder = ref<string[]>([])
+
+  /** 默认顺序 = 字段清单定义序：判定「有没有被重排过」，也是没存过顺序时的兜底 */
+  const SJ_DEFAULT_ORDER = PRODUCT_FIELDS.map(f => f.key)
+
+  /** 只收布尔值：偏好来自服务端，可能被手改成别的类型（照搬 GoodsInfo 同名助手） */
+  function booleanMapOf (saved: unknown): Record<string, boolean> {
+    const next: Record<string, boolean> = {}
+    if (!saved || typeof saved !== 'object') return next
+    for (const [key, value] of Object.entries(saved)) {
+      if (typeof value === 'boolean') next[key] = value
+    }
+    return next
   }
 
-  const headers = [
-    // 展开按钮列（Vuetify 认 data-table-expand 这个 key，自动渲染展开/收起按钮；放首列便于扫读）
-    { title: '', key: 'data-table-expand', sortable: false },
-    { title: '单号', key: 'orderNo', sortable: false },
-    { title: '独立审批', key: 'title', sortable: false },
-    { title: '审批结论', key: 'history', sortable: false },
+  /** 只收字符串数组：偏好来自服务端，可能被手改成别的类型 */
+  function stringListOf (saved: unknown): string[] {
+    return Array.isArray(saved) ? saved.filter((key): key is string => typeof key === 'string') : []
+  }
+
+  /** 用服务端偏好覆盖默认值；数据异常（非对象 / 非布尔 / 非字符串数组）时忽略 */
+  function applyGoodsPreferences () {
+    sjColVisible.value = booleanMapOf(userStore.preferences.sjGoodsVisibility)
+    sjColHighlight.value = booleanMapOf(userStore.preferences.sjGoodsHighlight)
+    sjColOrder.value = stringListOf(userStore.preferences.sjGoodsOrder)
+  }
+  // 偏好是异步读回来的（loadPreferences），到位后再覆盖一次；immediate 兼顾首帧
+  watch(
+    () => [
+      userStore.preferences.sjGoodsVisibility,
+      userStore.preferences.sjGoodsHighlight,
+      userStore.preferences.sjGoodsOrder,
+    ],
+    applyGoodsPreferences,
+    { deep: true, immediate: true },
+  )
+
+  /**
+   * 该字段本页是否显示。偏好里存过用存过的；没存过回落**本页默认**（主页同款 4 列）。
+   * 注意与 PRODUCT_FIELDS.visualable 无关 —— 那是产品详情的默认口径。
+   */
+  function isGoodsVisible (key: string): boolean {
+    const saved = sjColVisible.value[key]
+    return typeof saved === 'boolean' ? saved : SJ_DEFAULT_GOODS_KEYS.has(key)
+  }
+
+  /** 默认不高亮；偏好里只存被**勾上**的 */
+  function isGoodsHighlighted (key: string): boolean {
+    return sjColHighlight.value[key] === true
+  }
+
+  /**
+   * 面板列出的**全部字段**（含被关掉的），顺序即表格列顺序。
+   * 三件事：按偏好排序、丢掉清单里已不存在的键（BI 删了字段）、
+   * 把偏好里还没登记的（BI 新增）按清单序收尾，保证老用户看得到新字段。
+   */
+  const goodsOrderedFields = computed<ProductField[]>(() => {
+    const byKey = new Map(PRODUCT_FIELDS.map(f => [f.key, f]))
+    const out: ProductField[] = []
+    for (const key of sjColOrder.value) {
+      const f = byKey.get(key)
+      if (f) {
+        out.push(f)
+        byKey.delete(key)
+      }
+    }
+    out.push(...byKey.values())
+    return out
+  })
+
+  /**
+   * 表头里的产品列（插在单号之后）。列 key 带 goods. 前缀（模板插槽 #[`item.goods.${key}`]）。
+   * width = 内容宽 + 16px 内边距下限 72（PRODUCT_FIELDS.width 不含内边距，见其注释）；
+   * 图片列 fixed: 'start' 横向滚动时钉左（v-data-table 原生能力，会自动算 fixedOffset）。
+   */
+  const goodsHeaders = computed(() => goodsOrderedFields.value
+    .filter(f => isGoodsVisible(f.key))
+    .map(f => ({
+      title: f.title,
+      key: GOODS_KEY_PREFIX + f.key,
+      sortable: false,
+      nowrap: true,
+      width: Math.max(f.width + 16, 72),
+      ...(f.fixed ? { fixed: 'start' as const } : {}),
+    })))
+
+  /** 单元格文本：数字走千分位，其余字符串化；空值 '—'（行没关联产品 / 该字段没值） */
+  function goodsTextOf (value: unknown): string {
+    if (value === undefined || value === null || String(value).trim() === '') return '—'
+    return typeof value === 'number' ? formatNumber(value) : String(value)
+  }
+
+  function persistGoodsPreferences () {
+    // 显隐：与**本页默认**不同的项才存（默认可见的存关掉的、默认隐藏的存开起来的）——
+    // BI 增删字段 / 改默认后，没存过的键自然回落新默认，老用户不会被旧快照锁死
+    const visibleDiff: Record<string, boolean> = {}
+    const highlightDiff: Record<string, boolean> = {}
+    for (const f of PRODUCT_FIELDS) {
+      const visible = sjColVisible.value[f.key]
+      if (typeof visible === 'boolean' && visible !== SJ_DEFAULT_GOODS_KEYS.has(f.key)) {
+        visibleDiff[f.key] = visible
+      }
+      if (isGoodsHighlighted(f.key)) highlightDiff[f.key] = true
+    }
+    // 顺序：**只有真的重排过才写**（PB 登录 cookie 有 4096 字节上限，见 stores/user.ts；
+    // 全量字段名没重排就写是白占体积）。没重排写空数组、读取侧回落默认顺序。
+    const order = goodsOrderedFields.value.map(f => f.key)
+    const reordered
+      = order.length !== SJ_DEFAULT_ORDER.length || order.some((key, i) => key !== SJ_DEFAULT_ORDER[i])
+
+    userStore.savePreferences({
+      sjGoodsVisibility: visibleDiff,
+      sjGoodsHighlight: highlightDiff,
+      sjGoodsOrder: reordered ? order : [],
+    }).catch(error => {
+      console.error('[singleJudge] 保存产品列设置失败:', error)
+    })
+  }
+
+  /** 连点开关会高频触发，防抖后落库一次（口径与 GoodsInfo 一致） */
+  let goodsSaveTimer: ReturnType<typeof setTimeout> | undefined
+  function scheduleGoodsSave () {
+    clearTimeout(goodsSaveTimer)
+    goodsSaveTimer = setTimeout(() => {
+      goodsSaveTimer = undefined
+      persistGoodsPreferences()
+    }, 400)
+  }
+  onBeforeUnmount(() => {
+    /*
+     * ⚠️ 还在防抖窗口里就卸载（改完设置立刻切页）时**必须立刻落库**：
+     * 只 clearTimeout 等于把这次改动直接丢掉，而用户以为"改完就存上了"。
+     */
+    if (goodsSaveTimer !== undefined) {
+      clearTimeout(goodsSaveTimer)
+      goodsSaveTimer = undefined
+      persistGoodsPreferences()
+    }
+  })
+
+  function toggleGoodsVisible (key: string) {
+    sjColVisible.value = { ...sjColVisible.value, [key]: !isGoodsVisible(key) }
+    scheduleGoodsSave()
+  }
+
+  /** 高亮 = 这一列在表格里加粗 + 主色（只影响观感，不影响取值） */
+  function toggleGoodsHighlight (key: string) {
+    sjColHighlight.value = { ...sjColHighlight.value, [key]: !isGoodsHighlighted(key) }
+    scheduleGoodsSave()
+  }
+
+  /** 恢复默认 = 回到本页默认列集、全部不高亮、顺序回字段清单（清空偏好） */
+  function resetGoodsSettings () {
+    sjColVisible.value = {}
+    sjColHighlight.value = {}
+    sjColOrder.value = []
+    scheduleGoodsSave()
+  }
+
+  /** 面板里正在拖的项 / 拖到哪一项上面（只用于显示落点提示） */
+  const goodsDragIndex = ref(-1)
+  const goodsOverIndex = ref(-1)
+
+  function onGoodsDragStart (index: number) {
+    goodsDragIndex.value = index
+  }
+
+  function onGoodsDragOver (index: number) {
+    goodsOverIndex.value = index
+  }
+
+  function onGoodsDragEnd () {
+    goodsDragIndex.value = -1
+    goodsOverIndex.value = -1
+  }
+
+  /**
+   * 拖动排序。面板列的是**全部字段**（含被关掉的），下标与 goodsOrderedFields 一一对应，
+   * 所以能直接挪 —— 不能拿表格实际渲染的列下标来算，那会把关掉的字段漏掉、插错位置。
+   */
+  function onGoodsDrop (index: number) {
+    const from = goodsDragIndex.value
+    onGoodsDragEnd()
+    if (from < 0 || from === index) return
+    const next = goodsOrderedFields.value.map(f => f.key)
+    const [moved] = next.splice(from, 1)
+    next.splice(index, 0, moved)
+    sjColOrder.value = next
+    scheduleGoodsSave()
+  }
+
+  /** 设置弹窗（显隐 / 高亮 / 拖拽排序，版式照 GoodsInfo 的字段设置面板） */
+  const goodsSettingsOpen = ref(false)
+
+  /** 当前显示的产品列数（弹窗标题里的计数 chip） */
+  const goodsVisibleCount = computed(() => goodsOrderedFields.value.filter(f => isGoodsVisible(f.key)).length)
+
+  const headers = computed(() => [
+    { title: '单号', key: 'orderNo', sortable: false, width: 150, nowrap: true, fixed: 'start' as const },
+    // 产品行内列：列集/顺序由本页字段设置驱动（见 goodsHeaders）
+    ...goodsHeaders.value,
+    { title: '独立审批', key: 'title', sortable: false, nowrap: true },
+    // 当前审批人 = 本环还没提交结论的成员（pendingMembers，即现在该谁办）；全员提交后显示 '—'
+    { title: '当前审批人', key: 'approvers', sortable: false, nowrap: true, width: 110 },
+    { title: '审批结论', key: 'history', sortable: false, nowrap: true, width: 220 },
     // 责任划分：本单最新原因决策对应的各部门摊责（与办理弹窗开头那块同一份实现）
-    { title: '责任划分', key: 'respText', sortable: false },
-    { title: '进度', key: 'progress', sortable: false, align: 'center' as const },
-    { title: '状态', key: 'statusChip', sortable: false },
-    { title: '操作', key: 'action', sortable: false, align: 'center' as const },
-  ]
+    { title: '责任划分', key: 'respText', sortable: false, nowrap: true, width: 180 },
+    { title: '进度', key: 'progress', sortable: false, align: 'center' as const, nowrap: true, width: 90 },
+    { title: '状态', key: 'statusChip', sortable: false, nowrap: true, width: 100 },
+    { title: '操作', key: 'action', sortable: false, align: 'center' as const, nowrap: true, width: 110, fixed: 'end' as const },
+  ])
 
   /** 一条已提交结论的展示文案：「张三：通过（同意）」 */
   function conclusionText (h: { name?: string, result?: string, resultLabel?: string, opinion?: string }): string {
@@ -662,6 +987,15 @@
   function myMemberOf (members: ApprovalChainItem[]): ApprovalChainItem | undefined {
     const me = userStore.member
     return members.find(m => m?.type === 'manager' && sameApprover(m, me))
+  }
+
+  /**
+   * 当前审批人列的名字是否是我自己（按姓名匹配，与 pendingMembers 的姓名口径一致）：
+   * 我的名字高亮显示，多人在办时一眼认出「该谁办」里有没有我。
+   */
+  function isMyName (name: string): boolean {
+    const meName = String(userStore.member?.name ?? '').trim()
+    return meName !== '' && name === meName
   }
   /**
    * 把一张单派生成「我的独立审批」行（写入 next）。
@@ -681,6 +1015,18 @@
 
     const decisions = snapshot.decisions ?? []
     const context = flowContextOfOrder(order)
+    /*
+     * 产品数据（行内列）：order.expand.relation 过 toProductView 归一成中文 key 对象后，
+     * 按 PRODUCT_FIELDS 清单收**非空值** —— 行上只带「这行真有值」的键，
+     * 没关联产品 / 关联行没值的字段不出现在 goods 里（单元格显示 '—'）。
+     * 偏好里的未知键兜底、列集判定都在展示侧（goodsHeaders），不在行数据里做。
+     */
+    const productView = toProductView(order.expand?.relation)
+    const orderGoods: Record<string, unknown> = {}
+    for (const f of PRODUCT_FIELDS) {
+      const val = productView[f.key]
+      if (val !== undefined && val !== null && String(val).trim() !== '') orderGoods[f.key] = val
+    }
     /*
      * reachedIds：主链已到达的环节集合（独立审批"发起"就是主线推进到它的那一刻）。
      * 与时间线组件同一份算法（rebuildChain）；简单模式环靠它判发起，
@@ -727,7 +1073,7 @@
         const stepIdx = step ? (state.steps?.findIndex(st => st.id === step.id) ?? -1) : -1
 
         if (step) {
-          // 前面每一环的全员结论（会签口径，unlocked 就是按它判的）
+          // 前面每一环的已提交结论（全并行后各环互不等待，历史按环分组展示）
           for (const st of state.steps?.slice(0, stepIdx) ?? []) {
             const entries = st.handled.filter(h => h.result).map(h => toEntry(h))
             if (entries.length > 0) history.push({ step: st.name, entries })
@@ -751,13 +1097,13 @@
         // 只有环内成员能办：结论落库认的是环里的成员位
         const canHandle = !!mine && !myDone && !stepDone
         /*
-         * 超管代批：环没办完、这一环已解锁（子流程会签顺序，与提交侧 useIndependentSubmit
-         * 的解锁检查同一口径）、还有成员没提交时，可以代他们一次提交整环结论。
+         * 超管代批：环没办完、还有成员没提交时，可以代他们一次提交整环结论。
+         * （全并行改造后各环节恒解锁，原「step.unlocked」门控已退役，只留 pendingMembers 判定。）
          * handled 与 members 同序（见 SubApprovalState），没提交的名字直接从 handled 里取。
          */
         const pendingMembers = handled.filter(h => !h.result).map(h => h.name).filter(Boolean)
         const rowOverride = adminCanOverride.value && !stepDone
-          && (!step || step.unlocked) && pendingMembers.length > 0
+          && pendingMembers.length > 0
         /*
          * 状态色沿用全站口径（utils/approvalFilters 的 APPROVAL_STAGE_META）：
          * 待办=warning（待定同款）、等待=secondary（未审批同款）、
@@ -771,9 +1117,6 @@
         } else if (stepDone) {
           statusText = '已完成'
           statusColor = 'teal'
-        } else if (step && !step.unlocked) {
-          statusText = '等待上一环提交'
-          statusColor = 'secondary'
         }
 
         const myLabel = myEntry ? conclusionText(myEntry).replace(`${meName}：`, '') : ''
@@ -785,7 +1128,7 @@
           orderId: order.id,
           orderNo: order.order_no ?? '',
           createdText: formatDate(order.created),
-          product: order.expand?.relation ?? null,
+          goods: orderGoods,
           title: state.name,
           stepLabel: step ? `${state.name} · ${step.name}` : '',
           stepId: step?.id ?? state.nodeId,
@@ -1047,6 +1390,15 @@
   }
 }
 
+/*
+ * 当前审批人列：我自己名字的高亮（主色加粗）——多人未提交时一眼认出「这里也有我」。
+ * 走主题 primary 令牌，深浅色主题自动适配。
+ */
+.sj-approvers-me {
+  color: rgb(var(--v-theme-primary));
+  font-weight: 700;
+}
+
 /* 办理意见 placeholder 字号：Vuetify 默认继承输入字号，缩到 13px 与提示性文字拉开层级 */
 .sj-opinion-area {
   :deep(textarea::placeholder) {
@@ -1120,27 +1472,18 @@
 }
 
 /*
- * 斑马纹（接管 striped="odd"，色值 = Vuetify $table-stripe-color）：
- * 用 background-image 而非 background-color —— 行 hover 的底色（background-color）不被盖掉，
- * 与原生 striped 行为一致。
+ * 产品行内列单元格：nowrap（与列定义一致，超宽由表格滚动区横向滚动），
+ * 高亮列加粗 + 主色（扫读时一眼抓住，只改观感不影响取值）。
  */
-.sj-stripe > td {
-  background-image: linear-gradient(0deg, rgba(var(--v-border-color), var(--v-hover-opacity)), rgba(var(--v-border-color), var(--v-hover-opacity)));
+.sj-goods-cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/*
- * 展开行（产品数据）：左侧缩进避开展开按钮列、浅底弱化为「从属行」；
- * GoodsInfo 传 layout="multi" 渲染成多行表格（每字段一行），宽度 100% 占满单元格。
- */
-.sj-expand-row > td {
-  padding: 0 12px 12px 48px;
-  background: rgba(var(--v-theme-on-surface), 0.02);
-  border-bottom: thin solid rgba(var(--v-border-color), var(--v-border-opacity));
-}
-
-/* 压掉 GoodsInfo 根的 mb-8（弹窗场景的底部留白）——行内展开已有 td 的 padding-bottom */
-.sj-expand-goods {
-  margin-bottom: 0;
+.sj-goods-hl {
+  font-weight: 700;
+  color: rgb(var(--v-theme-primary));
 }
 
 /*
@@ -1172,5 +1515,76 @@
 .sj-resp-reason {
   flex: 0 0 240px;
   color: rgba(var(--v-theme-on-surface), 0.85);
+}
+
+/* —— 产品列设置弹窗 —— */
+/*
+ * 表头（.sj-col-head）与每一行（.sj-col-item）共用同一套网格：
+ * 四列「手柄 / 字段 / 显示 / 高亮」上下对齐，后两列定宽（开关就那么宽），
+ * 字段列吃掉剩余空间并允许省略号。数值照抄 GoodsInfo 的字段设置面板（$col-handle-width 等）。
+ */
+$sj-col-handle-width: 16px;
+$sj-col-opt-width: 56px;
+
+.sj-col-head,
+.sj-col-item {
+  display: grid;
+  /* 手柄 / 字段 / 显示 / 高亮：字段列吃掉剩余空间 */
+  grid-template-columns: $sj-col-handle-width minmax(0, 1fr) $sj-col-opt-width $sj-col-opt-width;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  /* 后两列的开关居中：grid 项一旦居中就按内容宽度算，v-input 上的 flex 属性在这里不起作用 */
+  justify-items: center;
+}
+
+.sj-col-head {
+  height: 28px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 字段列占满整格、左对齐，否则标题会被一起"居中"成歪的 */
+.sj-col-head__name,
+.sj-col-item__title {
+  justify-self: stretch;
+  text-align: left;
+}
+
+.sj-col-item {
+  height: 35px;
+  border-radius: 6px;
+  cursor: grab;
+}
+
+.sj-col-item:hover {
+  background: rgba(var(--v-border-color), calc(var(--v-hover-opacity) * 0.5));
+}
+
+/* 拖动中：原位置变淡、落点画一条上边线 —— 不然完全看不出会插到哪 */
+.sj-col-item--drag {
+  opacity: 0.4;
+}
+
+.sj-col-item--over {
+  box-shadow: inset 0 2px 0 rgb(var(--v-theme-primary));
+}
+
+/* 手柄只是示意「这一行可以拖」，真正的拖拽目标是整行（draggable 在 .sj-col-item 上） */
+.sj-col-item__handle {
+  justify-self: center;
+  color: rgba(var(--v-theme-on-surface), 0.35);
+}
+
+/* min-width: 0 必须有：grid 子项默认 min-width:auto，长标题会把右边的开关挤出容器 */
+.sj-col-item__title {
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sj-col-item__switch {
+  justify-self: center;
 }
 </style>

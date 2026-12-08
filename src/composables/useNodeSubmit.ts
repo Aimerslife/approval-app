@@ -339,15 +339,16 @@ export function useIndependentSubmit (options: {
       return null
     }
     /*
-     * 子流程模式（容器有 steps）：提交的环节必须是**已解锁**的 —— 会签口径，
-     * 上一环全员提交才轮到这一环。正常界面不会出现越环入口（时间线只摆当前环），
-     * 这里拦的是过期页面 / 并发双开时绕过 UI 的提交。
+     * 子流程模式（容器有 steps）：提交的环节必须是**已解锁**的。
+     * 【全并行，2026-12-08 用户口径「每个人都有独立的审批」】环节到达即恒解锁
+     * （见 subApprovalStateOf 的 unlocked）—— 正常操作这个护栏**永不触发**，
+     * 保留只为兜住过期页面 / 并发双开时拿着已不存在（分支变了等）的环节 id 绕过 UI 提交。
      */
     const states = subApprovalStateOf(flow, decisions, new Set(), snapshot?.context)
     const containerState = states.find(s => s.steps?.some(st => st.id === payload.nodeId))
     const stepState = containerState?.steps?.find(st => st.id === payload.nodeId)
     if (stepState && !stepState.unlocked) {
-      options.onMessage?.('上一环节还没有全员提交，这一环暂时不能办理', 'warning')
+      options.onMessage?.('该环节暂不能办理，请刷新页面后重试', 'warning')
       payload.done(false)
       return null
     }

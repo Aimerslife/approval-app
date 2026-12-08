@@ -54,16 +54,20 @@
         引用模板
       </v-btn>
 
-      <!-- 默认提示按形态 + 模式区分：并行会签的核心编辑方式就是"摆上去、不连线" -->
+      <!-- 默认提示按形态 + 模式区分：同时办理的核心编辑方式就是"摆上去、不连线" -->
       <span class="card-canvas__hint">
         {{ hint
           || (parallel
-            ? '并行会签：环节不需要连线，摆好位置即同时办理（各环节的待办同时发出，全员办完才走卡片唯一出口）'
-            : (isLoop ? '这里的环节，每个组各走一遍' : '这里的环节会按顺序依次办理')) }}
+            ? '同时办理：环节不需要连线，摆好位置即同时办理（各环节的待办同时发出，每个人各自提交、互不等待）'
+            : (isLoop ? '这里的环节，每个组各走一遍' : '这里的环节按连线顺序摆放，办理互不等待')) }}
       </span>
     </div>
 
-    <div class="card-canvas__stage flow-canvas">
+    <!--
+      并行会签（is-parallel）：开始/结束锚点与连线整层隐藏（见样式说明）——
+      并行的编辑方式就是"摆上去即环节"，锚点只会让人困惑"要不要连到结束"。
+    -->
+    <div class="card-canvas__stage flow-canvas" :class="{ 'is-parallel': parallel }">
       <VueFlow
         :id="flowId"
         v-model:edges="edges"
@@ -572,7 +576,7 @@
      * 这类存量节点继续添加。拦截口径与编译期 independentInnerSteps 一致。
      */
     if (parallel.value && kind !== 'approval' && kind !== 'notify') {
-      say('并行会签的内部流程只能放「审批」和「飞书提醒」节点')
+      say('同时办理的内部流程只能放「审批」和「飞书提醒」节点')
       return
     }
     const bottom = Math.max(...nodes.value.map(n => Number(n.position?.y) || 0), 0)
@@ -696,6 +700,15 @@
 
   function onConnect (params: Connection) {
     if (!params.source || !params.target || params.source === params.target) {
+      return
+    }
+    /*
+     * 并行会签：锚点已隐藏，这里拦住仍可能发生的连线（锚点 display:none 后
+     * 手柄抓不到，理论上连不上；兜底拦一次保证数据层面也干净 —— 并行的编译
+     * 不读连线，但留着容易让人误以为"连线有作用"）。
+     */
+    if (parallel.value) {
+      say('同时办理不需要连线：摆好位置即同时办理')
       return
     }
     /*
@@ -1126,6 +1139,20 @@
 .card-canvas__stage {
   height: 460px;
   flex: none;
+}
+
+/*
+ * 并行会签：开始/结束锚点与连线**只在编辑器里隐藏**（数据保留在 graph 里不动）——
+ * 编译期 independentInnerSteps 的并行分支本来就不读连线、跳过 start/end，
+ * 隐藏是纯展示层行为；卡片切回「依次办理」（data.parallel=false）时锚点与旧连线原样回来。
+ * :deep() 穿透 vue-flow 的渲染层（锚点是 StartEndNode 模板、连线是 SVG 内的 path）。
+ */
+.card-canvas__stage.is-parallel {
+  :deep(.vue-flow__node-start),
+  :deep(.vue-flow__node-end),
+  :deep(.vue-flow__edges) {
+    display: none;
+  }
 }
 
 .card-canvas__edge {

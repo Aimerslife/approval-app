@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ensureRejectLoopBack, ensureRejectLoopBackInSteps, graphToFlowFrom, REJECT_BACK_NAME } from '@/utils/approvalFlow'
-import type { ApprovalBranch, ApprovalFlow, ApprovalFlowStep } from '@/types/approval'
+import type { ApprovalBranch, ApprovalChainItem, ApprovalFlow, ApprovalFlowIndependentNode, ApprovalFlowStep } from '@/types/approval'
 
 const approval = (id: string) => ({ id, type: 'approval' as const, nodes: [] })
 const branch = (id: string, branches: ApprovalBranch[]) => ({ id, type: 'branch' as const, branches })
@@ -73,5 +73,90 @@ describe('graphToFlowFrom', () => {
 
   it('空图明确报错', () => {
     expect(graphToFlowFrom([], []).error).toBeTruthy()
+  })
+
+  /*
+   * **简单模式 + 并行会签**的编译（2026-12-07 修复）：模板里的「并行会签」卡片
+   * （「内部审批-侵权」「内部审批 - 其他原因」实测形态）**没有画内部流程**，
+   * 成员直接配在卡片上 —— 老编译只在 `hasInner && par` 时透传 parallel，
+   * 这类卡片被静默降级成普通串行独立审批、责任审批页渲染不出并行会签卡片。
+   * 修复口径：没画内部流程但开着 parallel → 包成**单环容器**（成员挪进唯一一环），
+   * parallel 落在容器上，完整复用并行全链路。
+   */
+  describe('简单模式并行卡片 → 单环容器', () => {
+    /** 画布卡片（与 createStream 的 addParallelNode / 卡片编辑同一形状） */
+    const parallelCard = (id: string, members: Array<{ name: string }>) => ({
+      id,
+      type: 'independent',
+      data: { title: '部门责任确认', parallel: true, members: members.map(m => ({ name: m.name, type: 'manager' })) },
+    })
+    const startNode = { id: 'start', type: 'start', data: {} }
+    const endNode = { id: 'end', type: 'end', data: {} }
+    // 普通审批环节（顶层校验要求流程里至少有一个审批环节，independent 卡片不能单独构成流程）
+    const approvalNode = { id: 'ap0', type: 'approval', data: { title: '普通环节', members: [{ name: '王五', type: 'manager' }] } }
+    const line = (source: string, target: string, label = '') => ({ id: `${source}-${target}`, source, target, label, data: {} })
+
+    it('顶层简单并行卡片编译成单环容器：steps 一环 + members 清空 + parallel 保留', () => {
+      const r = graphToFlowFrom(
+        [startNode, approvalNode, parallelCard('ind1', [{ name: '张三' }, { name: '李四' }]), endNode],
+        [line('start', 'ap0'), line('ap0', 'ind1'), line('ind1', 'end')],
+      )
+      expect(r.error).toBeUndefined()
+      const node = r.flow.find(n => n.id === 'ind1') as ApprovalFlowIndependentNode
+      expect(node?.type).toBe('independent')
+      // 单环容器：唯一一环 id 沿用卡片 id（组合 id `${id}:${id}`）
+      expect(node?.steps).toHaveLength(1)
+      expect(node?.steps?.[0]?.id).toBe('ind1')
+      expect(node?.steps?.[0]?.members.map((m: ApprovalChainItem) => m.name)).toEqual(['张三', '李四'])
+      // 成员已挪进环上，容器级 members 清空（与子流程模式形状一致）
+      expect(node?.members).toEqual([])
+      expect(node?.parallel).toBe(true)
+    })
+
+    it('简单并行卡片在分支内同样编译成单环容器（walkBranch 内的 independent 分支）', () => {
+      const r = graphToFlowFrom(
+        [
+          startNode,
+          // 条件节点：两条出线各一个分支（label 必填、条件字段非空）
+          { id: 'cond', type: 'condition', data: { title: '条件' } },
+          parallelCard('ind1', ['张三']),
+          { id: 'ap', type: 'approval', data: { title: '普通环节', members: [{ name: '王五', type: 'manager' }] } },
+          endNode,
+        ],
+        [
+          line('start', 'cond'),
+          { id: 'cond-ind1', source: 'cond', target: 'ind1', label: '分支A', data: { condition: { field: '数量', op: 'eq', value: '1' } } },
+          { id: 'cond-ap', source: 'cond', target: 'ap', label: '分支B', data: { condition: { field: '数量', op: 'eq', value: '2' } } },
+          line('ind1', 'end'),
+          line('ap', 'end'),
+        ],
+      )
+      expect(r.error).toBeUndefined()
+      // 分支内：parallel 卡片编进条件分支的 steps 里
+      const cond = r.flow.find(n => n.type === 'branch') as { branches?: Array<{ steps?: ApprovalFlowStep[] }> }
+      const branchSteps = cond?.branches?.flatMap(b => b.steps ?? []) ?? []
+      const inner = branchSteps.find(s => s.id === 'ind1') as ApprovalFlowIndependentNode
+      expect(inner?.type).toBe('independent')
+      expect(inner?.steps).toHaveLength(1)
+      expect(inner?.parallel).toBe(true)
+      expect(inner?.members).toEqual([])
+    })
+
+    it('非并行简单卡片（普通独立审批）保持老形状：members 在容器上、无 steps', () => {
+      const plain = graphToFlowFrom(
+        [
+          startNode,
+          approvalNode,
+          { id: 'ind2', type: 'independent', data: { title: '部门责任确认', members: [{ name: '张三', type: 'manager' }] } },
+          endNode,
+        ],
+        [line('start', 'ap0'), line('ap0', 'ind2'), line('ind2', 'end')],
+      )
+      expect(plain.error).toBeUndefined()
+      const plainNode = plain.flow.find(n => n.id === 'ind2') as ApprovalFlowIndependentNode
+      expect(plainNode?.steps).toBeUndefined()
+      expect(plainNode?.members.map((m: ApprovalChainItem) => m.name)).toEqual(['张三'])
+      expect(plainNode?.parallel).toBeUndefined()
+    })
   })
 })

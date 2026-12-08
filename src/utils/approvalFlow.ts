@@ -106,7 +106,7 @@ function parallelInnerSteps (
   if (bad) {
     // 非法节点类型 → 人话标签（映射表而非嵌套三元；未知类型兜底原样显示）
     const label = NODE_TYPE_LABELS[String(bad.type)] ?? String(bad.type ?? '未知')
-    return { error: `并行会签的内部流程只能放「审批」和「飞书提醒」节点，不能放「${label}」（并行模式下各环节同时办理，分支/查询没有确定的求值时机）` }
+    return { error: `「同时办理」的内部流程只能放「审批」和「飞书提醒」节点，不能放「${label}」（同时办理下各环节互不等待，分支/查询没有确定的求值时机）` }
   }
   const steps: ApprovalFlowStep[] = [...biz]
     // 位置排序：x 从左到右；同列按 y 从上到下 —— 展示顺序与画布摆放一致且稳定。
@@ -1284,13 +1284,31 @@ export function graphToFlowFrom (
         if (!visit(p)) {
           return { steps, territory, error: '流程中检测到环（节点被重复经过），请检查连线' }
         }
+        /*
+         * **简单模式 + 并行会签**（卡片没画内部流程但开着 data.parallel）→ 包成**单环容器**：
+         * 成员挪进唯一一环、parallel 标记落在容器上。实测模板（「内部审批-侵权」等）就是
+         * 这种形态 —— 若直接透传 parallel 会因「没有 steps」无处挂靠（运行期
+         * collectIndependentContainers / pushIndependentChain 只认带 steps 的容器），
+         * 卡片会被静默降级成普通独立审批、页面渲染不出「同时办理」卡片。
+         * 单环容器完整复用全并行链路：全部环节恒解锁（subApprovalStateOf）、
+         * 容器不阻塞主链（pushIndependentChain，2026-12-08 全并行改造后各容器行为一致）。
+         * 子环节 id 沿用卡片 id：组合 id 变成 `${id}:${id}`，单环内全局唯一即可。
+         */
+        const simpleParallel = par && !hasInner
+        let nodeSteps: ApprovalFlowStep[] | undefined
+        if (simpleParallel) {
+          nodeSteps = [{ id: pn.id, type: 'approval', name: subName, members: ms }]
+        } else if (hasInner) {
+          nodeSteps = subSteps ?? []
+        }
         steps.push({
           id: pn.id,
           type: 'independent',
           name: subName,
-          ...(hasInner ? { steps: subSteps ?? [], members: [] as any[] } : { members: ms }),
+          ...(nodeSteps === undefined ? { members: ms } : { steps: nodeSteps, members: [] as any[] }),
           ...independentOptionsField(pn.data),
-          ...(hasInner && par ? { parallel: true } : {}),
+          // simpleParallel（单环包装）与子流程并行都由 par 覆盖 —— 有并行开关就透传
+          ...(par ? { parallel: true } : {}),
         })
         p = outs[0].target
         continue
@@ -1898,14 +1916,22 @@ export function graphToFlowFrom (
           errorNodeId: cur,
         }
       }
+      // 简单模式 + 并行 → 单环容器（见上方分支内同款注释）
+      const simpleParallel = par && !hasInner
+      let nodeSteps: ApprovalFlowStep[] | undefined
+      if (simpleParallel) {
+        nodeSteps = [{ id: node.id, type: 'approval', name: subName, members }]
+      } else if (hasInner) {
+        nodeSteps = subSteps ?? []
+      }
       flow.push({
         id: node.id,
         type: 'independent',
         name: subName,
-        // 子流程模式下 members 恒为空（成员在子环节上），保留字段让节点形状稳定
-        ...(hasInner ? { steps: subSteps ?? [], members: [] as any[] } : { members }),
+        // 子流程模式（含单环包装）下 members 恒为空（成员在子环节上），保留字段让节点形状稳定
+        ...(nodeSteps === undefined ? { members } : { steps: nodeSteps, members: [] as any[] }),
         ...independentOptionsField(node.data),
-        ...(hasInner && par ? { parallel: true } : {}),
+        ...(par ? { parallel: true } : {}),
       })
       cur = outs[0].target
       continue

@@ -243,7 +243,7 @@ const allLinks = [
   { icon: 'mdi-flask-outline', text: '模拟沙盒', to: '/mockRun' },
   // 费用设置：亚马逊 FBA 美国站配送费率参考表
   { icon: 'mdi-currency-usd', text: '费用设置', to: '/feeSettings' },
-  { icon: 'mdi-account-group-outline', text: '角色设置', to: '/roleSetting' },
+  { icon: 'mdi-book-multiple-outline', text: '规则设置', to: '/roleSetting' },
 ]
 /**
  * 侧边栏分组（区域划分）：
