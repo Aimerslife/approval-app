@@ -140,6 +140,7 @@ async function loadSnapshots (ids: string[]): Promise<void> {
     const params = Object.fromEntries(chunk.map((id, j) => [`f${j}`, id]))
     const cond = chunk.map((_, j) => `id = {:f${j}}`).join(' || ')
     // pb.filter 把占位符展开成已转义的字面量（id 里有引号也不会把 filter 写坏）
+    // eslint-disable-next-line unicorn/no-array-method-this-argument -- pb.filter 是 PocketBase SDK 的方法，不是 Array#filter（规则按名字误判）
     const filter = pb.filter(cond, params)
     const rows = await pb.collection(SNAPSHOT_COLLECTION).getFullList<{ id: string, flow: unknown }>({ filter })
     for (const row of rows) {

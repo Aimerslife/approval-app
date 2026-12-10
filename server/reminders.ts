@@ -27,7 +27,6 @@ import { fetchWithTimeout } from '../src/utils/fetchTimeout'
  * 这里只放**纯逻辑 + 可注入的跑批**，飞书发送由 server/index.ts 注入 ——
  * 这样测试可以完全离线跑，也不会因为在测试里手滑就真给别人发消息。
  */
-
 // 推送规则（页面配的那份）里的纯函数：到点判断、收件人解析、白名单过滤。
 // 跨端共用同一份口径（服务端是独立进程，引不了前端那些带副作用的模块，见 utils/pushRules 的文件头）。
 import {
@@ -35,9 +34,9 @@ import {
   excludeWhitelist,
   intervalElapsed,
   isWhitelisted,
+  type PushRules,
   resolveReceivers,
   shouldPushNow,
-  type PushRules,
 } from '../src/utils/pushRules'
 /*
  * 「工作日小时」的实现搬去了 src/utils/workingHours —— 前端表格的「进度」列
@@ -46,7 +45,6 @@ import {
  * 这里 import 之后再导出：本模块对外仍然提供 workingHoursBetween，历史调用方不用改。
  */
 import { workingHoursBetween } from '../src/utils/workingHours'
-export { workingHoursBetween }
 
 /**
  * 提醒阈值（工作日小时）：48 小时开始每天催；5 个工作日（按工作日计 120 小时）升级。
@@ -360,3 +358,5 @@ export async function runReminders (
   }
   return report
 }
+
+export { workingHoursBetween } from '../src/utils/workingHours'

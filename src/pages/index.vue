@@ -3,24 +3,40 @@
     <v-container class="fill-height d-flex flex-column justify-center" max-width="1040">
       <div class="w-100">
         <!-- 顶部品牌区：限宽居中，避免 logo 随容器被拉满整行 -->
-        <v-img alt="logo" class="mx-auto mb-3" height="96" max-width="240" src="@/assets/logo.png" />
+        <v-img
+          alt="logo"
+          class="mx-auto mb-3"
+          height="96"
+          max-width="240"
+          src="@/assets/logo.png"
+        />
 
         <div class="mb-10 text-center">
           <div class="ig-eyebrow">审批中心</div>
           <div class="ig-title">快速导航</div>
         </div>
+
         <v-row v-for="(item,index) in links" :key="index">
           <v-col v-for="link in item" :key="link.href" cols="12" sm="6">
-            <v-card class="nav-card" :to="link.href" rounded="lg" variant="flat">
+            <v-card class="nav-card" rounded="lg" :to="link.href" variant="flat">
               <template #title>
                 <span class="text-[19px] font-bold">{{ link.title }}</span>
               </template>
+
               <template #prepend>
-                <v-avatar class="nav-avatar ml-2 mr-1" color="primary" :icon="link.icon" size="44" variant="tonal" />
+                <v-avatar
+                  class="nav-avatar ml-2 mr-1"
+                  color="primary"
+                  :icon="link.icon"
+                  size="44"
+                  variant="tonal"
+                />
               </template>
+
               <template #subtitle>
                 <span class="underline decoration-dashed">{{ link.subtitle }}</span>
               </template>
+
               <v-card-actions class="justify-end px-4 pb-3 pt-0">
                 <v-icon class="nav-arrow" color="primary" icon="mdi-arrow-right" size="18" />
               </v-card-actions>
@@ -33,35 +49,35 @@
 </template>
 
 <script setup lang="ts">
-const links = [
-  [
-    {
-      href: '/mine',
-      icon: 'mdi-text-box-outline',
-      subtitle: 'Explore my task.',
-      title: '我的任务',
-    },
-    {
-      href: '/setDatas',
-      icon: 'mdi-star-circle-outline',
-      subtitle: 'Explore available data.',
-      title: '数据',
-    },
-  ], [
-    {
-      href: '/analyze',
-      icon: 'mdi-widgets-outline',
-      subtitle: 'Discover data analysis.',
-      title: '看板',
-    },
-    {
-      href: '/logic',
-      icon: 'mdi-account-group-outline',
-      subtitle: 'Find the logic of the approval process.',
-      title: '说明文档',
-    },
+  const links = [
+    [
+      {
+        href: '/mine',
+        icon: 'mdi-text-box-outline',
+        subtitle: 'Explore my task.',
+        title: '我的任务',
+      },
+      {
+        href: '/setDatas',
+        icon: 'mdi-star-circle-outline',
+        subtitle: 'Explore available data.',
+        title: '数据',
+      },
+    ], [
+      {
+        href: '/analyze',
+        icon: 'mdi-widgets-outline',
+        subtitle: 'Discover data analysis.',
+        title: '看板',
+      },
+      {
+        href: '/logic',
+        icon: 'mdi-account-group-outline',
+        subtitle: 'Find the logic of the approval process.',
+        title: '说明文档',
+      },
+    ],
   ]
-]
 </script>
 
 <style lang="scss" scoped>

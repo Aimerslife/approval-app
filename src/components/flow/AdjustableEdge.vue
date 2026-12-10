@@ -3,9 +3,9 @@
   <BaseEdge
     :id="id"
     :label="label"
+    :label-bg-border-radius="labelBgBorderRadius"
     :label-bg-padding="labelBgPadding"
     :label-bg-style="labelBgStyle"
-    :label-bg-border-radius="labelBgBorderRadius"
     :label-show-bg="labelShowBg"
     :label-style="labelStyle"
     :label-x="labelX"

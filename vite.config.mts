@@ -207,6 +207,13 @@ export default defineConfig({
         target: 'http://127.0.0.1:3002',
         changeOrigin: true,
       },
+      // 删除成员（DELETE /api/users?id=xxx）也在 app server（3002）上 ——
+      // 同上面几条，**必须声明在下面的 '/api' 之前**：否则会被兜底转给 PocketBase(8091)，
+      // 那边有同形的 records REST 路由但权限对不上，界面上看到的是"删除失败"。
+      '/api/users': {
+        target: 'http://127.0.0.1:3002',
+        changeOrigin: true,
+      },
       '/api': 'http://127.0.0.1:8091',
       'files': 'http://127.0.0.1:8091',
       /*

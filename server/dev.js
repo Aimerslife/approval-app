@@ -20,7 +20,6 @@
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
 
@@ -73,7 +72,7 @@ const child = spawn(process.execPath, [
   '-k', '-n', 'PB,VUE,SRV', '-c', 'blue,green,yellow',
   'yarn pb', 'yarn dev:vite', 'yarn dev:server',
 ], { stdio: 'inherit' })
-child.on('error', (e) => {
+child.on('error', e => {
   console.error(`无法启动 concurrently（${bin}）：${e.message}`)
   process.exit(1)
 })

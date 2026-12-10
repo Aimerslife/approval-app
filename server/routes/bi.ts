@@ -1,9 +1,10 @@
-import { errorMessage } from '../../src/utils/errorMessage'
-import Database from 'better-sqlite3'
-import { config } from '../config'
-import { fetchBiToken, runBiSync, uploadRows } from '../biSync'
-import { json, readBody } from '../http'
 import type { Route } from '../router'
+import Database from 'better-sqlite3'
+import { filterFacetValues } from '../../src/utils/biQuery'
+import { errorMessage } from '../../src/utils/errorMessage'
+import { fetchBiToken, runBiSync, uploadRows } from '../biSync'
+import { config } from '../config'
+import { json, readBody } from '../http'
 import { purgeBiData } from '../purgeData'
 import { syncSnapshots } from '../snapshotSync'
 
@@ -75,7 +76,9 @@ export const biRoutes: Route[] = [
                 + ` ORDER BY v`,
               )
               .all(componentId) as { v: unknown }[]
-            facets[col] = rows.map(r => String(r.v))
+            // 「待补充」这类占位值不进下拉（见 biQuery.ts 的 FACET_PLACEHOLDER_VALUES）；
+            // 库里的行不受影响，只挡下拉这一个消费口。
+            facets[col] = filterFacetValues(rows.map(r => String(r.v)))
           }
           json(res, 200, { code: 0, data: facets })
         } finally {

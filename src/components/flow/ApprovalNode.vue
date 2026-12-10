@@ -169,7 +169,7 @@
       </div>
 
       <div class="d-flex ga-1 mb-2">
-        <button v-if="!(isIndependent && isSubFlow)" class="add-btn" @click.stop="emit('addMember')">
+        <button v-if="!(isIndependent && isSubFlow)" class="add-btn" @click.stop="emit('add-member')">
           <v-icon class="mr-1" size="11">mdi-plus</v-icon>{{ isIndependent ? '添加办理人' : (isNotify ? '添加提醒对象' : '添加成员') }}
         </button>
 
@@ -179,7 +179,7 @@
           :title="isNotify
             ? '不指定具体的人：建单时按数据行字段（如「组别」）取对应部门的负责人来提醒'
             : '不指定具体的人：建单时按数据行字段（如「组别」）取对应部门的负责人'"
-          @click.stop="emit('addRole')"
+          @click.stop="emit('add-role')"
         >
           <v-icon class="mr-1" size="11">mdi-account-star-outline</v-icon>动态负责人
         </button>
@@ -345,9 +345,9 @@
 
   const emit = defineEmits<{
     /** 请求把当前选中的员工加入此节点 */
-    'addMember': []
+    'add-member': []
     /** 请求加一个**动态审批人**（部门负责人，建单时解析，见 utils/approvalRoles） */
-    'addRole': []
+    'add-role': []
     /** 独立审批：请求打开「编辑内部流程」对话框（父级按节点 id 找到卡片数据，见 createStream） */
     'edit': []
     /** 删除此节点 */

@@ -22,6 +22,35 @@
 
     <v-icon-btn icon="mdi-bug" size="30" title="任务执行记录" @click="openRuns()" />
 
+    <!--
+      开启任务进行中：全屏白色透明遮罩，挡住整页操作，中间挂进度条。
+      放在这个两页共用组件里，数据页 / 数据管理页一处生效。
+      persistent + 单向绑定显隐：遮罩期间点不掉自己（starting 归 false 才消失）。
+      flex 居中类挂 overlay 本体（根元素 fixed 全屏），与 ApprovalNode 里的既有用法一致。
+    -->
+    <v-overlay
+      class="align-center justify-center"
+      :model-value="starting"
+      opacity="0.65"
+      persistent
+      scrim="#fff"
+    >
+      <div class="task-start-overlay__panel">
+        <div class="text-[15px] font-weight-medium mb-3">正在开启任务…</div>
+
+        <v-progress-linear
+          bg-color="rgba(0, 82, 217, 0.15)"
+          class="task-start-overlay__bar"
+          color="#0052D9"
+          :model-value="progressPercent"
+          rounded
+          striped
+        />
+
+        <div class="text-[13px] text-medium-emphasis mt-2">{{ batchText || '准备中…' }}</div>
+      </div>
+    </v-overlay>
+
     <v-dialog v-model="runsOpen" max-width="760" scrollable>
       <v-card>
         <v-card-title class="d-flex align-center ga-3 text-[15px]">
@@ -125,6 +154,18 @@
   const batchText = computed(() => props.starter.batchText.value)
   const runs = computed(() => props.starter.runs.value)
 
+  /*
+   * 进度条百分比。用结构化的 progressDone/progressTotal 算（batchText 是给人看的文案，
+   * 解析它取数太脆）；还没有总数时（starting 刚置 true、循环未开始）按 0 处理。
+   */
+  const progressPercent = computed(() => {
+    const total = props.starter.progressTotal.value
+    if (total <= 0) {
+      return 0
+    }
+    return Math.min(100, Math.round((props.starter.progressDone.value / total) * 100))
+  })
+
   // 弹窗开合是纯界面状态，留在组件里（composable 只负责读记录）
   const runsOpen = ref(false)
 
@@ -138,5 +179,26 @@
 /* —— 任务执行记录（平铺，靠分隔线分组）—— */
 .run-block+.run-block {
   border-top: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+</style>
+
+<style lang="scss">
+/*
+ * 遮罩内容不在本组件的 DOM 子树里（overlay 默认挂到 body 顶层），
+ * scoped 样式够不着，用普通 style + 专属类名。
+ */
+.task-start-overlay__panel {
+  /* 遮罩本身已挡操作：面板底色只是把文字从透出的页面背景里衬出来 */
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 12px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.12);
+  padding: 24px 32px;
+  text-align: center;
+  min-width: 280px;
+}
+
+.task-start-overlay__bar {
+  width: 240px;
 }
 </style>

@@ -1,5 +1,3 @@
-import { devLog } from '@/utils/devLog'
-import { fetchWithTimeout } from '@/utils/fetchTimeout'
 import type { ApprovalOrder } from '@/types/approval'
 import pb from '@/pocketbase.ts'
 // 头像地址规则（同源路径 / 飞书签名 URL / 纯路径）只写在 utils/avatar，这里取首选地址
@@ -7,6 +5,8 @@ import { avatarSrcOf } from '@/utils/avatar'
 // 查询条件的纯逻辑（列名翻译 / 转义 / filter 拼装）在 @/utils/biQuery ——
 // 那里不依赖 PocketBase 客户端，能被 tsx 直接跑单测
 import { type BiRowQuery, buildBiFilter } from '@/utils/biQuery'
+import { devLog } from '@/utils/devLog'
+import { fetchWithTimeout } from '@/utils/fetchTimeout'
 // 请求键：bi_rows 有多个读入口（分页列表 / 导出全量 / 轮询取数 / 探针），不给键会互相取消
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
 /**
@@ -897,4 +897,40 @@ export async function runReminderOnce (): Promise<Partial<ReminderRunEntry>> {
     throw new Error(payload?.msg || `试算失败：HTTP ${res.status}`)
   }
   return payload as Partial<ReminderRunEntry>
+}
+
+/* ==================== 删除成员（角色设置页，仅超级管理员） ==================== */
+
+/** DELETE /api/users 的返回体，形状与 server/userDelete.ts 的 DeleteUserSummary 一致 */
+export interface DeleteUserSummary {
+  id: string
+  /** 姓名（读取失败 / 已被删掉时为空串） */
+  name: string
+  email: string
+  /** 这次调用**真的删了**没有（false = 之前就已经不在了） */
+  deleted: boolean
+  /** 谁删的：服务端拿调用者 token 问过 PocketBase，不采信前端字段 */
+  by: { id: string, role: string, name?: string, email?: string }
+}
+
+/**
+ * 删除一个成员账号。
+ *
+ * ⚠️ 走 **app server**（`/api/users` 前缀由 vite 代理到它，代理规则在 `vite.config.mts`，
+ * 必须排在兜底 `/api` 之前），并把**调用者自己的 PB token** 放进 Authorization：
+ * 服务端据此向 PocketBase 核实"这是谁、role 是不是 superAdmin"（见 server/userDelete.ts）。
+ * 前端删不掉也不该删：users 的 deleteRule 仍是默认的"本人才能删自己"，删别人必然 403。
+ *
+ * 服务端会拦"删自己"（自锁），确认弹窗里也提前置灰同一规则。
+ */
+export async function deleteUser (id: string): Promise<DeleteUserSummary> {
+  const res = await fetchWithTimeout(`/api/users?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    headers: { Authorization: pb.authStore.token },
+  })
+  const payload = await res.json().catch(() => null)
+  if (!res.ok || !payload || payload.code !== 0) {
+    throw new Error(payload?.msg || `删除失败：HTTP ${res.status}`)
+  }
+  return payload.data as DeleteUserSummary
 }

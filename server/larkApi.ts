@@ -1,7 +1,7 @@
+import type { OrgTreeNode, OrgTreeResult } from './pb'
 import * as lark from '@larksuiteoapi/node-sdk'
 import { config } from './config'
-import type { OrgTreeNode, OrgTreeResult } from './pb'
-import { readOrgTreeCache, writeOrgTreeCache } from './pb'
+import { readOrgTreeCache } from './pb'
 
 /*
  * 飞书 API 封装（原先堆在 index.ts）：
@@ -250,8 +250,6 @@ export async function fetchOrgTreeFromFeishu (): Promise<OrgTreeResult> {
   }
 }
 
-export { readOrgTreeCache, writeOrgTreeCache }
-
 /**
  * 通过飞书发一条**文本**消息（发卡片路由与超时提醒共用）。
  * 用文本而不是卡片：提醒里没有可点的按钮，卡片能表达的东西这里一个都不需要，
@@ -286,3 +284,5 @@ export async function orgAdmins (): Promise<Array<{ name?: string, email?: strin
   walk((cached?.data?.tree ?? []) as any[])
   return out
 }
+
+export { readOrgTreeCache, writeOrgTreeCache } from './pb'

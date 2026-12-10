@@ -6,8 +6,15 @@
       <div class="d-flex align-center ga-2 ml-auto">
         <span v-if="writeBackMsg" class="wb-msg" :class="{ 'wb-msg--warn': writeBackWarn }">{{ writeBackMsg }}</span>
 
-        <v-btn color="primary" :loading="writingBack" :disabled="writingBack" prepend-icon="mdi-cloud-upload-outline"
-          size="small" variant="tonal" @click="writeBackToOrders">
+        <v-btn
+          color="primary"
+          :disabled="writingBack"
+          :loading="writingBack"
+          prepend-icon="mdi-cloud-upload-outline"
+          size="small"
+          variant="tonal"
+          @click="writeBackToOrders"
+        >
           回写审批单
         </v-btn>
       </div>
@@ -47,7 +54,14 @@
 
             <div class="prod-body">
               <div class="prod-img">
-                <v-img v-if="imgUrl" cover max-height="80" max-width="80" rounded="lg" :src="imgUrl" />
+                <v-img
+                  v-if="imgUrl"
+                  cover
+                  max-height="80"
+                  max-width="80"
+                  rounded="lg"
+                  :src="imgUrl"
+                />
 
                 <div v-else class="prod-img-empty">
                   <v-icon icon="mdi-image-off-outline" size="24" />
@@ -89,8 +103,8 @@
                     <span class="f-label">仓位</span>
 
                     <span class="f-value">{{ warehouseText || '—' }}<span v-if="stockRows.length > 1" class="f-dim">（入口行
-                        ·
-                        共 {{ stockRows.length }} 条）</span></span>
+                      ·
+                      共 {{ stockRows.length }} 条）</span></span>
                   </div>
 
                   <div class="prod-field">
@@ -150,21 +164,46 @@
                       <v-icon :icon="row.icon" size="16" /> {{ row.label }}
                     </span>
 
-                    <v-slider color="primary" class="dist-slider" hide-details :max="totalQty" :min="0"
-                      :model-value="row.qty" :step="1"
-                      @update:model-value="(v: unknown) => setQty(row.key, Number(v))" />
+                    <v-slider
+                      class="dist-slider"
+                      color="primary"
+                      hide-details
+                      :max="totalQty"
+                      :min="0"
+                      :model-value="row.qty"
+                      :step="1"
+                      @update:model-value="(v: unknown) => setQty(row.key, Number(v))"
+                    />
 
-                    <v-text-field class="filter-input dist-qty-input" density="compact" hide-details :max="totalQty"
-                      :min="0" :model-value="row.qty" suffix="件" type="number" variant="outlined"
-                      @update:model-value="(v: unknown) => setQty(row.key, Number(v))" />
+                    <v-text-field
+                      class="filter-input dist-qty-input"
+                      density="compact"
+                      hide-details
+                      :max="totalQty"
+                      :min="0"
+                      :model-value="row.qty"
+                      suffix="件"
+                      type="number"
+                      variant="outlined"
+                      @update:model-value="(v: unknown) => setQty(row.key, Number(v))"
+                    />
 
-                    <span class="dist-row-total" :class="row.total !== null ? pnlClass(row.total) : ''"
-                      title="该方案当前件数的合计损益">
+                    <span
+                      class="dist-row-total"
+                      :class="row.total !== null ? pnlClass(row.total) : ''"
+                      title="该方案当前件数的合计损益"
+                    >
                       {{ row.total !== null ? cnySigned(row.total) : '待补参' }}
                     </span>
 
-                    <v-btn v-if="row.total !== null" class="bp-apply" color="primary" size="x-small" variant="tonal"
-                      @click="applyBestPlan(row.key)">全部走此</v-btn>
+                    <v-btn
+                      v-if="row.total !== null"
+                      class="bp-apply"
+                      color="primary"
+                      size="x-small"
+                      variant="tonal"
+                      @click="applyBestPlan(row.key)"
+                    >全部走此</v-btn>
                   </div>
 
                   <div class="dist-unit-line" :class="row.ready ? pnlClass(row.unit) : ''">
@@ -191,9 +230,9 @@
                     <span>最佳收益方案</span>
                   </div>
 
-                  <div class="bb-plan">{{bestPlan.tied.length > 1
+                  <div class="bb-plan">{{ bestPlan.tied.length > 1
                     ? `${bestPlan.tied.map((t) => t.label.split(' · ')[0]).join(' ≈ ')}（并列，任意组合等价）`
-                    : bestPlan.winner.label}}</div>
+                    : bestPlan.winner.label }}</div>
 
                   <div class="bb-value" :class="pnlClass(bestPlan.total)">{{ cnySigned(bestPlan.total) }}</div>
                   <div class="bb-note">分配全部 {{ totalQty }} 件的预期损益（ASP 固定当前售价）</div>
@@ -221,8 +260,17 @@
                   <div class="param-item">
                     <label>佣金率</label>
 
-                    <v-text-field v-model.number="commission" density="compact" :max="100" hide-details :min="0"
-                      suffix="%" type="number" class="filter-input" variant="outlined" />
+                    <v-text-field
+                      v-model.number="commission"
+                      class="filter-input"
+                      density="compact"
+                      hide-details
+                      :max="100"
+                      :min="0"
+                      suffix="%"
+                      type="number"
+                      variant="outlined"
+                    />
                   </div>
                 </v-col>
 
@@ -231,18 +279,39 @@
                     <label>FBA 配送费 / 件（美国站查表）</label>
 
                     <div class="fee-lookup">
-                      <v-select v-model="fbaTier" density="compact" hide-details item-title="title"
-                        class="filter-select" item-value="value" :items="tierOptions" variant="outlined" />
+                      <v-select
+                        v-model="fbaTier"
+                        class="filter-select"
+                        density="compact"
+                        hide-details
+                        item-title="title"
+                        item-value="value"
+                        :items="tierOptions"
+                        variant="outlined"
+                      />
 
-                      <v-text-field v-model.number="billWeightG" class="filter-input" density="compact" hide-details
-                        :min="0" suffix="g" type="number" variant="outlined" />
+                      <v-text-field
+                        v-model.number="billWeightG"
+                        class="filter-input"
+                        density="compact"
+                        hide-details
+                        :min="0"
+                        suffix="g"
+                        type="number"
+                        variant="outlined"
+                      />
                     </div>
 
                     <div class="param-tip-row">
                       <span class="param-tip" :class="{ 'fee-tip--warn': !shipFeeSell }">{{ shipFeeTip }}</span>
 
-                      <v-icon class="fee-adjust-icon" icon="mdi-tune" size="14" title="去费用设置调整"
-                        @click="goFeeSetting('ship')" />
+                      <v-icon
+                        class="fee-adjust-icon"
+                        icon="mdi-tune"
+                        size="14"
+                        title="去费用设置调整"
+                        @click="goFeeSetting('ship')"
+                      />
                     </div>
                   </div>
                 </v-col>
@@ -255,8 +324,13 @@
                     <div class="param-tip-row">
                       <span class="param-tip" :class="{ 'fee-tip--warn': !removalFee }">{{ removalFeeTip }}</span>
 
-                      <v-icon class="fee-adjust-icon" icon="mdi-tune" size="14" title="去费用设置调整"
-                        @click="goFeeSetting('removal')" />
+                      <v-icon
+                        class="fee-adjust-icon"
+                        icon="mdi-tune"
+                        size="14"
+                        title="去费用设置调整"
+                        @click="goFeeSetting('removal')"
+                      />
                     </div>
                   </div>
                 </v-col>
@@ -267,8 +341,16 @@
                   <div class="param-item">
                     <label>成本单价 / 件</label>
 
-                    <v-text-field v-model.number="costUnit" density="compact" hide-details :min="0" prefix="$"
-                      class="filter-input" type="number" variant="outlined" />
+                    <v-text-field
+                      v-model.number="costUnit"
+                      class="filter-input"
+                      density="compact"
+                      hide-details
+                      :min="0"
+                      prefix="$"
+                      type="number"
+                      variant="outlined"
+                    />
 
                     <span v-if="autoCostText" class="param-tip">
                       推算值 {{ autoCostText }}（总库存金额 ÷ 数量 ÷ 汇率）
@@ -281,8 +363,16 @@
                   <div class="param-item">
                     <label>头程运费 / 件</label>
 
-                    <v-text-field v-model.number="headFreight" density="compact" hide-details :min="0" prefix="$"
-                      class="filter-input" type="number" variant="outlined" />
+                    <v-text-field
+                      v-model.number="headFreight"
+                      class="filter-input"
+                      density="compact"
+                      hide-details
+                      :min="0"
+                      prefix="$"
+                      type="number"
+                      variant="outlined"
+                    />
                   </div>
                 </v-col>
 
@@ -290,8 +380,16 @@
                   <div class="param-item">
                     <label>汇率 (USD→CNY)</label>
 
-                    <v-text-field v-model.number="fxRate" density="compact" :min="0" hide-details step="0.01"
-                      class="filter-input" type="number" variant="outlined" />
+                    <v-text-field
+                      v-model.number="fxRate"
+                      class="filter-input"
+                      density="compact"
+                      hide-details
+                      :min="0"
+                      step="0.01"
+                      type="number"
+                      variant="outlined"
+                    />
 
                     <span v-if="fxRateLoading" class="param-tip">获取实时汇率…</span>
                     <span v-else-if="fxRateError" class="param-tip">实时获取失败 · 手动填写</span>
@@ -306,8 +404,18 @@
                   <div class="param-item">
                     <label>ASP 平均售价</label>
 
-                    <v-text-field v-model.number="aspPrice" density="compact" :min="0" hide-details step="0.01"
-                      prefix="$" type="number" placeholder="未填写" class="filter-input" variant="outlined" />
+                    <v-text-field
+                      v-model.number="aspPrice"
+                      class="filter-input"
+                      density="compact"
+                      hide-details
+                      :min="0"
+                      placeholder="未填写"
+                      prefix="$"
+                      step="0.01"
+                      type="number"
+                      variant="outlined"
+                    />
 
                     <span class="param-tip">后台 60 天实际成交均价</span>
                   </div>
@@ -319,8 +427,17 @@
                   <div class="param-item">
                     <label>合同回收率</label>
 
-                    <v-text-field v-model.number="recoverRate" density="compact" :max="100" hide-details :min="0"
-                      suffix="%" type="number" class="filter-input" variant="outlined" />
+                    <v-text-field
+                      v-model.number="recoverRate"
+                      class="filter-input"
+                      density="compact"
+                      hide-details
+                      :max="100"
+                      :min="0"
+                      suffix="%"
+                      type="number"
+                      variant="outlined"
+                    />
 
                     <span class="param-tip">官方区间 5~10%</span>
                   </div>
@@ -341,7 +458,14 @@
             <!-- 小尺寸 toggle：VBtnGroup 容器高度被 density 钉死（48/40/36px），
                  子按钮 height:auto 会被 stretch 到容器高——size 只缩字号不缩高度，
                  真正的高度由 .lc-discount-toggle 覆盖到 24px -->
-            <v-btn-toggle v-model="discount" class="lc-discount-toggle" density="compact" divided mandatory variant="outlined">
+            <v-btn-toggle
+              v-model="discount"
+              class="lc-discount-toggle"
+              density="compact"
+              divided
+              mandatory
+              variant="outlined"
+            >
               <v-btn size="x-small" :value="0.5">5 折</v-btn>
               <v-btn size="x-small" :value="0.8">8 折</v-btn>
             </v-btn-toggle>
@@ -435,8 +559,13 @@
                 <span class="rl-value">{{ cnySigned(-(liquidFee?.fee ?? 0)) }}</span>
                 <span class="rl-sub">{{ liquidFeeTip }}</span>
 
-                <v-icon class="fee-adjust-icon" icon="mdi-tune" size="14" title="去费用设置调整"
-                  @click="goFeeSetting('liquid')" />
+                <v-icon
+                  class="fee-adjust-icon"
+                  icon="mdi-tune"
+                  size="14"
+                  title="去费用设置调整"
+                  @click="goFeeSetting('liquid')"
+                />
               </div>
             </div>
 
@@ -483,6 +612,7 @@
             <div class="result-line result-line--hero">
               <span class="rl-label">单件弃置亏损</span>
               <span class="rl-value text-error">{{ cnySigned(-perDisposeLoss) }}</span>
+
               <span class="rl-sub">= 成本 + 头程 + 弃置费{{ removalFee ? `（$${removalFee.fee.toFixed(2)}，查表）` : '（弃置费待补：填计费重量）'
               }}</span>
             </div>
@@ -558,8 +688,12 @@
                 <td class="lc-dnum">{{ usd(headFreight) }}</td>
 
                 <template v-for="d in detailRows" :key="d.key">
-                  <td v-for="(it, i) in d.items" :key="it.label" class="lc-dnum"
-                    :class="[it.value == null ? '' : pnlClass(it.value), i === 0 ? 'lc-dfirst' : '']">
+                  <td
+                    v-for="(it, i) in d.items"
+                    :key="it.label"
+                    class="lc-dnum"
+                    :class="[it.value == null ? '' : pnlClass(it.value), i === 0 ? 'lc-dfirst' : '']"
+                  >
                     {{ it.value == null ? '—' : usd(it.value) }}
                   </td>
 
@@ -583,368 +717,403 @@
 </template>
 
 <script setup lang="ts">
+  import type { LossCalcSnapshot } from '@/types/approval'
+  import type { FbaTier } from '@/utils/fbaFees'
+  import type { LossCalcParams, PlanFeeItem } from '@/utils/lossCalcCore'
+  import { fetchAllBiRows, fetchBiRowById } from '@/api/api'
+  import AppSection from '@/components/AppSection.vue'
+  import BackNode from '@/components/BackNode.vue'
+  import { getOrdersByRow, updateApprovalOrder } from '@/utils/collection'
+  import { errorMessage } from '@/utils/errorMessage'
+  import { bandOfPrice, FBA_TIER_LABEL, FBA_TIER_OPTIONS, inferTier, lookupFbaFee, lookupLiquidationFee, lookupRemovalFee } from '@/utils/fbaFees'
   import { fetchWithTimeout } from '@/utils/fetchTimeout'
-import type { LossCalcSnapshot } from '@/types/approval'
-import type { FbaTier } from '@/utils/fbaFees'
-import type { LossCalcParams, PlanFeeItem } from '@/utils/lossCalcCore'
-import { fetchAllBiRows, fetchBiRowById } from '@/api/api'
-import AppSection from '@/components/AppSection.vue'
-import BackNode from '@/components/BackNode.vue'
-import { getOrdersByRow, updateApprovalOrder } from '@/utils/collection'
-import { errorMessage } from '@/utils/errorMessage'
-import { bandOfPrice, FBA_TIER_LABEL, FBA_TIER_OPTIONS, inferTier, lookupFbaFee, lookupLiquidationFee, lookupRemovalFee } from '@/utils/fbaFees'
-// 单件损益/最优解公式单源：与审批详情「打开即测」共用同一份实现（utils/lossCalcCore）；
-// planFeeDetails=方案费用分项（费用明细表用）、sellVariants/discountTextOf=方案 A 两折扣档
-import { discountTextOf, pickBestPlan, planFeeDetails, planUnitPnls, sellVariants } from '@/utils/lossCalcCore'
-// 费用明细导出 Excel（动态 import xlsx 的封装）
-import { exportExcel } from '@/utils/utils'
+  // 单件损益/最优解公式单源：与审批详情「打开即测」共用同一份实现（utils/lossCalcCore）；
+  // planFeeDetails=方案费用分项（费用明细表用）、sellVariants/discountTextOf=方案 A 两折扣档
+  import { discountTextOf, pickBestPlan, planFeeDetails, planUnitPnls, sellVariants } from '@/utils/lossCalcCore'
+  // 费用明细导出 Excel（动态 import xlsx 的封装）
+  import { exportExcel } from '@/utils/utils'
 
-const route = useRoute()
-const router = useRouter()
+  const route = useRoute()
+  const router = useRouter()
 
-const loading = ref(false)
-const errorMsg = ref('')
-const row = ref<Record<string, unknown> | null>(null)
+  const loading = ref(false)
+  const errorMsg = ref('')
+  const row = ref<Record<string, unknown> | null>(null)
 
-function numOf(v: unknown): number {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : 0
-  const n = Number(String(v ?? '').replace(/,/g, ''))
-  return Number.isFinite(n) ? n : 0
-}
-function strOf(v: unknown): string {
-  return v == null ? '' : String(v).trim()
-}
-
-// ---------- 产品信息 ----------
-const nameText = computed(() => strOf(row.value?.['产品名称']))
-const skuText = computed(() => strOf(row.value?.['SKU']))
-const imgUrl = computed(() => {
-  const u = strOf(row.value?.['图片链接'])
-  return /^https?:\/\//.test(u) ? u : ''
-})
-const teamText = computed(() => strOf(row.value?.['团队']))
-const warehouseText = computed(() => strOf(row.value?.['仓位']))
-const shopText = computed(() => strOf(row.value?.['店铺']))
-const platformText = computed(() => strOf(row.value?.['平台']))
-const deadText = computed(() => strOf(row.value?.['是否属于待评估库存']))
-const price = computed(() => numOf(row.value?.['售价']))
-
-// 站点：bi_rows 没有独立站点列，从店铺/平台名里提取 US/CA/UK/EU（如「xxx-US店」）；
-// 提取不到就显示「—」，由用户看店铺字段自行判断，不在展示层臆造
-const SITE_RE = /(?:^|[^A-Z])(US|CA|UK|EU)(?=[^A-Z]|$)/i
-const siteText = computed(() => {
-  const m = `${shopText.value} ${platformText.value}`.match(SITE_RE)
-  return m ? m[1].toUpperCase() : ''
-})
-
-// ---------- 库存资料（同一 SKU 可能跨仓位/店铺多条记录） ----------
-interface StockRow {
-  id: unknown
-  warehouse: string
-  shop: string
-  qty: number
-  amount: number
-  ages: { label: string, qty: number }[]
-}
-const AGE_BUCKETS = [
-  { label: '0-90天', key: '3个月内[0-90]' },
-  { label: '91-180天', key: '3-6个月内[91-180]' },
-  { label: '181-270天', key: '6-9个月内[181-270]' },
-  { label: '271-365天', key: '9-12个月内[271-365]' },
-  { label: '365天+', key: '1年以上[365+]' },
-] as const
-
-const stockRows = ref<StockRow[]>([])
-const stockLoading = ref(false)
-
-function ageBucketsOf(r: Record<string, unknown>): { label: string, qty: number }[] {
-  return AGE_BUCKETS
-    .map(b => ({ label: b.label, qty: Math.max(0, Math.round(numOf(r[b.key]))) }))
-    .filter(b => b.qty > 0)
-}
-
-function rowQtyOf(r: Record<string, unknown> | null): number {
-  return Math.max(0, Math.round(numOf(r?.['总库存数量'])))
-}
-
-/** 按 SKU 拉同一产品的全部库存行（component_id 过滤兜底），失败不拦测算 */
-async function loadStock(componentId: string, sku: string) {
-  stockRows.value = []
-  if (!componentId || !sku) return
-  stockLoading.value = true
-  try {
-    const rows = await fetchAllBiRows({ componentId, equals: { sku } })
-    stockRows.value = rows.map(r => ({
-      id: r.id,
-      warehouse: strOf(r['仓位']),
-      shop: strOf(r['店铺']),
-      qty: rowQtyOf(r),
-      amount: numOf(r['总库存金额']),
-      ages: ageBucketsOf(r),
-    }))
-    // 合计口径就绪后跟随重置初始分布（默认「全部售卖」）与推算成本
-    setQty('sell', totalQty.value)
-    costUnit.value = autoCost.value
-  } catch {
-    stockRows.value = []
-  } finally {
-    stockLoading.value = false
+  function numOf (v: unknown): number {
+    if (typeof v === 'number') return Number.isFinite(v) ? v : 0
+    const n = Number(String(v ?? '').replace(/,/g, ''))
+    return Number.isFinite(n) ? n : 0
   }
-}
-
-// 测算基数 = SKU 全部库存记录合计；查不到记录时回落入口行
-const totalQty = computed(() =>
-  stockRows.value.length > 0
-    ? stockRows.value.reduce((s, r) => s + r.qty, 0)
-    : rowQtyOf(row.value),
-)
-const amountTotal = computed(() =>
-  stockRows.value.length > 0
-    ? stockRows.value.reduce((s, r) => s + r.amount, 0)
-    : numOf(row.value?.['总库存金额']),
-)
-
-const amountText = computed(() =>
-  amountTotal.value
-    ? `¥ ${amountTotal.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
-    : '—',
-)
-const sizeText = computed(() => {
-  const l = numOf(row.value?.['包装尺寸-长(CM)'])
-  const w = numOf(row.value?.['包装尺寸-宽(CM)'])
-  const h = numOf(row.value?.['包装尺寸-高(CM)'])
-  if (!l && !w && !h) return ''
-  return `${l} × ${w} × ${h} CM`
-})
-const weightText = computed(() => {
-  const g = numOf(row.value?.['单品毛重(g)'])
-  return g ? `${g} g` : ''
-})
-
-// ---------- 参数 ----------
-// ---------- 处置分布：三方案独立件数（A 售卖 / B 清算 / C 弃置），恒等 Σ = SKU 全部库存 ----------
-type PlanKey = 'sell' | 'liquid' | 'dispose'
-const PLAN_ORDER: PlanKey[] = ['sell', 'liquid', 'dispose']
-const planQty = ref<Record<PlanKey, number>>({ sell: 0, liquid: 0, dispose: 0 })
-
-/**
- * 设置某方案件数：请求值 clamp 后，剩余量按其余两方案当前比例重新分配
- * （其余均为 0 时全部给排序中的下一个方案），保证三方案之和恒等于总库存。
- */
-function setQty(key: PlanKey, v: number) {
-  const t = totalQty.value
-  const req = clampQty(v)
-  const rest = Math.max(0, t - req)
-  const others = PLAN_ORDER.filter(k => k !== key)
-  const cur = planQty.value
-  const otherSum = cur[others[0]] + cur[others[1]]
-  const next = { ...cur, [key]: req }
-  if (otherSum > 0) {
-    next[others[0]] = Math.round((rest * cur[others[0]]) / otherSum)
-    next[others[1]] = rest - next[others[0]]
-  } else {
-    next[others[0]] = rest
-    next[others[1]] = 0
+  function strOf (v: unknown): string {
+    return v == null ? '' : String(v).trim()
   }
-  planQty.value = next
-}
 
-// 库存变化（切换 SKU / 行载入）时：三方案件数按比例缩放到新总数，维持恒等
-watch(totalQty, t => {
-  const q = planQty.value
-  const sum = q.sell + q.liquid + q.dispose
-  if (sum <= 0) {
-    planQty.value = { sell: 0, liquid: 0, dispose: t }
-    return
-  }
-  const k = t / sum
-  const s = Math.round(q.sell * k)
-  const l = Math.round(q.liquid * k)
-  planQty.value = { sell: s, liquid: l, dispose: Math.max(0, t - s - l) }
-})
-
-/** 分布卡三行数据：行内显示方案总损益（件数×单件）、行下显示单件损益；total 仅在查表费就绪时有值 */
-const distRows = computed(() => {
-  const unitOf = (k: PlanKey) => planUnits.value.find(p => p.key === k)!
-  const mk = (k: PlanKey, label: string, icon: string, color: string) => {
-    const u = unitOf(k)
-    const qty = planQty.value[k]
-    return { ...u, key: k, label, icon, color, qty, total: u.ready ? u.unit * qty : null }
-  }
-  return [
-    mk('sell', '方案 A · 售卖', 'mdi-cart-outline', 'primary'),
-    mk('liquid', '方案 B · 清算', 'mdi-chart-line', 'success'),
-    mk('dispose', '方案 C · 弃置', 'mdi-delete-outline', 'error'),
-  ]
-})
-
-const discount = ref<0.5 | 0.8>(0.5)
-const commission = ref(15)
-// FBA 配送费不再手填：按尺寸分段 + 计费重量查 utils/fbaFees 费率表
-// （美国站 2026 非旺季基准价；计费重量预填 BI「单品毛重(g)」，可手改）
-const billWeightG = ref(0)
-const fbaTier = ref<FbaTier>('smallStd')
-const tierOptions = FBA_TIER_OPTIONS
-/** 表格/导出展示用的分段中文文案（fbaTier 本体是查表键，直接渲染会显示 smallStd） */
-const tierLabel = computed(() => FBA_TIER_LABEL[fbaTier.value])
-// 合同回收率（%）：FBA 清算回收可收回售价的比例，官方区间 5~10，可按实际合同调整
-const recoverRate = ref(8)
-const costUnit = ref(0)
-const headFreight = ref(2)
-const fxRate = ref(7.2)
-
-// ===== 实时汇率（USD→CNY）：页面加载自动拉取，成功覆盖 fxRate，失败保留手填默认值 =====
-const fxRateLoading = ref(false)
-const fxRateError = ref(false)
-const fxRateFetchedAt = ref('')
-
-/** 主源：exchangerate-api 免费端点（每日更新，无需 key，CORS 开放） */
-async function fetchUsdCny(): Promise<number> {
-  const r = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD')
-  if (!r.ok) throw new Error(`er-api http ${r.status}`)
-  const j = (await r.json()) as { rates?: Record<string, number> }
-  const v = Number(j?.rates?.CNY)
-  if (!Number.isFinite(v) || v <= 0) throw new Error('er-api bad payload')
-  return v
-}
-
-/** 备源：frankfurter（欧洲央行数据，无需 key） */
-async function fetchUsdCnyBackup(): Promise<number> {
-  const r = await fetchWithTimeout('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY')
-  if (!r.ok) throw new Error(`frankfurter http ${r.status}`)
-  const j = (await r.json()) as { rates?: Record<string, number> }
-  const v = Number(j?.rates?.CNY)
-  if (!Number.isFinite(v) || v <= 0) throw new Error('frankfurter bad payload')
-  return v
-}
-
-/** 拉取实时汇率：主源失败自动切备源；拉到的值覆盖 fxRate 并记录更新时间 */
-async function fetchFxRate(): Promise<void> {
-  fxRateLoading.value = true
-  fxRateError.value = false
-  try {
-    const v = await fetchUsdCny().catch(fetchUsdCnyBackup)
-    fxRate.value = Math.round(v * 10_000) / 10_000
-    fxRateFetchedAt.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-  } catch {
-    fxRateError.value = true
-  } finally {
-    fxRateLoading.value = false
-  }
-}
-
-onMounted(fetchFxRate)
-
-// ASP（平均售价）：BI 暂未同步后台 60 天实际成交均价，按页面口径预填当前售价（可手改）
-const aspPrice = ref<number | null>(null)
-
-// 成本推算值（总库存金额 ÷ 数量 ÷ 汇率，元 → 美元）
-const autoCost = computed(() => {
-  if (!fxRate.value) return 0
-  return Math.round((amountTotal.value / totalQty.value / fxRate.value) * 100) / 100
-})
-const autoCostText = computed(() =>
-  totalQty.value > 0 && amountTotal.value > 0 ? `$ ${autoCost.value.toFixed(2)}` : '',
-)
-function adoptAutoCost() {
-  costUnit.value = autoCost.value
-}
-
-const discountText = computed(() => (discount.value === 0.5 ? '5 折' : '8 折'))
-const otherDiscountText = computed(() => (discount.value === 0.5 ? '8 折' : '5 折'))
-
-// ---------- 分布联动 ----------
-const sellQty = computed(() => planQty.value.sell)
-const liquidQty = computed(() => planQty.value.liquid)
-const disposeQty = computed(() => planQty.value.dispose)
-function clampQty(v: number): number {
-  if (!Number.isFinite(v)) return 0
-  return Math.min(totalQty.value, Math.max(0, Math.round(v)))
-}
-
-// ---------- 测算 ----------
-// FBA 配送费查表（utils/fbaFees.ts 单源费率表）：标准件按成交价判价格列
-// <$10 / $10–50 / >$50 —— 方案 A 用 售价×折扣，方案 B 用 ASP。
-// 查不到（没填计费重量 / 超分段上限）按 0 计，并在参数区 tip 提示补参。
-function feeOf(tier: FbaTier, weightG: number, dealPrice: number) {
-  return lookupFbaFee({ tier, weightG, band: bandOfPrice(dealPrice) })
-}
-const shipFeeSell = computed(() => feeOf(fbaTier.value, billWeightG.value, price.value * discount.value))
-const shipFeeTip = computed(() =>
-  shipFeeSell.value
-    ? `查表 $ ${shipFeeSell.value.fee.toFixed(2)}（${shipFeeSell.value.source}）`
-    : '请填写计费重量或调整分段（重量预填自 BI 单品毛重）',
-)
-
-// 方案 A 链条分解项：折扣后单价、佣金额（供明细逐项展示，口径与 perSellNet 一致）
-const priceAfterDiscount = computed(() => price.value * discount.value)
-const commissionAmt = computed(() => (priceAfterDiscount.value * commission.value) / 100)
-
-const perSellNet = computed(() =>
-  price.value * discount.value * (1 - commission.value / 100) - (shipFeeSell.value?.fee ?? 0),
-)
-const otherDiscountNet = computed(() => {
-  const d = discount.value === 0.5 ? 0.8 : 0.5
-  const fee = feeOf(fbaTier.value, billWeightG.value, price.value * d)?.fee ?? 0
-  return Math.round((price.value * d * (1 - commission.value / 100) - fee) * 100) / 100
-})
-const sellRevenue = computed(() => perSellNet.value * sellQty.value)
-const sellCost = computed(() => (costUnit.value + headFreight.value) * sellQty.value)
-const sellPnl = computed(() => sellRevenue.value - sellCost.value)
-
-// ---------- 方案 B：清算回收——ASP × 合同回收率，扣清算佣金与清算处理费 ----------
-const aspVal = computed(() => Math.max(0, aspPrice.value ?? 0))
-const hasAsp = computed(() => aspVal.value > 0)
-// 单件总回款 = ASP × 合同回收率（默认 8%，官方区间 5~10%，测算参数可调）
-const liquidGross = computed(() => aspVal.value * (recoverRate.value / 100))
-// 清算佣金 = 总回款 × 佣金率（默认 15%，与平台佣金共用同一可调参数）
-const liquidCommission = computed(() => liquidGross.value * (commission.value / 100))
-// 清算处理费：官方批量清货处理费表（标准件/大件两档，按计费重量查表，无价格档）
-const liquidFee = computed(() => lookupLiquidationFee({ tier: fbaTier.value, weightG: billWeightG.value }))
-// 查表来源提示：与「费用设置」页展示的批量清货费表同一份数据（美国站口径）
-const liquidFeeTip = computed(() =>
-  liquidFee.value
-    ? `${liquidFee.value.source}`
-    : '请填写计费重量或调整分段（重量预填自 BI 单品毛重）',
-)
-// 单件净回款 = 总回款 − 清算佣金 − 清算处理费
-const perLiquidNet = computed(() => liquidGross.value - liquidCommission.value - (liquidFee.value?.fee ?? 0))
-const liquidRevenue = computed(() => perLiquidNet.value * liquidQty.value)
-// 已投入成本（含头程）与净损益按方案 B 自己的件数计（不再与方案 A 同批）
-const liquidCost = computed(() => (costUnit.value + headFreight.value) * liquidQty.value)
-const liquidPnl = computed(() => liquidRevenue.value - liquidCost.value)
-const liquidVsSell = computed(() => perLiquidNet.value - perSellNet.value)
-// 弃置费：官方移除/弃置费表（按尺寸分段 + 计费重量查表，与「费用设置」页同一单源数据）
-const removalFee = computed(() => lookupRemovalFee({ tier: fbaTier.value, weightG: billWeightG.value }))
-const removalFeeTip = computed(() =>
-  removalFee.value ? `${removalFee.value.source}` : '请填写计费重量或调整分段（重量预填自 BI 单品毛重）',
-)
-
-/**
- * 查表费用跳「费用设置」对应区块：anchor 对应页内 fee-anchor-{ship|liquid|removal}。
- * 带上当前分段 / 计费重量，费用设置页可据此切 Tab 并高亮落在哪一行。
- */
-function goFeeSetting(anchor: 'ship' | 'liquid' | 'removal') {
-  router.push({
-    path: '/feeSettings',
-    query: {
-      anchor,
-      tier: fbaTier.value,
-      weightG: String(Math.round(billWeightG.value)),
-    },
+  // ---------- 产品信息 ----------
+  const nameText = computed(() => strOf(row.value?.['产品名称']))
+  const skuText = computed(() => strOf(row.value?.['SKU']))
+  const imgUrl = computed(() => {
+    const u = strOf(row.value?.['图片链接'])
+    return /^https?:\/\//.test(u) ? u : ''
   })
-}
-// FBA 弃置亏损 = 单件成本 + 单件头程 + 弃置费（查表）
-const perDisposeLoss = computed(() => costUnit.value + headFreight.value + (removalFee.value?.fee ?? 0))
-const disposeLoss = computed(() => perDisposeLoss.value * disposeQty.value)
+  const teamText = computed(() => strOf(row.value?.['团队']))
+  const warehouseText = computed(() => strOf(row.value?.['仓位']))
+  const shopText = computed(() => strOf(row.value?.['店铺']))
+  const platformText = computed(() => strOf(row.value?.['平台']))
+  const deadText = computed(() => strOf(row.value?.['是否属于待评估库存']))
+  const price = computed(() => numOf(row.value?.['售价']))
 
-const totalPnl = computed(() => sellPnl.value + liquidPnl.value - disposeLoss.value)
+  // 站点：bi_rows 没有独立站点列，从店铺/平台名里提取 US/CA/UK/EU（如「xxx-US店」）；
+  // 提取不到就显示「—」，由用户看店铺字段自行判断，不在展示层臆造
+  const SITE_RE = /(?:^|[^A-Z])(US|CA|UK|EU)(?=[^A-Z]|$)/i
+  const siteText = computed(() => {
+    const m = `${shopText.value} ${platformText.value}`.match(SITE_RE)
+    return m ? m[1].toUpperCase() : ''
+  })
 
-// ---------- 三方案最优组合求解（ASP 固定为当前售价，不做调价优化） ----------
-// 单件损益三方案走核心实现（utils/lossCalcCore，与审批详情「打开即测」同一份公式）：
-// ready 标记该方案的查表费是否已取到（计费重量未填时费表查不出，该方案不参与求解）。
-const planUnits = computed(() =>
-  planUnitPnls({
+  // ---------- 库存资料（同一 SKU 可能跨仓位/店铺多条记录） ----------
+  interface StockRow {
+    id: unknown
+    warehouse: string
+    shop: string
+    qty: number
+    amount: number
+    ages: { label: string, qty: number }[]
+  }
+  const AGE_BUCKETS = [
+    { label: '0-90天', key: '3个月内[0-90]' },
+    { label: '91-180天', key: '3-6个月内[91-180]' },
+    { label: '181-270天', key: '6-9个月内[181-270]' },
+    { label: '271-365天', key: '9-12个月内[271-365]' },
+    { label: '365天+', key: '1年以上[365+]' },
+  ] as const
+
+  const stockRows = ref<StockRow[]>([])
+  const stockLoading = ref(false)
+
+  function ageBucketsOf (r: Record<string, unknown>): { label: string, qty: number }[] {
+    return AGE_BUCKETS
+      .map(b => ({ label: b.label, qty: Math.max(0, Math.round(numOf(r[b.key]))) }))
+      .filter(b => b.qty > 0)
+  }
+
+  function rowQtyOf (r: Record<string, unknown> | null): number {
+    return Math.max(0, Math.round(numOf(r?.['总库存数量'])))
+  }
+
+  /** 按 SKU 拉同一产品的全部库存行（component_id 过滤兜底），失败不拦测算 */
+  async function loadStock (componentId: string, sku: string) {
+    stockRows.value = []
+    if (!componentId || !sku) return
+    stockLoading.value = true
+    try {
+      const rows = await fetchAllBiRows({ componentId, equals: { sku } })
+      stockRows.value = rows.map(r => ({
+        id: r.id,
+        warehouse: strOf(r['仓位']),
+        shop: strOf(r['店铺']),
+        qty: rowQtyOf(r),
+        amount: numOf(r['总库存金额']),
+        ages: ageBucketsOf(r),
+      }))
+      // 合计口径就绪后跟随重置初始分布（默认「全部售卖」）与推算成本
+      setQty('sell', totalQty.value)
+      costUnit.value = autoCost.value
+    } catch {
+      stockRows.value = []
+    } finally {
+      stockLoading.value = false
+    }
+  }
+
+  // 测算基数 = SKU 全部库存记录合计；查不到记录时回落入口行
+  const totalQty = computed(() =>
+    stockRows.value.length > 0
+      ? stockRows.value.reduce((s, r) => s + r.qty, 0)
+      : rowQtyOf(row.value),
+  )
+  const amountTotal = computed(() =>
+    stockRows.value.length > 0
+      ? stockRows.value.reduce((s, r) => s + r.amount, 0)
+      : numOf(row.value?.['总库存金额']),
+  )
+
+  const amountText = computed(() =>
+    amountTotal.value
+      ? `¥ ${amountTotal.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+      : '—',
+  )
+  const sizeText = computed(() => {
+    const l = numOf(row.value?.['包装尺寸-长(CM)'])
+    const w = numOf(row.value?.['包装尺寸-宽(CM)'])
+    const h = numOf(row.value?.['包装尺寸-高(CM)'])
+    if (!l && !w && !h) return ''
+    return `${l} × ${w} × ${h} CM`
+  })
+  const weightText = computed(() => {
+    const g = numOf(row.value?.['单品毛重(g)'])
+    return g ? `${g} g` : ''
+  })
+
+  // ---------- 参数 ----------
+  // ---------- 处置分布：三方案独立件数（A 售卖 / B 清算 / C 弃置），恒等 Σ = SKU 全部库存 ----------
+  type PlanKey = 'sell' | 'liquid' | 'dispose'
+  const PLAN_ORDER: PlanKey[] = ['sell', 'liquid', 'dispose']
+  const planQty = ref<Record<PlanKey, number>>({ sell: 0, liquid: 0, dispose: 0 })
+
+  /**
+   * 设置某方案件数：请求值 clamp 后，剩余量按其余两方案当前比例重新分配
+   * （其余均为 0 时全部给排序中的下一个方案），保证三方案之和恒等于总库存。
+   */
+  function setQty (key: PlanKey, v: number) {
+    const t = totalQty.value
+    const req = clampQty(v)
+    const rest = Math.max(0, t - req)
+    const others = PLAN_ORDER.filter(k => k !== key)
+    const cur = planQty.value
+    const otherSum = cur[others[0]] + cur[others[1]]
+    const next = { ...cur, [key]: req }
+    if (otherSum > 0) {
+      next[others[0]] = Math.round((rest * cur[others[0]]) / otherSum)
+      next[others[1]] = rest - next[others[0]]
+    } else {
+      next[others[0]] = rest
+      next[others[1]] = 0
+    }
+    planQty.value = next
+  }
+
+  // 库存变化（切换 SKU / 行载入）时：三方案件数按比例缩放到新总数，维持恒等
+  watch(totalQty, t => {
+    const q = planQty.value
+    const sum = q.sell + q.liquid + q.dispose
+    if (sum <= 0) {
+      planQty.value = { sell: 0, liquid: 0, dispose: t }
+      return
+    }
+    const k = t / sum
+    const s = Math.round(q.sell * k)
+    const l = Math.round(q.liquid * k)
+    planQty.value = { sell: s, liquid: l, dispose: Math.max(0, t - s - l) }
+  })
+
+  /** 分布卡三行数据：行内显示方案总损益（件数×单件）、行下显示单件损益；total 仅在查表费就绪时有值 */
+  const distRows = computed(() => {
+    const unitOf = (k: PlanKey) => planUnits.value.find(p => p.key === k)!
+    const mk = (k: PlanKey, label: string, icon: string, color: string) => {
+      const u = unitOf(k)
+      const qty = planQty.value[k]
+      return { ...u, key: k, label, icon, color, qty, total: u.ready ? u.unit * qty : null }
+    }
+    return [
+      mk('sell', '方案 A · 售卖', 'mdi-cart-outline', 'primary'),
+      mk('liquid', '方案 B · 清算', 'mdi-chart-line', 'success'),
+      mk('dispose', '方案 C · 弃置', 'mdi-delete-outline', 'error'),
+    ]
+  })
+
+  const discount = ref<0.5 | 0.8>(0.5)
+  const commission = ref(15)
+  // FBA 配送费不再手填：按尺寸分段 + 计费重量查 utils/fbaFees 费率表
+  // （美国站 2026 非旺季基准价；计费重量预填 BI「单品毛重(g)」，可手改）
+  const billWeightG = ref(0)
+  const fbaTier = ref<FbaTier>('smallStd')
+  const tierOptions = FBA_TIER_OPTIONS
+  /** 表格/导出展示用的分段中文文案（fbaTier 本体是查表键，直接渲染会显示 smallStd） */
+  const tierLabel = computed(() => FBA_TIER_LABEL[fbaTier.value])
+  // 合同回收率（%）：FBA 清算回收可收回售价的比例，官方区间 5~10，可按实际合同调整
+  const recoverRate = ref(8)
+  const costUnit = ref(0)
+  const headFreight = ref(2)
+  const fxRate = ref(7.2)
+
+  // ===== 实时汇率（USD→CNY）：页面加载自动拉取，成功覆盖 fxRate，失败保留手填默认值 =====
+  const fxRateLoading = ref(false)
+  const fxRateError = ref(false)
+  const fxRateFetchedAt = ref('')
+
+  /** 主源：exchangerate-api 免费端点（每日更新，无需 key，CORS 开放） */
+  async function fetchUsdCny (): Promise<number> {
+    const r = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD')
+    if (!r.ok) throw new Error(`er-api http ${r.status}`)
+    const j = (await r.json()) as { rates?: Record<string, number> }
+    const v = Number(j?.rates?.CNY)
+    if (!Number.isFinite(v) || v <= 0) throw new Error('er-api bad payload')
+    return v
+  }
+
+  /** 备源：frankfurter（欧洲央行数据，无需 key） */
+  async function fetchUsdCnyBackup (): Promise<number> {
+    const r = await fetchWithTimeout('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CNY')
+    if (!r.ok) throw new Error(`frankfurter http ${r.status}`)
+    const j = (await r.json()) as { rates?: Record<string, number> }
+    const v = Number(j?.rates?.CNY)
+    if (!Number.isFinite(v) || v <= 0) throw new Error('frankfurter bad payload')
+    return v
+  }
+
+  /** 拉取实时汇率：主源失败自动切备源；拉到的值覆盖 fxRate 并记录更新时间 */
+  async function fetchFxRate (): Promise<void> {
+    fxRateLoading.value = true
+    fxRateError.value = false
+    try {
+      const v = await fetchUsdCny().catch(fetchUsdCnyBackup)
+      fxRate.value = Math.round(v * 10_000) / 10_000
+      fxRateFetchedAt.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    } catch {
+      fxRateError.value = true
+    } finally {
+      fxRateLoading.value = false
+    }
+  }
+
+  onMounted(fetchFxRate)
+
+  // ASP（平均售价）：BI 暂未同步后台 60 天实际成交均价，按页面口径预填当前售价（可手改）
+  const aspPrice = ref<number | null>(null)
+
+  // 成本推算值（总库存金额 ÷ 数量 ÷ 汇率，元 → 美元）
+  const autoCost = computed(() => {
+    if (!fxRate.value) return 0
+    return Math.round((amountTotal.value / totalQty.value / fxRate.value) * 100) / 100
+  })
+  const autoCostText = computed(() =>
+    totalQty.value > 0 && amountTotal.value > 0 ? `$ ${autoCost.value.toFixed(2)}` : '',
+  )
+  function adoptAutoCost () {
+    costUnit.value = autoCost.value
+  }
+
+  const discountText = computed(() => (discount.value === 0.5 ? '5 折' : '8 折'))
+  const otherDiscountText = computed(() => (discount.value === 0.5 ? '8 折' : '5 折'))
+
+  // ---------- 分布联动 ----------
+  const sellQty = computed(() => planQty.value.sell)
+  const liquidQty = computed(() => planQty.value.liquid)
+  const disposeQty = computed(() => planQty.value.dispose)
+  function clampQty (v: number): number {
+    if (!Number.isFinite(v)) return 0
+    return Math.min(totalQty.value, Math.max(0, Math.round(v)))
+  }
+
+  // ---------- 测算 ----------
+  // FBA 配送费查表（utils/fbaFees.ts 单源费率表）：标准件按成交价判价格列
+  // <$10 / $10–50 / >$50 —— 方案 A 用 售价×折扣，方案 B 用 ASP。
+  // 查不到（没填计费重量 / 超分段上限）按 0 计，并在参数区 tip 提示补参。
+  function feeOf (tier: FbaTier, weightG: number, dealPrice: number) {
+    return lookupFbaFee({ tier, weightG, band: bandOfPrice(dealPrice) })
+  }
+  const shipFeeSell = computed(() => feeOf(fbaTier.value, billWeightG.value, price.value * discount.value))
+  const shipFeeTip = computed(() =>
+    shipFeeSell.value
+      ? `查表 $ ${shipFeeSell.value.fee.toFixed(2)}（${shipFeeSell.value.source}）`
+      : '请填写计费重量或调整分段（重量预填自 BI 单品毛重）',
+  )
+
+  // 方案 A 链条分解项：折扣后单价、佣金额（供明细逐项展示，口径与 perSellNet 一致）
+  const priceAfterDiscount = computed(() => price.value * discount.value)
+  const commissionAmt = computed(() => (priceAfterDiscount.value * commission.value) / 100)
+
+  const perSellNet = computed(() =>
+    price.value * discount.value * (1 - commission.value / 100) - (shipFeeSell.value?.fee ?? 0),
+  )
+  const otherDiscountNet = computed(() => {
+    const d = discount.value === 0.5 ? 0.8 : 0.5
+    const fee = feeOf(fbaTier.value, billWeightG.value, price.value * d)?.fee ?? 0
+    return Math.round((price.value * d * (1 - commission.value / 100) - fee) * 100) / 100
+  })
+  const sellRevenue = computed(() => perSellNet.value * sellQty.value)
+  const sellCost = computed(() => (costUnit.value + headFreight.value) * sellQty.value)
+  const sellPnl = computed(() => sellRevenue.value - sellCost.value)
+
+  // ---------- 方案 B：清算回收——ASP × 合同回收率，扣清算佣金与清算处理费 ----------
+  const aspVal = computed(() => Math.max(0, aspPrice.value ?? 0))
+  const hasAsp = computed(() => aspVal.value > 0)
+  // 单件总回款 = ASP × 合同回收率（默认 8%，官方区间 5~10%，测算参数可调）
+  const liquidGross = computed(() => aspVal.value * (recoverRate.value / 100))
+  // 清算佣金 = 总回款 × 佣金率（默认 15%，与平台佣金共用同一可调参数）
+  const liquidCommission = computed(() => liquidGross.value * (commission.value / 100))
+  // 清算处理费：官方批量清货处理费表（标准件/大件两档，按计费重量查表，无价格档）
+  const liquidFee = computed(() => lookupLiquidationFee({ tier: fbaTier.value, weightG: billWeightG.value }))
+  // 查表来源提示：与「费用设置」页展示的批量清货费表同一份数据（美国站口径）
+  const liquidFeeTip = computed(() =>
+    liquidFee.value
+      ? `${liquidFee.value.source}`
+      : '请填写计费重量或调整分段（重量预填自 BI 单品毛重）',
+  )
+  // 单件净回款 = 总回款 − 清算佣金 − 清算处理费
+  const perLiquidNet = computed(() => liquidGross.value - liquidCommission.value - (liquidFee.value?.fee ?? 0))
+  const liquidRevenue = computed(() => perLiquidNet.value * liquidQty.value)
+  // 已投入成本（含头程）与净损益按方案 B 自己的件数计（不再与方案 A 同批）
+  const liquidCost = computed(() => (costUnit.value + headFreight.value) * liquidQty.value)
+  const liquidPnl = computed(() => liquidRevenue.value - liquidCost.value)
+  const liquidVsSell = computed(() => perLiquidNet.value - perSellNet.value)
+  // 弃置费：官方移除/弃置费表（按尺寸分段 + 计费重量查表，与「费用设置」页同一单源数据）
+  const removalFee = computed(() => lookupRemovalFee({ tier: fbaTier.value, weightG: billWeightG.value }))
+  const removalFeeTip = computed(() =>
+    removalFee.value ? `${removalFee.value.source}` : '请填写计费重量或调整分段（重量预填自 BI 单品毛重）',
+  )
+
+  /**
+   * 查表费用跳「费用设置」对应区块：anchor 对应页内 fee-anchor-{ship|liquid|removal}。
+   * 带上当前分段 / 计费重量，费用设置页可据此切 Tab 并高亮落在哪一行。
+   */
+  function goFeeSetting (anchor: 'ship' | 'liquid' | 'removal') {
+    router.push({
+      path: '/feeSettings',
+      query: {
+        anchor,
+        tier: fbaTier.value,
+        weightG: String(Math.round(billWeightG.value)),
+      },
+    })
+  }
+  // FBA 弃置亏损 = 单件成本 + 单件头程 + 弃置费（查表）
+  const perDisposeLoss = computed(() => costUnit.value + headFreight.value + (removalFee.value?.fee ?? 0))
+  const disposeLoss = computed(() => perDisposeLoss.value * disposeQty.value)
+
+  const totalPnl = computed(() => sellPnl.value + liquidPnl.value - disposeLoss.value)
+
+  // ---------- 三方案最优组合求解（ASP 固定为当前售价，不做调价优化） ----------
+  // 单件损益三方案走核心实现（utils/lossCalcCore，与审批详情「打开即测」同一份公式）：
+  // ready 标记该方案的查表费是否已取到（计费重量未填时费表查不出，该方案不参与求解）。
+  const planUnits = computed(() =>
+    planUnitPnls({
+      price: price.value,
+      discount: discount.value,
+      commission: commission.value,
+      costUnit: costUnit.value,
+      headFreight: headFreight.value,
+      billWeightG: billWeightG.value,
+      fbaTier: fbaTier.value,
+      recoverRate: recoverRate.value,
+      fxRate: fxRate.value,
+      aspPrice: aspPrice.value,
+    }),
+  )
+
+  /**
+   * 最优解：ASP 固定时各方案单件损益恒定、且无数量上限约束，
+   * 线性规划的角点解 = 全部库存给单件损益最高的方案；
+   * 多方案并列（±0.5 分容差）时任意组合等价——这就是「几个方案一起」的混合情形。
+   * 求解口径（price/库存 guard、并列容差）同样在核心里，与审批详情一致。
+   */
+  const bestPlan = computed(() => pickBestPlan(planUnits.value, totalQty.value, price.value))
+
+  /** 一键应用：把全部库存切到指定方案 */
+  function applyBestPlan (key: PlanKey) {
+    planQty.value = { sell: 0, liquid: 0, dispose: 0 }
+    planQty.value[key] = totalQty.value
+  }
+
+  // ---------- 费用明细表（方案 A 两档 + B/C 分项，可导出 Excel） ----------
+  // 公式单源 lossCalcCore：sellVariants 摆 5 折 / 8 折两档对比（「利润/单」列即两档比较依据），
+  // planFeeDetails 取 B 清算 / C 弃置；件数随左侧处置分布联动——当前折扣档承接方案 A 的件数
+  // （另一档 0 件）、B / C 各自承接；合计 = 单件 × 件数（费表缺失的分项显示「—」）。
+  // 与审批详情页（打开即测）同一份公式，改口径只动 lossCalcCore。
+
+  /** 当前页面参数 → 核心公式入参（明细表实时口径，跟随上方参数区与左侧分布） */
+  const lcBase = computed<LossCalcParams>(() => ({
     price: price.value,
     discount: discount.value,
     commission: commission.value,
@@ -955,309 +1124,274 @@ const planUnits = computed(() =>
     recoverRate: recoverRate.value,
     fxRate: fxRate.value,
     aspPrice: aspPrice.value,
-  }),
-)
-
-/**
- * 最优解：ASP 固定时各方案单件损益恒定、且无数量上限约束，
- * 线性规划的角点解 = 全部库存给单件损益最高的方案；
- * 多方案并列（±0.5 分容差）时任意组合等价——这就是「几个方案一起」的混合情形。
- * 求解口径（price/库存 guard、并列容差）同样在核心里，与审批详情一致。
- */
-const bestPlan = computed(() => pickBestPlan(planUnits.value, totalQty.value, price.value))
-
-/** 一键应用：把全部库存切到指定方案 */
-function applyBestPlan(key: PlanKey) {
-  planQty.value = { sell: 0, liquid: 0, dispose: 0 }
-  planQty.value[key] = totalQty.value
-}
-
-// ---------- 费用明细表（方案 A 两档 + B/C 分项，可导出 Excel） ----------
-// 公式单源 lossCalcCore：sellVariants 摆 5 折 / 8 折两档对比（「利润/单」列即两档比较依据），
-// planFeeDetails 取 B 清算 / C 弃置；件数随左侧处置分布联动——当前折扣档承接方案 A 的件数
-// （另一档 0 件）、B / C 各自承接；合计 = 单件 × 件数（费表缺失的分项显示「—」）。
-// 与审批详情页（打开即测）同一份公式，改口径只动 lossCalcCore。
-
-/** 当前页面参数 → 核心公式入参（明细表实时口径，跟随上方参数区与左侧分布） */
-const lcBase = computed<LossCalcParams>(() => ({
-  price: price.value,
-  discount: discount.value,
-  commission: commission.value,
-  costUnit: costUnit.value,
-  headFreight: headFreight.value,
-  billWeightG: billWeightG.value,
-  fbaTier: fbaTier.value,
-  recoverRate: recoverRate.value,
-  fxRate: fxRate.value,
-  aspPrice: aspPrice.value,
-}))
-
-interface LcDetailGroup {
-  key: string
-  /** 方案 A 的折扣档（B/C 为 null） */
-  discount: number | null
-  label: string
-  /** Excel 列前缀：A·5折 / A·8折 / B / C */
-  tag: string
-  ready: boolean
-  unit: number | null
-  items: PlanFeeItem[]
-  qty: number
-  total: number | null
-}
-
-const detailRows = computed<LcDetailGroup[]>(() => {
-  const base = lcBase.value
-  const groups: LcDetailGroup[] = sellVariants(base).map(v => ({
-    key: `sell@${v.discount}`,
-    discount: v.discount,
-    label: `方案 A · ${discountTextOf(v.discount)}售卖`,
-    tag: `A·${discountTextOf(v.discount)}`,
-    ready: v.detail.ready,
-    unit: v.detail.ready ? v.detail.unit : null,
-    items: v.detail.items,
-    qty: 0,
-    total: null,
   }))
-  for (const d of planFeeDetails(base).slice(1)) {
-    groups.push({
-      key: d.key,
-      discount: null,
-      label: d.label,
-      tag: d.key === 'liquid' ? 'B' : 'C',
-      ready: d.ready,
-      unit: d.ready ? d.unit : null,
-      items: d.items,
+
+  interface LcDetailGroup {
+    key: string
+    /** 方案 A 的折扣档（B/C 为 null） */
+    discount: number | null
+    label: string
+    /** Excel 列前缀：A·5折 / A·8折 / B / C */
+    tag: string
+    ready: boolean
+    unit: number | null
+    items: PlanFeeItem[]
+    qty: number
+    total: number | null
+  }
+
+  const detailRows = computed<LcDetailGroup[]>(() => {
+    const base = lcBase.value
+    const groups: LcDetailGroup[] = sellVariants(base).map(v => ({
+      key: `sell@${v.discount}`,
+      discount: v.discount,
+      label: `方案 A · ${discountTextOf(v.discount)}售卖`,
+      tag: `A·${discountTextOf(v.discount)}`,
+      ready: v.detail.ready,
+      unit: v.detail.ready ? v.detail.unit : null,
+      items: v.detail.items,
       qty: 0,
       total: null,
+    }))
+    for (const d of planFeeDetails(base).slice(1)) {
+      groups.push({
+        key: d.key,
+        discount: null,
+        label: d.label,
+        tag: d.key === 'liquid' ? 'B' : 'C',
+        ready: d.ready,
+        unit: d.ready ? d.unit : null,
+        items: d.items,
+        qty: 0,
+        total: null,
+      })
+    }
+    // 件数分配：当前折扣档承接方案 A 的件数（sellVariants 里含另一档，置 0），
+    // B 清算 / C 弃置各自承接自己的件数；合计 = 单件 × 件数
+    return groups.map(g => {
+      let qty = 0
+      if (g.discount != null) qty = Math.abs(g.discount - discount.value) < 1e-9 ? planQty.value.sell : 0
+      else if (g.key === 'liquid') qty = planQty.value.liquid
+      else if (g.key === 'dispose') qty = planQty.value.dispose
+      return { ...g, qty, total: g.ready && g.unit != null ? round2(g.unit * qty) : null }
+    })
+  })
+
+  /** 导出费用明细 Excel（列结构与页面表格一致，金额保留两位小数、不带货币符，便于再计算） */
+  function exportDetail () {
+    const row: Record<string, unknown> = {
+      sku: skuText.value,
+      tier: FBA_TIER_LABEL[fbaTier.value],
+      weightG: billWeightG.value,
+      qty: totalQty.value,
+      price: round2(price.value),
+      costUnit: round2(costUnit.value),
+      headFreight: round2(headFreight.value),
+    }
+    const cols: { title: string, key: string, width?: number }[] = [
+      { title: 'SKU', key: 'sku', width: 130 },
+      { title: '尺寸', key: 'tier', width: 60 },
+      { title: '重量(g)', key: 'weightG', width: 70 },
+      { title: '数量', key: 'qty', width: 60 },
+      { title: '售价', key: 'price', width: 80 },
+      { title: '采购/单', key: 'costUnit', width: 80 },
+      { title: '头程/单', key: 'headFreight', width: 80 },
+    ]
+    for (const d of detailRows.value) {
+      const tag = d.tag
+      for (const it of d.items) {
+        const k = `${d.key}_${it.label}`
+        row[k] = it.value == null ? '' : round2(it.value)
+        cols.push({ title: `${tag}·${it.label}`, key: k, width: 90 })
+      }
+      row[`${d.key}_unit`] = d.unit == null ? '' : round2(d.unit)
+      cols.push({ title: `${tag}·利润/单`, key: `${d.key}_unit`, width: 90 })
+      row[`${d.key}_qty`] = d.qty
+      cols.push({ title: `${tag}·件数`, key: `${d.key}_qty`, width: 70 })
+      row[`${d.key}_total`] = d.total == null ? '' : round2(d.total)
+      cols.push({ title: `${tag}·合计损益`, key: `${d.key}_total`, width: 100 })
+    }
+    void exportExcel([row], `损耗测算明细-${skuText.value || '测算'}`, cols)
+  }
+
+  // ---------- 格式化 ----------
+  function fmt (n: number): string {
+    return (Math.round(n * 100) / 100).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     })
   }
-  // 件数分配：当前折扣档承接方案 A 的件数（sellVariants 里含另一档，置 0），
-  // B 清算 / C 弃置各自承接自己的件数；合计 = 单件 × 件数
-  return groups.map(g => {
-    let qty = 0
-    if (g.discount != null) qty = Math.abs(g.discount - discount.value) < 1e-9 ? planQty.value.sell : 0
-    else if (g.key === 'liquid') qty = planQty.value.liquid
-    else if (g.key === 'dispose') qty = planQty.value.dispose
-    return { ...g, qty, total: g.ready && g.unit != null ? round2(g.unit * qty) : null }
-  })
-})
-
-/** 导出费用明细 Excel（列结构与页面表格一致，金额保留两位小数、不带货币符，便于再计算） */
-function exportDetail() {
-  const row: Record<string, unknown> = {
-    sku: skuText.value,
-    tier: FBA_TIER_LABEL[fbaTier.value],
-    weightG: billWeightG.value,
-    qty: totalQty.value,
-    price: round2(price.value),
-    costUnit: round2(costUnit.value),
-    headFreight: round2(headFreight.value),
+  /** USD 金额：保留显式正负号，颜色只作辅助 */
+  function usd (n: number): string {
+    return `$ ${fmt(n)}`
   }
-  const cols: { title: string, key: string, width?: number }[] = [
-    { title: 'SKU', key: 'sku', width: 130 },
-    { title: '尺寸', key: 'tier', width: 60 },
-    { title: '重量(g)', key: 'weightG', width: 70 },
-    { title: '数量', key: 'qty', width: 60 },
-    { title: '售价', key: 'price', width: 80 },
-    { title: '采购/单', key: 'costUnit', width: 80 },
-    { title: '头程/单', key: 'headFreight', width: 80 },
-  ]
-  for (const d of detailRows.value) {
-    const tag = d.tag
-    for (const it of d.items) {
-      const k = `${d.key}_${it.label}`
-      row[k] = it.value == null ? '' : round2(it.value)
-      cols.push({ title: `${tag}·${it.label}`, key: k, width: 90 })
-    }
-    row[`${d.key}_unit`] = d.unit == null ? '' : round2(d.unit)
-    cols.push({ title: `${tag}·利润/单`, key: `${d.key}_unit`, width: 90 })
-    row[`${d.key}_qty`] = d.qty
-    cols.push({ title: `${tag}·件数`, key: `${d.key}_qty`, width: 70 })
-    row[`${d.key}_total`] = d.total == null ? '' : round2(d.total)
-    cols.push({ title: `${tag}·合计损益`, key: `${d.key}_total`, width: 100 })
+  function usdSigned (n: number): string {
+    if (n === 0) return '$ 0.00'
+    const sign = n > 0 ? '+' : '−'
+    return `${sign} $ ${fmt(Math.abs(n))}`
   }
-  void exportExcel([row], `损耗测算明细-${skuText.value || '测算'}`, cols)
-}
-
-// ---------- 格式化 ----------
-function fmt(n: number): string {
-  return (Math.round(n * 100) / 100).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-}
-/** USD 金额：保留显式正负号，颜色只作辅助 */
-function usd(n: number): string {
-  return `$ ${fmt(n)}`
-}
-function usdSigned(n: number): string {
-  if (n === 0) return '$ 0.00'
-  const sign = n > 0 ? '+' : '−'
-  return `${sign} $ ${fmt(Math.abs(n))}`
-}
-/** 人民币展示：按当前汇率把 USD 折算成 ¥，同样保留显式正负号 */
-function cny(n: number): string {
-  return `¥ ${fmt(n * fxRate.value)}`
-}
-function cnySigned(n: number): string {
-  const v = n * fxRate.value
-  if (v === 0) return '¥ 0.00'
-  const sign = v > 0 ? '+' : '−'
-  return `${sign} ¥ ${fmt(Math.abs(v))}`
-}
-function pnlClass(n: number): string {
-  if (n > 0) return 'text-success'
-  if (n < 0) return 'text-error'
-  return ''
-}
-
-function resetParams() {
-  commission.value = 15
-  // 配送费查表入参回到 BI 毛重 + 按重量推断的分段（不再有手填的固定 $6）
-  billWeightG.value = Math.max(0, Math.round(numOf(row.value?.['单品毛重(g)'])))
-  fbaTier.value = inferTier(billWeightG.value)
-  recoverRate.value = 8
-  headFreight.value = 2
-  fxRate.value = 7.2
-  discount.value = 0.5
-  costUnit.value = autoCost.value
-  // ASP 默认口径 = 当前售价
-  aspPrice.value = price.value > 0 ? price.value : null
-}
-
-// ---------- 取数 ----------
-async function load() {
-  const id = String(route.query.id ?? '').trim()
-  if (!id) {
-    errorMsg.value = '缺少产品行参数（请从任务列表的「测算」按钮进入）'
-    return
+  /** 人民币展示：按当前汇率把 USD 折算成 ¥，同样保留显式正负号 */
+  function cny (n: number): string {
+    return `¥ ${fmt(n * fxRate.value)}`
   }
-  loading.value = true
-  errorMsg.value = ''
-  try {
-    row.value = await fetchBiRowById(id)
-    if (!row.value) errorMsg.value = '未找到该产品行（可能已被删除或数据已同步更新）'
-  } catch {
-    row.value = null
-    errorMsg.value = '加载产品数据失败，请稍后重试'
-  } finally {
-    loading.value = false
+  function cnySigned (n: number): string {
+    const v = n * fxRate.value
+    if (v === 0) return '¥ 0.00'
+    const sign = v > 0 ? '+' : '−'
+    return `${sign} ¥ ${fmt(Math.abs(v))}`
   }
-  if (row.value) {
-    setQty('sell', totalQty.value)
-    costUnit.value = autoCost.value
-    // 配送费查表入参预填：计费重量取 BI「单品毛重(g)」（单件毛重 ≈ 计费重，可手改），
-    // 分段按重量推断（≤453.6g 小标准件 / ≤9071.8g 大标准件 / 其余小号大件，可手选）
-    const g = numOf(row.value['单品毛重(g)'])
-    if (g > 0) billWeightG.value = Math.round(g)
+  function pnlClass (n: number): string {
+    if (n > 0) return 'text-success'
+    if (n < 0) return 'text-error'
+    return ''
+  }
+
+  function resetParams () {
+    commission.value = 15
+    // 配送费查表入参回到 BI 毛重 + 按重量推断的分段（不再有手填的固定 $6）
+    billWeightG.value = Math.max(0, Math.round(numOf(row.value?.['单品毛重(g)'])))
     fbaTier.value = inferTier(billWeightG.value)
-    // ASP 预填当前售价（方案 B 口径即当前售价，可手改）
-    if (price.value > 0) aspPrice.value = price.value
-    // 同 SKU 全部库存记录异步加载（不拦主视图；完成后再按合计口径重置分布与推算成本）
-    void loadStock(String(row.value.component_id ?? ''), skuText.value)
+    recoverRate.value = 8
+    headFreight.value = 2
+    fxRate.value = 7.2
+    discount.value = 0.5
+    costUnit.value = autoCost.value
+    // ASP 默认口径 = 当前售价
+    aspPrice.value = price.value > 0 ? price.value : null
   }
-}
-watch(() => route.query.id, () => {
-  void load()
-}, { immediate: true })
 
-// ---------- 回写审批单 ----------
-// 把当前测算结论按 relation（bi_rows id）写回关联审批单的 loss_calc 字段，
-// 详情页（ApprovalDetailView）在单据信息下面、审批内容之前展示。
-const writingBack = ref(false)
-const writeBackMsg = ref('')
-const writeBackWarn = ref(false)
-/** 每张失败单的订单号与原因，结束后在工具栏下方列出 */
-const writeBackFailures = ref<{ id: string, reason: string }[]>([])
-
-function round2(n: number): number {
-  return Math.round(n * 100) / 100
-}
-
-/** 当前测算结论的落库形态（可反复覆盖，审批单只保留最新一次） */
-const lossCalcSnapshot = computed<LossCalcSnapshot>(() => ({
-  version: 1,
-  at: new Date().toISOString(),
-  sku: skuText.value,
-  name: nameText.value,
-  totalQty: totalQty.value,
-  totalPnl: round2(totalPnl.value),
-  best: bestPlan.value
-    ? { label: bestPlan.value.winner.label, total: round2(bestPlan.value.total) }
-    : null,
-  plans: distRows.value.map(r => ({
-    key: r.key,
-    label: r.label,
-    qty: r.qty,
-    unit: r.ready ? round2(r.unit) : null,
-    total: r.total == null ? null : round2(r.total),
-  })),
-  params: {
-    price: round2(price.value),
-    discount: discount.value,
-    // 方案 A 参与求解采用的折扣档（本页按手动选档单档口径求解），
-    // 详情页费用明细按它分配件数
-    sellDiscount: discount.value,
-    commission: commission.value,
-    costUnit: round2(costUnit.value),
-    headFreight: round2(headFreight.value),
-    billWeightG: billWeightG.value,
-    fbaTier: fbaTier.value,
-    recoverRate: recoverRate.value,
-    fxRate: fxRate.value,
-    aspPrice: aspVal.value,
-  },
-}))
-
-async function writeBackToOrders() {
-  const rowId = String(route.query.id ?? '').trim()
-  if (!rowId || writingBack.value) return
-  writingBack.value = true
-  writeBackMsg.value = ''
-  writeBackFailures.value = []
-  try {
-    const orders = await getOrdersByRow(rowId)
-    if (orders.length === 0) {
-      writeBackWarn.value = true
-      writeBackMsg.value = '该产品没有关联的审批单，无法回写'
+  // ---------- 取数 ----------
+  async function load () {
+    const id = String(route.query.id ?? '').trim()
+    if (!id) {
+      errorMsg.value = '缺少产品行参数（请从任务列表的「测算」按钮进入）'
       return
     }
-    const snap = lossCalcSnapshot.value
-    let processed = 0
-    const results = await Promise.allSettled(
-      orders.map(o => updateApprovalOrder(o.id, { loss_calc: snap }).finally(() => {
-        processed++
-        // 并发回写也要看得到进度：每完成一张就报一次「已处理 n/总 m」
-        writeBackMsg.value = `回写中：已处理 ${processed}/${orders.length}`
-      })),
-    )
-    for (const [i, r] of results.entries()) {
-      if (r.status === 'rejected') {
-        writeBackFailures.value.push({
-          id: String(orders[i]!.id),
-          reason: errorMessage(r.reason),
-        })
-      }
+    loading.value = true
+    errorMsg.value = ''
+    try {
+      row.value = await fetchBiRowById(id)
+      if (!row.value) errorMsg.value = '未找到该产品行（可能已被删除或数据已同步更新）'
+    } catch {
+      row.value = null
+      errorMsg.value = '加载产品数据失败，请稍后重试'
+    } finally {
+      loading.value = false
     }
-    const ok = results.filter(r => r.status === 'fulfilled').length
-    const fail = results.length - ok
-    writeBackWarn.value = fail > 0
-    writeBackMsg.value = fail > 0
-      ? `回写完成：成功 ${ok} 张，失败 ${fail} 张（失败明细见下方）`
-      : `已回写 ${ok} 张审批单`
-  } catch (error) {
-    writeBackWarn.value = true
-    writeBackMsg.value = `回写失败：${errorMessage(error)}`
-  } finally {
-    writingBack.value = false
+    if (row.value) {
+      setQty('sell', totalQty.value)
+      costUnit.value = autoCost.value
+      // 配送费查表入参预填：计费重量取 BI「单品毛重(g)」（单件毛重 ≈ 计费重，可手改），
+      // 分段按重量推断（≤453.6g 小标准件 / ≤9071.8g 大标准件 / 其余小号大件，可手选）
+      const g = numOf(row.value['单品毛重(g)'])
+      if (g > 0) billWeightG.value = Math.round(g)
+      fbaTier.value = inferTier(billWeightG.value)
+      // ASP 预填当前售价（方案 B 口径即当前售价，可手改）
+      if (price.value > 0) aspPrice.value = price.value
+      // 同 SKU 全部库存记录异步加载（不拦主视图；完成后再按合计口径重置分布与推算成本）
+      void loadStock(String(row.value.component_id ?? ''), skuText.value)
+    }
   }
-}
+  watch(() => route.query.id, () => {
+    void load()
+  }, { immediate: true })
 
-function goBack() {
-  if (window.history.length > 1) router.back()
-  else router.push('/workStream')
-}
+  // ---------- 回写审批单 ----------
+  // 把当前测算结论按 relation（bi_rows id）写回关联审批单的 loss_calc 字段，
+  // 详情页（ApprovalDetailView）在单据信息下面、审批内容之前展示。
+  const writingBack = ref(false)
+  const writeBackMsg = ref('')
+  const writeBackWarn = ref(false)
+  /** 每张失败单的订单号与原因，结束后在工具栏下方列出 */
+  const writeBackFailures = ref<{ id: string, reason: string }[]>([])
+
+  function round2 (n: number): number {
+    return Math.round(n * 100) / 100
+  }
+
+  /** 当前测算结论的落库形态（可反复覆盖，审批单只保留最新一次） */
+  const lossCalcSnapshot = computed<LossCalcSnapshot>(() => ({
+    version: 1,
+    at: new Date().toISOString(),
+    sku: skuText.value,
+    name: nameText.value,
+    totalQty: totalQty.value,
+    totalPnl: round2(totalPnl.value),
+    best: bestPlan.value
+      ? { label: bestPlan.value.winner.label, total: round2(bestPlan.value.total) }
+      : null,
+    plans: distRows.value.map(r => ({
+      key: r.key,
+      label: r.label,
+      qty: r.qty,
+      unit: r.ready ? round2(r.unit) : null,
+      total: r.total == null ? null : round2(r.total),
+    })),
+    params: {
+      price: round2(price.value),
+      discount: discount.value,
+      // 方案 A 参与求解采用的折扣档（本页按手动选档单档口径求解），
+      // 详情页费用明细按它分配件数
+      sellDiscount: discount.value,
+      commission: commission.value,
+      costUnit: round2(costUnit.value),
+      headFreight: round2(headFreight.value),
+      billWeightG: billWeightG.value,
+      fbaTier: fbaTier.value,
+      recoverRate: recoverRate.value,
+      fxRate: fxRate.value,
+      aspPrice: aspVal.value,
+    },
+  }))
+
+  async function writeBackToOrders () {
+    const rowId = String(route.query.id ?? '').trim()
+    if (!rowId || writingBack.value) return
+    writingBack.value = true
+    writeBackMsg.value = ''
+    writeBackFailures.value = []
+    try {
+      const orders = await getOrdersByRow(rowId)
+      if (orders.length === 0) {
+        writeBackWarn.value = true
+        writeBackMsg.value = '该产品没有关联的审批单，无法回写'
+        return
+      }
+      const snap = lossCalcSnapshot.value
+      let processed = 0
+      const results = await Promise.allSettled(
+        orders.map(o => updateApprovalOrder(o.id, { loss_calc: snap }).finally(() => {
+          processed++
+          // 并发回写也要看得到进度：每完成一张就报一次「已处理 n/总 m」
+          writeBackMsg.value = `回写中：已处理 ${processed}/${orders.length}`
+        })),
+      )
+      for (const [i, r] of results.entries()) {
+        if (r.status === 'rejected') {
+          writeBackFailures.value.push({
+            id: String(orders[i]!.id),
+            reason: errorMessage(r.reason),
+          })
+        }
+      }
+      const ok = results.filter(r => r.status === 'fulfilled').length
+      const fail = results.length - ok
+      writeBackWarn.value = fail > 0
+      writeBackMsg.value = fail > 0
+        ? `回写完成：成功 ${ok} 张，失败 ${fail} 张（失败明细见下方）`
+        : `已回写 ${ok} 张审批单`
+    } catch (error) {
+      writeBackWarn.value = true
+      writeBackMsg.value = `回写失败：${errorMessage(error)}`
+    } finally {
+      writingBack.value = false
+    }
+  }
+
+  function goBack () {
+    if (window.history.length > 1) router.back()
+    else router.push('/workStream')
+  }
 </script>
 
 <style scoped lang="scss">

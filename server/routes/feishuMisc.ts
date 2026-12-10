@@ -1,10 +1,10 @@
-import { errorMessage } from '../../src/utils/errorMessage'
-import { fetchWithTimeout } from '../../src/utils/fetchTimeout'
+import type { Route } from '../router'
 import http from 'node:http'
 import https from 'node:https'
+import { errorMessage } from '../../src/utils/errorMessage'
+import { fetchWithTimeout } from '../../src/utils/fetchTimeout'
 import { json, readBody } from '../http'
 import { client } from '../larkApi'
-import type { Route } from '../router'
 
 /*
  * 飞书杂项路由：一言代理 / 头像代理 / 发送卡片消息。

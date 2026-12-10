@@ -8,7 +8,13 @@
       title="说明文档"
     >
       <template #actions>
-        <v-btn color="primary" prepend-icon="mdi-plus" size="small" variant="flat" @click="goAdd">新增文档</v-btn>
+        <v-btn
+          color="primary"
+          prepend-icon="mdi-plus"
+          size="small"
+          variant="flat"
+          @click="goAdd"
+        >新增文档</v-btn>
       </template>
     </PageHeader>
 
@@ -16,12 +22,19 @@
       <!-- 读取中：顶部细进度条（表格类页面的 :loading 同一口径，卡片列表没有 loading prop） -->
       <v-progress-linear v-if="loading" class="mb-2" color="primary" indeterminate />
 
-      <v-card v-for="item in data" :key="item.id" class="card-border p-1" max-width="400" min-width="300"
-        variant="flat">
+      <v-card
+        v-for="item in data"
+        :key="item.id"
+        class="card-border p-1"
+        width="300"
+        height="150"
+        variant="flat"
+      >
         <v-card-title class="text-[13px] d-flex align-center gap-2">
           <div class="card-border p-1 rounded-2">
             <v-icon color="primary" size="25">mdi-podium-silver</v-icon>
           </div>
+
           <div class="d-flex flex-col gap-0.5">
             <span>{{ item.title }}</span>
             <span class="text-[11px] ig-faint">{{ formatDate(item.created) }}</span>
@@ -31,8 +44,9 @@
           <v-icon>mdi-dots-vertical</v-icon>
         </v-card-title>
 
-        <v-card-text>
-          <div class="text-[12px] ig-faint h-[30px] overflow-hidden">{{ item.subscribe }}</div>
+        <v-card-text class="h-10">
+          <!-- 摘要最多两行，超出省略号（与任务/数据页产品名称列同一套 line-clamp 口径） -->
+          <div class="text-[12px] ig-faint subscribe-2">{{ item.subscribe }}</div>
         </v-card-text>
 
         <v-divider />
@@ -96,93 +110,105 @@
 </template>
 
 <script setup lang="ts">
-import PageHeader from '@/components/PageHeader.vue'
-import { useAppStore } from '@/stores/app'
-import { deleteDocument, type DocumentModel, getDocument } from '@/utils/collection'
-import { errorMessage } from '@/utils/errorMessage'
-import { formatDate } from '@/utils/utils'
+  import PageHeader from '@/components/PageHeader.vue'
+  import { useAppStore } from '@/stores/app'
+  import { deleteDocument, type DocumentModel, getDocument } from '@/utils/collection'
+  import { errorMessage } from '@/utils/errorMessage'
+  import { formatDate } from '@/utils/utils'
 
-const router = useRouter()
-const appStore = useAppStore()
-const data = ref<DocumentModel[]>([])
-const loading = ref(false)
-/** 读取失败原因（非空时空态显示「加载失败，点击重试」，不再误报"还没有文档"） */
-const fetchError = ref('')
-const deleting = ref(false)
-/** 待删除的那一篇（确认弹窗里显示标题，也保证"删的就是点的那篇"） */
-const pending = ref<DocumentModel | null>(null)
-const confirmDelete = ref(false)
+  const router = useRouter()
+  const appStore = useAppStore()
+  const data = ref<DocumentModel[]>([])
+  const loading = ref(false)
+  /** 读取失败原因（非空时空态显示「加载失败，点击重试」，不再误报"还没有文档"） */
+  const fetchError = ref('')
+  const deleting = ref(false)
+  /** 待删除的那一篇（确认弹窗里显示标题，也保证"删的就是点的那篇"） */
+  const pending = ref<DocumentModel | null>(null)
+  const confirmDelete = ref(false)
 
-async function getDates() {
-  loading.value = true
-  fetchError.value = ''
-  try {
-    data.value = (await getDocument()) ?? []
-  } catch (error) {
-    fetchError.value = errorMessage(error, '加载失败，请稍后重试')
-  } finally {
-    loading.value = false
+  async function getDates () {
+    loading.value = true
+    fetchError.value = ''
+    try {
+      data.value = (await getDocument()) ?? []
+    } catch (error) {
+      fetchError.value = errorMessage(error, '加载失败，请稍后重试')
+    } finally {
+      loading.value = false
+    }
   }
-}
 
-function goAdd() {
-  router.push('/editRule')
-}
-onMounted(() => {
-  void getDates()
-})
-
-/**
- * 详情：把这一篇的 id 带过去。
- *
- * 以前是 `router.push('/logic')`（不带 id），而 /logic 读的是列表第一条 ——
- * 于是"点哪一篇都打开同一篇"，标题对不上内容。
- */
-function goDetail(item: DocumentModel) {
-  router.push({
-    path: '/logic',
-    query: {
-      id: item.id,
-    },
+  function goAdd () {
+    router.push('/editRule')
+  }
+  onMounted(() => {
+    void getDates()
   })
-}
 
-/** 删除第一步：先把要删的那篇记下来、弹确认 */
-function askDelete(item: DocumentModel) {
-  pending.value = item
-  confirmDelete.value = true
-}
-
-/**
- * 删除第二步：真删 + 刷新列表。
- *
- * `deleteDocument` 返回 `{ code, message }`（与 deleteApproval 同一口径）：
- * 失败时**不能**当成删成功 —— 提示失败原因并保留列表，否则用户只会看到"删了还在"。
- */
-async function runDelete() {
-  const item = pending.value
-  if (!item) {
-    return
+  /**
+   * 详情：把这一篇的 id 带过去。
+   *
+   * 以前是 `router.push('/logic')`（不带 id），而 /logic 读的是列表第一条 ——
+   * 于是"点哪一篇都打开同一篇"，标题对不上内容。
+   */
+  function goDetail (item: DocumentModel) {
+    router.push({
+      path: '/logic',
+      query: {
+        id: item.id,
+      },
+    })
   }
-  deleting.value = true
-  try {
-    const res = await deleteDocument(item.id)
-    if (res.code !== 0) {
-      appStore.notify(res.message, 'error')
+
+  /** 删除第一步：先把要删的那篇记下来、弹确认 */
+  function askDelete (item: DocumentModel) {
+    pending.value = item
+    confirmDelete.value = true
+  }
+
+  /**
+   * 删除第二步：真删 + 刷新列表。
+   *
+   * `deleteDocument` 返回 `{ code, message }`（与 deleteApproval 同一口径）：
+   * 失败时**不能**当成删成功 —— 提示失败原因并保留列表，否则用户只会看到"删了还在"。
+   */
+  async function runDelete () {
+    const item = pending.value
+    if (!item) {
       return
     }
-    confirmDelete.value = false
-    pending.value = null
-    appStore.notify('文档已删除', 'success')
-    await getDates()
-  } finally {
-    deleting.value = false
+    deleting.value = true
+    try {
+      const res = await deleteDocument(item.id)
+      if (res.code !== 0) {
+        appStore.notify(res.message, 'error')
+        return
+      }
+      confirmDelete.value = false
+      pending.value = null
+      appStore.notify('文档已删除', 'success')
+      await getDates()
+    } finally {
+      deleting.value = false
+    }
   }
-}
 </script>
 
 <style lang="scss" scoped>
 .ig-faint {
   color: var(--ig-text-faint);
+}
+
+/* —— 摘要：最多两行省略（超出部分裁掉并显示 …，与任务/数据页产品名称列同一套写法） —— */
+.subscribe-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  word-break: break-all;
+  min-width: 0;
 }
 </style>

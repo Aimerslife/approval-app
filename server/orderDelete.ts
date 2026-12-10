@@ -1,9 +1,9 @@
-import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 // 审批单状态（0 进行中 / 1 通过 / 2 驳回）：与前端**共用同一份**常量，
 // 免得这里写死一个 0 之后，那边改了语义两边对不上（这个文件没有任何运行时依赖，服务端引它不拖前端代码）
 import { APPROVAL_STATUS } from '../src/types/approval'
-import './env'
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 import { type AdminCaller, adminToken, assertSuperAdmin, PB_URL } from './pbAdmin'
+import './env'
 
 /**
  * 「删除审批单」——**只有超级管理员**能调，删的是**整条单**：`approval_chain` 记录

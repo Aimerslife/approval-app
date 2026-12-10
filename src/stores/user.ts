@@ -110,6 +110,7 @@ export interface UserPreferences {
   /** 责任审批页产品行内列的排列顺序（字段 key 数组）。没重排过是空数组，读取侧回落默认顺序 */
   sjGoodsOrder?: string[]
   /** 预留：以后新增偏好类型直接加字段，读取侧做好兜底即可 */
+  // eslint-disable-next-line @typescript-eslint/member-ordering -- 索引签名放最后：上面按功能分组写说明，插到开头会打断
   [key: string]: unknown
 }
 

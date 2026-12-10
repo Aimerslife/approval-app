@@ -1,14 +1,14 @@
-// env 的加载由 server/config.ts 负责（它自己 import './env'），这里不必再引一次
-import { adminToken, PB_URL } from '../server/pbAdmin'
-import { config } from '../server/config'
 import type {
-  ApprovalFlow,
   ApprovalChainItem,
+  ApprovalFlow,
   BranchTerminalMap,
   FlowContext,
   FlowGraph,
   NodeDecision,
 } from '../src/types/approval'
+import { config } from '../server/config'
+// env 的加载由 server/config.ts 负责（它自己 import './env'），这里不必再引一次
+import { adminToken, PB_URL } from '../server/pbAdmin'
 import { APPROVAL_STATUS, branchTerminalMapOf, mainOf, rebuildChain } from '../src/types/approval'
 import { flowContextOfOrder } from '../src/utils/approvalFlow'
 
@@ -72,9 +72,9 @@ interface PbOrder {
 }
 
 /** 每张单的诊断结论 */
-type Verdict =
-  | { kind: 'fix', target: number, why: string }
-  | { kind: 'keep', why: string }
+type Verdict
+  = | { kind: 'fix', target: number, why: string }
+    | { kind: 'keep', why: string }
 
 /** 分页拉取全部进行中的单（不带 fields：chain 快照整个要拿回来重演流程） */
 async function fetchPending (token: string): Promise<PbOrder[]> {
@@ -112,7 +112,7 @@ async function patchStatus (id: string, status: number, token: string): Promise<
     new URL(`/api/collections/approval_chain/records/${encodeURIComponent(id)}`, PB_URL).toString(),
     {
       method: 'PATCH',
-      headers: { Authorization: token, 'Content-Type': 'application/json' },
+      headers: { 'Authorization': token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
     },
   )
@@ -249,7 +249,7 @@ async function main (): Promise<void> {
   }
 }
 
-main().catch((error) => {
+main().catch(error => {
   console.error('订正失败：', error instanceof Error ? error.message : error)
   process.exitCode = 1
 })

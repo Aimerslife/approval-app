@@ -60,7 +60,7 @@ async function call (pathname: string, init: RequestInit = {}): Promise<any> {
     ...init,
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...init.headers },
   })
-  let body: any = null
+  let body: any
   try {
     body = await res.json()
   } catch {

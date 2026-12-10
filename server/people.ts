@@ -1,4 +1,3 @@
-import { errorMessage, errorCode } from '../src/utils/errorMessage'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,6 +13,7 @@ import {
   personKey,
   type PersonRow,
 } from '../src/types/people'
+import { errorCode, errorMessage } from '../src/utils/errorMessage'
 
 /**
  * 人员配置（团队 → 默认审批人）的**落盘文件**。

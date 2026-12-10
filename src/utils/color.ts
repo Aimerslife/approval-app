@@ -84,9 +84,9 @@ export function hslToHex (h: number, s: number, l: number): string {
   const x = c * (1 - Math.abs(((hue / 60) % 2) - 1))
   const m = lum - c / 2
 
-  let r = 0
-  let g = 0
-  let b = 0
+  let r: number
+  let g: number
+  let b: number
   const i = Math.floor(hue / 60) % 6
   switch (i) {
     case 0: { [r, g, b] = [c, x, 0]

@@ -31,8 +31,8 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed } from 'vue'
   import dayjs from 'dayjs'
+  import { computed } from 'vue'
   import { approvalResultColor } from '@/utils/approvalResultColor'
 
   /**

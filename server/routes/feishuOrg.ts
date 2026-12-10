@@ -1,8 +1,8 @@
+import type { Route } from '../router'
 import { errorMessage } from '../../src/utils/errorMessage'
 import { config } from '../config'
-import { json, intParam, pickEnumParam } from '../http'
+import { intParam, json, pickEnumParam } from '../http'
 import { client, fetchOrgTreeFromFeishu, fetchUsersForDept, readOrgTreeCache, writeOrgTreeCache } from '../larkApi'
-import type { Route } from '../router'
 
 /*
  * 飞书组织架构相关路由（部门 / 用户 / 组织树缓存 / 选人辅助）。

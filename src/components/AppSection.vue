@@ -4,14 +4,17 @@
       <div class="block-title">
         <v-icon v-if="icon" :icon="icon" size="16" />
         <span class="app-section__title">{{ title }}</span>
+
         <span v-if="$slots.hint" class="app-section__hint">
           <slot name="hint" />
         </span>
       </div>
+
       <div v-if="$slots.actions" class="app-section__actions">
         <slot name="actions" />
       </div>
     </header>
+
     <div class="app-section__body">
       <slot />
     </div>
@@ -32,29 +35,29 @@
  *
  * 样式全部走 tokens.scss 令牌与主题变量，深浅色自动跟随。
  */
-const props = withDefaults(defineProps<{
-  /** 区块标题（复用全局 .block-title 的蓝竖条样式） */
-  title?: string
-  /** 标题左侧图标（可选） */
-  icon?: string
-  /** 内容体不设内边距（表格等自带留白的内容用） */
-  flush?: boolean
-  /** 左侧主题色强调条（方案/结果类卡片的视觉语义）：
-   * true=primary，或指定语义色 */
-  accent?: boolean | 'primary' | 'success' | 'warning' | 'error' | 'info'
-}>(), {
-  title: '',
-  icon: '',
-  flush: false,
-  accent: false,
-})
+  const props = withDefaults(defineProps<{
+    /** 区块标题（复用全局 .block-title 的蓝竖条样式） */
+    title?: string
+    /** 标题左侧图标（可选） */
+    icon?: string
+    /** 内容体不设内边距（表格等自带留白的内容用） */
+    flush?: boolean
+    /** 左侧主题色强调条（方案/结果类卡片的视觉语义）：
+     * true=primary，或指定语义色 */
+    accent?: boolean | 'primary' | 'success' | 'warning' | 'error' | 'info'
+  }>(), {
+    title: '',
+    icon: '',
+    flush: false,
+    accent: false,
+  })
 
-/** accent → 类名映射（语义色各给一条覆盖规则） */
-const accentClass = computed(() => {
-  if (!props.accent) return ''
-  const color = props.accent === true ? 'primary' : props.accent
-  return `app-section--accent app-section--accent--${color}`
-})
+  /** accent → 类名映射（语义色各给一条覆盖规则） */
+  const accentClass = computed(() => {
+    if (!props.accent) return ''
+    const color = props.accent === true ? 'primary' : props.accent
+    return `app-section--accent app-section--accent--${color}`
+  })
 </script>
 
 <style scoped>

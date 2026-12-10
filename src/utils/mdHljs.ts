@@ -1,3 +1,4 @@
+import hljs from 'highlight.js/lib/core'
 /**
  * md-editor-v3 的本地 highlight.js 实例。
  *
@@ -15,7 +16,6 @@ import json from 'highlight.js/lib/languages/json'
 import sql from 'highlight.js/lib/languages/sql'
 import typescript from 'highlight.js/lib/languages/typescript'
 import xml from 'highlight.js/lib/languages/xml'
-import hljs from 'highlight.js/lib/core'
 
 const LANGUAGES = { xml, javascript, typescript, css, json, sql } as const
 
@@ -23,4 +23,4 @@ for (const [name, lang] of Object.entries(LANGUAGES)) {
   hljs.registerLanguage(name, lang)
 }
 
-export default hljs
+export { default } from 'highlight.js/lib/core'

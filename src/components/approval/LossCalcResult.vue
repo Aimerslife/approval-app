@@ -31,19 +31,28 @@
             <template v-else>{{ calcBest.value }}</template>
           </div>
         </div>
+
         <v-spacer />
+
         <v-btn color="primary" size="x-small" variant="text" @click="expanded = !expanded">
           {{ expanded ? '收起对比' : '方案对比' }}
           <v-icon end size="14">{{ expanded ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
         </v-btn>
-        <v-btn :disabled="!relation" color="primary" size="x-small" variant="text" @click="goCalcPage">
+
+        <v-btn
+          color="primary"
+          :disabled="!relation"
+          size="x-small"
+          variant="text"
+          @click="goCalcPage"
+        >
           去测算
           <v-icon end size="14">mdi-open-in-new</v-icon>
         </v-btn>
       </div>
 
       <!-- 展开：方案对比表（方案 A/B/C，最佳方案行标星高亮；正绿负红） -->
-      <v-table v-if="expanded" density="compact" class="calc-table mt-2">
+      <v-table v-if="expanded" class="calc-table mt-2" density="compact">
         <thead>
           <tr>
             <th class="text-left">方案</th>
@@ -52,12 +61,14 @@
             <th class="text-right">合计损益</th>
           </tr>
         </thead>
+
         <tbody>
           <tr v-for="row in calcRows" :key="row.key" :class="[row.cls, { 'calc-row--best': row.best }]">
             <td>
               {{ row.label }}
-              <v-icon v-if="row.best" color="success" size="12" class="ml-1">mdi-star</v-icon>
+              <v-icon v-if="row.best" class="ml-1" color="success" size="12">mdi-star</v-icon>
             </td>
+
             <td class="text-right">{{ row.qty }} 件</td>
             <td class="text-right">{{ row.unit == null ? '—' : lcUsd(row.unit) }}</td>
             <td class="text-right">{{ row.total == null ? '— / 费表缺失' : lcUsd(row.total) }}</td>
@@ -65,6 +76,7 @@
         </tbody>
       </v-table>
     </div>
+
     <div v-else-if="loading" class="text-[12px] text-medium-emphasis">
       损耗测算加载中…
     </div>
@@ -72,10 +84,10 @@
 </template>
 
 <script setup lang="ts">
+  import type { LossCalcSnapshot } from '@/types/approval'
   import { useRouter } from 'vue-router'
   // 暗色判定：对比表最佳行的高亮底色按主题切换（与宿主卡片同口径）
   import { useTheme } from 'vuetify'
-  import type { LossCalcSnapshot } from '@/types/approval'
   // 金额格式 / 小数位与测算页共用同一份（lossCalcCore）
   import { lcUsd, round2 } from '@/utils/lossCalcCore'
 
@@ -162,7 +174,7 @@
     const c = props.card
     if (!c) return []
     return [
-      ...c.plans.map((p) => {
+      ...c.plans.map(p => {
         const total = p.unit == null ? null : round2(p.unit * c.totalQty)
         return {
           key: `lc-${p.key}`,

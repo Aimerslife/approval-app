@@ -555,10 +555,9 @@
   import { useResponsibilityStore } from '@/stores/responsibility'
   // 登录人：判定"独立审批这一环是不是我办"（userStore.member 与链成员同形状）
   import { useUserStore } from '@/stores/user'
-  // 「选择接收团队」的结论码：历史单的 members 没记 pick，按结论码补粒度（见 pickedReceivers）
-  import { APPROVAL_RESULTS, PICK_TEAM_RESULT, RECEIVE_QTY_RESULT } from '@/types/approval'
+  // 「选择接收团队」的结论码：历史单的 members 没记 pick，按结论码补粒度（见 pickedReceivers）；
   // 独立审批"是不是该环成员"的判定：与主链成员比较同一套口径（sameApprover）
-  import { sameApprover } from '@/types/approval'
+  import { APPROVAL_RESULTS, PICK_TEAM_RESULT, RECEIVE_QTY_RESULT, sameApprover } from '@/types/approval'
   // 独立审批结论语义色：全站唯一实现在 utils/approvalResultColor（与办理表单、singleJudge 同口径）
   import { approvalResultColor } from '@/utils/approvalResultColor'
   // 环节负责人口径（mainOf）与「连续同人环节」的类型都来自这里，别在组件里另写一套

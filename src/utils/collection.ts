@@ -1,9 +1,7 @@
-import { errorDetail } from './errorMessage'
-import { devLog } from './devLog'
 import type { ApprovalAttachment, ApprovalChain, ApprovalFlow, ApprovalModal, ApprovalOrder, FlowGraph } from '@/types/approval'
 // 只要类型：团队/部门 → 默认审批人的"覆盖记录"形状（合并口径见 utils/groupApprovers）
 import type { DeptApproverOverride, GroupApproverOverride } from '@/utils/groupApprovers'
-import type { ResponsibilityDept, ResponsibilityOwner, ResponsibilityRow } from '@/utils/responsibility'
+import type { ResponsibilityDept, ResponsibilityOwner, ResponsibilityRow, RespOwnerEntry } from '@/utils/responsibility'
 import type { WarehouseRow } from '@/utils/warehouse'
 import pb from '@/pocketbase.ts'
 import { APPROVAL_STATUS, branchTerminalMapOf, rebuildChain } from '@/types/approval'
@@ -15,18 +13,13 @@ import { sendArrivedNotifies } from '@/utils/notifySteps'
  * （默认键不含查询串，见 pbRequestKeys 的文件头）。
  */
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
-import {
-  cleanOwners,
-  emptyRespOwnerEntries,
-  normalizeRespOwnerEntries,
-  normalizeResponsibilities,
-  resolveResponsibilities,
-  type RespOwnerEntry,
-} from '@/utils/responsibility'
+import { cleanOwners, emptyRespOwnerEntries, normalizeResponsibilities, normalizeRespOwnerEntries, resolveResponsibilities } from '@/utils/responsibility'
 // 「引用模板」的引用关系收集（纯逻辑，只依赖类型）：删除模板前查"有没有别的模板引用了它"
 import { collectTemplateRefs } from '@/utils/templateRef'
 // 仓库清单的取舍口径是纯逻辑（PB 有记录就全用它，否则回落默认值），放在 utils/warehouse 里
 import { normalizeWarehouses, resolveWarehouses, warehouseKey } from '@/utils/warehouse'
+import { devLog } from './devLog'
+import { errorDetail } from './errorMessage'
 
 export interface DocumentModel {
   collectionId: string
@@ -240,12 +233,14 @@ export async function deleteDocument (id: string) {
 // 增加审批流
 // chain.flow 为带条件分支的完整结构（可选）；chain.chain 为拍平后的线性链路，供旧页面兼容渲染；
 // chain.graph 为 Vue Flow 画布快照（节点/连线/视口），用于编辑时原样还原画布
-export async function addApproval (name: string, status: number, chain: { chain: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph }) {
+// badge 为模板标志（可省略；预设码 / 自定义原文，见 utils/templateBadge）
+export async function addApproval (name: string, status: number, chain: { chain: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph }, badge?: string) {
   try {
     const res = await pb.collection('app_chain').create({
       name,
       status,
       chain,
+      ...(badge ? { badge } : {}),
     })
     devLog('增加审批流成功', res)
     return res
@@ -258,7 +253,7 @@ export async function addApproval (name: string, status: number, chain: { chain:
 
 export async function createApprocalModel (
   data: NonNullable<ApprovalOrder['chain']>,
-  opts: { relation?: string, syncKey?: string } = {},
+  opts: { relation?: string, syncKey?: string, badge?: string } = {},
 ) {
   const order_no = `${Date.now()}`
   /*
@@ -279,6 +274,9 @@ export async function createApprocalModel (
       // 新单必然是「进行中」，终态由 rebuildChain 的 outcome 在办理时写入
       status: APPROVAL_STATUS.PENDING,
       chain: stored,
+      // 模板标志随建单**烙进单据**（与 flow/types 同一个承诺：模板之后怎么改都不影响已建的单），
+      // 单据渲染弃置段时读自己这一份，不回查模板（见 utils/templateBadge）
+      ...(opts.badge ? { badge: opts.badge } : {}),
       ...(opts.relation ? { relation: opts.relation } : {}),
       ...(opts.syncKey ? { sync_key: opts.syncKey } : {}),
       ...(creator ? { creator } : {}),

@@ -1,19 +1,20 @@
-import { errorMessage } from '../src/utils/errorMessage'
 import http from 'node:http'
 import * as lark from '@larksuiteoapi/node-sdk'
+import { errorMessage } from '../src/utils/errorMessage'
 // 全部配置统一从 server/config.ts 取（env 只在那里读一次、默认值只有一份、启动即校验）
 import { assertRequiredKeys, config, configSummary, optionalWarnings } from './config'
 // 本次实际加载到的 env 文件列表：启动日志打出来，省得"我改了怎么没生效"要靠猜
 import { loadedEnvFiles } from './env'
 import { PEOPLE_FILE_PATH } from './people'
 import { runReminderBatch } from './reminderRunner'
+import { dispatch, type Route } from './router'
 import { approvalRoutes } from './routes/approval'
 import { biRoutes } from './routes/bi'
 import { feishuMiscRoutes } from './routes/feishuMisc'
 import { feishuOrgRoutes } from './routes/feishuOrg'
 import { peopleRoutes } from './routes/people'
 import { reminderRoutes } from './routes/reminders'
-import { dispatch, type Route } from './router'
+import { userRoutes } from './routes/users'
 
 /*
  * app server 组合根：只做「装配 + 启动」，不写任何业务 ——
@@ -66,6 +67,7 @@ const routes: Route[] = [
   ...biRoutes,
   ...approvalRoutes,
   ...peopleRoutes,
+  ...userRoutes,
 ]
 
 http.createServer(dispatch(routes)).listen(PORT, () => {
@@ -94,6 +96,7 @@ http.createServer(dispatch(routes)).listen(PORT, () => {
   console.log(`  BI 同步: POST /api/bi/sync（?dryRun=1 只校验不写库，?prune=1 顺带删除多余行）`)
   console.log(`  人员配置: GET /api/people（读） / POST /api/people（新增） / PATCH /api/people（改部门）→ ${PEOPLE_FILE_PATH}`)
   console.log(`  我的审批: GET /api/mine/orders?tab=pending（按档懒加载，需登录 token）`)
+  console.log(`  删除成员: DELETE /api/users?id=xxx（仅超级管理员）`)
   console.log(`  超时提醒: POST /api/reminders/run（默认 dry-run；?send=1 真发）`)
   console.log(`  执行日志: GET /api/reminders/log（「提醒设置」页的「执行日志」板块读它；只记本次启动以来的轮次）`)
 })

@@ -150,66 +150,125 @@ export function generateMockData (count = 1): Record<string, unknown>[] {
     for (const h of PRODUCT_HEADERS) {
       const key = h.key
       switch (key) {
-        case 'SKU': { row[key] = `SKU-${String(1000 + i).padStart(4, '0')}`; break
+        case 'SKU': {
+          row[key] = `SKU-${String(1000 + i).padStart(4, '0')}`
+          break
         }
-        case '图片链接': { row[key] = `https://picsum.photos/seed/sku${i}/120/120`; break
+        case '图片链接': {
+          row[key] = `https://picsum.photos/seed/sku${i}/120/120`
+          break
         }
-        case 'SPU': { row[key] = `SPU${20_000 + i}`; break
+        case 'SPU': {
+          row[key] = `SPU${20_000 + i}`
+          break
         }
-        case '主MODEL': { row[key] = `MDL-${String.fromCharCode(65 + (i % 3))}${i}`; break
+        case '主MODEL': {
+          row[key] = `MDL-${String.fromCodePoint(65 + (i % 3))}${i}`
+          break
         }
-        case '产品名称': { row[key] = products[i % products.length]; break
+        case '产品名称': {
+          row[key] = products[i % products.length]
+          break
         }
-        case '最早开售日期-SKU': { row[key] = date(2023, (i % 12) + 1, (i % 28) + 1); break
+        case '最早开售日期-SKU': {
+          row[key] = date(2023, (i % 12) + 1, (i % 28) + 1)
+          break
         }
-        case '拓业部最早时间-SPU': { row[key] = date(2022, (i % 12) + 1, (i % 28) + 1); break
+        case '拓业部最早时间-SPU': {
+          row[key] = date(2022, (i % 12) + 1, (i % 28) + 1)
+          break
         }
-        case '供应商': { row[key] = suppliers[i % suppliers.length]; break
+        case '供应商': {
+          row[key] = suppliers[i % suppliers.length]
+          break
         }
-        case '店铺': { row[key] = stores[i % stores.length]; break
+        case '店铺': {
+          row[key] = stores[i % stores.length]
+          break
         }
-        case '组长': { row[key] = leaders[i % leaders.length]; break
+        case '组长': {
+          row[key] = leaders[i % leaders.length]
+          break
         }
-        case '仓位': { row[key] = `${String.fromCharCode(65 + (i % 10))}-${String((i % 20) + 1).padStart(2, '0')}`; break
+        case '仓位': {
+          row[key] = `${String.fromCodePoint(65 + (i % 10))}-${String((i % 20) + 1).padStart(2, '0')}`
+          break
         }
-        case '团队': { row[key] = `组${(i % 4) + 1}`; break
+        case '团队': {
+          row[key] = `组${(i % 4) + 1}`
+          break
         }
-        case '部门': { row[key] = departments[i % departments.length]; break
+        case '部门': {
+          row[key] = departments[i % departments.length]
+          break
         }
-        case '平台': { row[key] = platforms[i % platforms.length]; break
+        case '平台': {
+          row[key] = platforms[i % platforms.length]
+          break
         }
-        case '亚马逊呆滞条件': { row[key] = '回款金额 < 1000 且 库龄 > 90天'; break
+        case '亚马逊呆滞条件': {
+          row[key] = '回款金额 < 1000 且 库龄 > 90天'
+          break
         }
-        case '拓业部呆滞条件': { row[key] = '月均销量 < 5 且 库龄 > 180天'; break
+        case '拓业部呆滞条件': {
+          row[key] = '月均销量 < 5 且 库龄 > 180天'
+          break
         }
         // 与 BI 真实取值对齐：只有「待评估」/空，没有「是」「否」（实测 500 行中 469 空 + 30 待评估）
-        case '是否属于待评估库存': { row[key] = i % 3 === 0 ? '待评估' : ''; break
+        case '是否属于待评估库存': {
+          row[key] = i % 3 === 0 ? '待评估' : ''
+          break
         }
-        case '一级品类': { row[key] = c1[i % c1.length]; break
+        case '一级品类': {
+          row[key] = c1[i % c1.length]
+          break
         }
-        case '二级品类': { row[key] = c2[i % c2.length]; break
+        case '二级品类': {
+          row[key] = c2[i % c2.length]
+          break
         }
-        case '是否属于灯具': { row[key] = i % 4 === 0 ? '非灯具' : '灯具'; break
+        case '是否属于灯具': {
+          row[key] = i % 4 === 0 ? '非灯具' : '灯具'
+          break
         }
-        case '销售状态': { row[key] = salesStatus[i % salesStatus.length]; break
+        case '销售状态': {
+          row[key] = salesStatus[i % salesStatus.length]
+          break
         }
-        case '采购中': { row[key] = rand(0, 500); break
+        case '采购中': {
+          row[key] = rand(0, 500)
+          break
         }
-        case 'FBA在仓': { row[key] = rand(0, 2000); break
+        case 'FBA在仓': {
+          row[key] = rand(0, 2000)
+          break
         }
-        case 'FBA在途': { row[key] = rand(0, 800); break
+        case 'FBA在途': {
+          row[key] = rand(0, 800)
+          break
         }
-        case '本地仓': { row[key] = rand(0, 1000); break
+        case '本地仓': {
+          row[key] = rand(0, 1000)
+          break
         }
-        case '海外仓在仓': { row[key] = rand(0, 1500); break
+        case '海外仓在仓': {
+          row[key] = rand(0, 1500)
+          break
         }
-        case '海外仓在途': { row[key] = rand(0, 600); break
+        case '海外仓在途': {
+          row[key] = rand(0, 600)
+          break
         }
-        case '未入仓': { row[key] = rand(0, 300); break
+        case '未入仓': {
+          row[key] = rand(0, 300)
+          break
         }
-        case '总库存数量': { row[key] = rand(100, 5000); break
+        case '总库存数量': {
+          row[key] = rand(100, 5000)
+          break
         }
-        default: { break
+        default: {
+          break
         }
       }
       if (row[key] === undefined) {

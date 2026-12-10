@@ -65,8 +65,6 @@ const ROUTE_ROLES: Record<string, AppRole[]> = {
   '/createStream': ADMIN_UP,
   '/editStream': ADMIN_UP,
   '/editRule': ADMIN_UP,
-  // 「审批类型」设置页（审批模板页的按钮进去）：只有管理员以上能看能编辑
-  '/approvalTypeSetting': ADMIN_UP,
   // 「模拟运行」（/mockRun）：只读演练审批流，但会摊开模板编排/审批人/条件 —— 与审批模板页同档
   '/mockRun': ADMIN_UP,
   // 「费用设置」（/feeSettings）：运营参考费率表（FBA 配送费），管理员及以上维护/查看
@@ -194,6 +192,23 @@ const ACTION_ROLES = {
 export type AppAction = keyof typeof ACTION_ROLES
 
 /**
+ * 操作的**展示元信息**（中文名 + 一句话说明）。
+ *
+ * 与 `ACTION_ROLES` 放在同一处维护：档位判定和给人看的说明只有一份事实源，
+ * 「角色设置」页的「权限设置」区块直接消费它，不抄第二份。
+ * Record 强制全键覆盖 —— 往 `ACTION_ROLES` 加了新动作却忘了补说明，类型检查直接报错。
+ */
+export const ACTION_META: Record<AppAction, { title: string, desc: string }> = {
+  'bi:upload': { title: '上传 BI 数据', desc: '把 Excel 数据导入 BI 库（会按唯一键删掉库里多出来的旧行）' },
+  'bi:purge': { title: '清空 BI 数据', desc: '清空整张 BI 镜像表，全公司当天看不了数据（可再从 BI 同步回来）' },
+  'bi:snapshot': { title: '同步快照', desc: '把 BI 库的真实列回填进业务数据快照（按列覆盖，可能盖掉已有值）' },
+  'approval:manageAll': { title: '管理所有审批单', desc: '不受"是不是我名下"限制：审批页可在所有在办单里查看与流转' },
+  'approval:independent': { title: '独立审批代批', desc: '替未提交的环成员代为提交结论（意见留痕标注代批人）' },
+  'approval:delete': { title: '删除审批单', desc: '删除整条审批单及其附件，业务过程记录不可恢复' },
+  'pb:admin': { title: '打开数据库后台', desc: '打开 PocketBase 自带后台，可直接浏览与修改所有集合' },
+}
+
+/**
  * 该档位能不能做这个动作。
  * 未知动作返回 **false**（fail-closed，理由见 `ACTION_ROLES` 的说明）——
  * 传错动作名的后果是"少给了权限"，而不是"悄悄放行"。
@@ -201,6 +216,18 @@ export type AppAction = keyof typeof ACTION_ROLES
 export function canAct (role: AppRole, action: AppAction): boolean {
   const allowed: readonly AppRole[] | undefined = ACTION_ROLES[action]
   return allowed ? allowed.includes(role) : false
+}
+
+/**
+ * 该档位允许的**全部动作**（带中文名与说明）。
+ *
+ * 「角色设置」页「权限设置」区块的取数口：页面不去翻 `ACTION_ROLES`，
+ * 只按角色问这一层。顺序即 `ACTION_ROLES` 的声明顺序（上传/清空/快照 → 审批三动作 → 后台）。
+ */
+export function allowedActionsOf (role: AppRole): Array<{ key: AppAction, title: string, desc: string }> {
+  return (Object.keys(ACTION_ROLES) as AppAction[])
+    .filter(key => canAct(role, key))
+    .map(key => ({ key, ...ACTION_META[key] }))
 }
 
 /**

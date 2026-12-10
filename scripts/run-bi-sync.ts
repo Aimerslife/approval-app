@@ -68,7 +68,7 @@ const email = process.env.PB_ADMIN_EMAIL
 const hasSecret = !!process.env.PB_ADMIN_PASSWORD
 
 console.log(`[run-bi-sync] 模式: ${write ? '写库（--write）' : 'dryRun（只读，不会写库）'}${prune ? ' + prune' : ''}`)
-console.log(`[run-bi-sync] PB 管理员: ${email ? email : '❌ 未配置 PB_ADMIN_EMAIL'}`)
+console.log(`[run-bi-sync] PB 管理员: ${email || '❌ 未配置 PB_ADMIN_EMAIL'}`)
 console.log(`[run-bi-sync] PB 管理员密码: ${hasSecret ? '已配置' : '❌ 未配置 PB_ADMIN_PASSWORD'}`)
 console.log(`[run-bi-sync] BI 凭据: ${process.env.BI_ACCESS_KEY_ID ? '已配置' : '❌ 缺失'}`)
 console.log('')

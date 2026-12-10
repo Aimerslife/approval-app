@@ -10,6 +10,8 @@ lerna-debug.log*
 node_modules
 .DS_Store
 dist
+# 构建产物的历史备份目录（曾误提交 620 个文件，已移出版本库）
+dist.bak
 dist-ssr
 coverage
 *.local
@@ -64,5 +66,24 @@ deploy/out/
 /_*.txt
 /_*.log
 /editStream-*.png
+# 根目录残留的调试/临时文件（曾把 *.txt、一次性探针脚本提交进库）：
+# 正式代码都在 src/ server/ scripts/ tests/，根目录只应有配置与 README/AGENTS。
+# 注意：test.json 曾含真实员工姓名/头像/部门路径，已移出版本库，勿再提交。
+/*.txt
+/*.log
+/test.json
+/tmp-*
+/dock*.yaml
 /.playwright-cli/
+# IDE 探针临时目录（.tmp-facet-probe / .tmp-order-probe 这类只读库副本与验证脚本）
+/.tmp-*/
+# scripts/ 下的排查产物（*.txt 日志、*.png 截图、一次性 *.cjs/*.cmd、临时 json 快照）。
+# 正式的迁移/回填脚本是 *.ts，不受影响；scripts/shots/ 是历史截图目录，一并忽略。
+/scripts/*.txt
+/scripts/*.png
+/scripts/*.json
+/scripts/*.cjs
+/scripts/*.cmd
+/scripts/shots/
+
 

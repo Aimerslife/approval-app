@@ -1,14 +1,16 @@
+import type { ApprovalBranch, ApprovalChainItem, ApprovalFlow, ApprovalFlowIndependentNode, ApprovalFlowStep } from '@/types/approval'
 import { describe, expect, it } from 'vitest'
 import { ensureRejectLoopBack, ensureRejectLoopBackInSteps, graphToFlowFrom, REJECT_BACK_NAME } from '@/utils/approvalFlow'
-import type { ApprovalBranch, ApprovalChainItem, ApprovalFlow, ApprovalFlowIndependentNode, ApprovalFlowStep } from '@/types/approval'
 
 const approval = (id: string) => ({ id, type: 'approval' as const, nodes: [] })
 const branch = (id: string, branches: ApprovalBranch[]) => ({ id, type: 'branch' as const, branches })
-const rejectBranchOf = (target: string): ApprovalBranch => ({
-  id: 'b-reject', name: REJECT_BACK_NAME, condition: { field: 'result', op: 'eq', value: 'reject' },
-  conditions: [{ field: 'result', op: 'eq', value: 'reject' }], logic: 'and', steps: [],
-  loopBackTo: { stepId: target }, isEnd: false,
-})
+function rejectBranchOf (target: string): ApprovalBranch {
+  return {
+    id: 'b-reject', name: REJECT_BACK_NAME, condition: { field: 'result', op: 'eq', value: 'reject' },
+    conditions: [{ field: 'result', op: 'eq', value: 'reject' }], logic: 'and', steps: [],
+    loopBackTo: { stepId: target }, isEnd: false,
+  }
+}
 
 describe('ensureRejectLoopBack', () => {
   it('每个审批环节后面插入一组「驳回→回退上一级」+ 主线兜底', () => {

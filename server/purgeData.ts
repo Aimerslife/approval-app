@@ -1,8 +1,8 @@
 import { fetchWithTimeout } from '../src/utils/fetchTimeout'
-import './env'
 // 管理员凭据 + 「调用者是不是超级管理员」的校验：与「删除审批单」等特权操作**共用一份**
 // （见 server/pbAdmin.ts 的说明：这类校验最怕两处各写一遍）
 import { type AdminCaller, adminToken, assertSuperAdmin, PB_URL } from './pbAdmin'
+import './env'
 
 /**
  * 「清空 BI 数据」——**只有超级管理员**能调，且**只清 `bi_rows` 这一张表**。

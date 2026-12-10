@@ -4,10 +4,11 @@
     <header class="ig-header ig-header--dense">
       <div class="ig-header-main">
         <div class="ig-hero-line" />
+
         <div class="d-flex gap-3">
           <h1 class="ig-title ig-title--sm">损耗<span class="ig-hl">数据分析</span></h1>
           <span class="ig-eyebrow"><span class="ig-pulse" />数据分析</span>
-        </div> 
+        </div>
       </div>
     </header>
 
@@ -270,7 +271,7 @@
   const consistencyOk = computed(() => worstDeviation.value < CONSISTENCY_WARN)
   const consistencyText = computed(() => consistencyOk.value
     ? `数据一致性 PASS（数量 ${pctOf(worstDeviation.value)} / 金额 ${pctOf(summary.value.amountDeviation)}）`
-    : `数据一致性告警（偏差 ${pctOf(worstDeviation.value)} ≥ 2%）· 该批次打标降权`
+    : `数据一致性告警（偏差 ${pctOf(worstDeviation.value)} ≥ 2%）· 该批次打标降权`,
   )
 
   const funnelRate = computed(() => funnel.value.length > 0 ? funnel.value[1]!.count / funnel.value[0]!.count : 0)
@@ -368,7 +369,8 @@
     plotOptions: { bar: { borderRadius: 6, horizontal: true, barHeight: '58%' } },
     xaxis: { categories: rankItems.value.map(i => i.key), labels: { formatter: (v: string | number) => `${v} 万` } },
     tooltip: { ...baseOptions.value.tooltip!, y: { formatter: (v: number, o?: { dataPointIndex?: number }) => {
-      const it = rankItems.value[o?.dataPointIndex ?? 0]; return it ? `${money(it.amount)} · ${it.skuCount} SKU · ${fmtWan(it.qty, 0)} 件` : ''
+      const it = rankItems.value[o?.dataPointIndex ?? 0]
+      return it ? `${money(it.amount)} · ${it.skuCount} SKU · ${fmtWan(it.qty, 0)} 件` : ''
     } } },
   }))
 
@@ -381,7 +383,8 @@
     plotOptions: { bar: { borderRadius: 6, horizontal: true, barHeight: '62%' } },
     xaxis: { categories: funnelReversed.value.map(s => s.label), labels: { formatter: (v: number) => String(Math.round(v)) } },
     tooltip: { ...baseOptions.value.tooltip!, y: { formatter: (v: number, o?: { dataPointIndex?: number }) => {
-      const st = funnelReversed.value[o?.dataPointIndex ?? 0]; return st ? `${v} SKU · ${fmtWan(st.qty, 0)} 件 · ${money(st.amount)}` : ''
+      const st = funnelReversed.value[o?.dataPointIndex ?? 0]
+      return st ? `${v} SKU · ${fmtWan(st.qty, 0)} 件 · ${money(st.amount)}` : ''
     } } },
   }))
 

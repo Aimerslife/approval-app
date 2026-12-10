@@ -52,62 +52,62 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
+  import { computed } from 'vue'
 
-const props = defineProps<{
-  /** 骨架模式：挂 #loading 插槽时传 true，渲染占位行 */
-  skeleton?: boolean
-  /** 读取失败信息（非空 = 失败态，优先级最高） */
-  error?: string
-  /** 当前启用的筛选数量（>0 = 筛选无结果态） */
-  filterCount?: number
-  /** 暂无数据态的补充说明 */
-  hint?: string
-}>()
+  const props = defineProps<{
+    /** 骨架模式：挂 #loading 插槽时传 true，渲染占位行 */
+    skeleton?: boolean
+    /** 读取失败信息（非空 = 失败态，优先级最高） */
+    error?: string
+    /** 当前启用的筛选数量（>0 = 筛选无结果态） */
+    filterCount?: number
+    /** 暂无数据态的补充说明 */
+    hint?: string
+  }>()
 
-const emit = defineEmits<{
-  retry: []
-  'clear-filters': []
-}>()
+  const emit = defineEmits<{
+    'retry': []
+    'clear-filters': []
+  }>()
 
-const SKELETON_ROWS = 7
+  const SKELETON_ROWS = 7
 
-const view = computed(() => {
-  if (props.error) {
-    return {
-      tone: 'error' as const,
-      icon: 'mdi-alert-circle-outline',
-      title: '数据读取失败',
-      desc: props.error,
-      action: { label: '重试', icon: 'mdi-refresh', event: 'retry' as const },
+  const view = computed(() => {
+    if (props.error) {
+      return {
+        tone: 'error' as const,
+        icon: 'mdi-alert-circle-outline',
+        title: '数据读取失败',
+        desc: props.error,
+        action: { label: '重试', icon: 'mdi-refresh', event: 'retry' as const },
+      }
     }
-  }
-  if ((props.filterCount ?? 0) > 0) {
-    return {
-      tone: 'filter' as const,
-      icon: 'mdi-filter-off-outline',
-      title: '没有符合筛选条件的数据',
-      desc: '数据被当前筛选条件筛掉了 —— 试试放宽条件，或清空全部筛选',
-      action: { label: '清空筛选', icon: 'mdi-filter-remove-outline', event: 'clear-filters' as const },
+    if ((props.filterCount ?? 0) > 0) {
+      return {
+        tone: 'filter' as const,
+        icon: 'mdi-filter-off-outline',
+        title: '没有符合筛选条件的数据',
+        desc: '数据被当前筛选条件筛掉了 —— 试试放宽条件，或清空全部筛选',
+        action: { label: '清空筛选', icon: 'mdi-filter-remove-outline', event: 'clear-filters' as const },
+      }
     }
-  }
-  return {
-    tone: 'empty' as const,
-    icon: 'mdi-database-outline',
-    title: '暂无数据',
-    desc: props.hint || '当前没有任何数据行',
-    action: null,
-  }
-})
+    return {
+      tone: 'empty' as const,
+      icon: 'mdi-database-outline',
+      title: '暂无数据',
+      desc: props.hint || '当前没有任何数据行',
+      action: null,
+    }
+  })
 
-// 模板里 emit(view.action.event) 对联合事件类型做不了 narrowing（TS2769），
-// 在方法里按字面量分发
-function runAction () {
-  const action = view.value.action
-  if (!action) return
-  if (action.event === 'retry') emit('retry')
-  else emit('clear-filters')
-}
+  // 模板里 emit(view.action.event) 对联合事件类型做不了 narrowing（TS2769），
+  // 在方法里按字面量分发
+  function runAction () {
+    const action = view.value.action
+    if (!action) return
+    if (action.event === 'retry') emit('retry')
+    else emit('clear-filters')
+  }
 </script>
 
 <style scoped>

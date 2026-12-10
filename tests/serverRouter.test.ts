@@ -1,16 +1,21 @@
-import { describe, expect, it, vi } from 'vitest'
 import type http from 'node:http'
+import { describe, expect, it, vi } from 'vitest'
 import { dispatch, type Route, type RouteCtx } from '@/../server/router'
 
 /** 最小 res mock：只记录 writeHead / end，够断言路由分发行为 */
 function mockRes () {
   const res = {
     status: 0, headers: {} as Record<string, string>, body: '',
-    setHeader (k: string, v: string) { this.headers[k] = v },
-    writeHead (status: number, headers?: Record<string, string>) {
-      this.status = status; Object.assign(this.headers, headers ?? {})
+    setHeader (k: string, v: string) {
+      this.headers[k] = v
     },
-    end (body?: string) { this.body = body ?? '' },
+    writeHead (status: number, headers?: Record<string, string>) {
+      this.status = status
+      Object.assign(this.headers, headers ?? {})
+    },
+    end (body?: string) {
+      this.body = body ?? ''
+    },
   }
   return res as unknown as http.ServerResponse & typeof res
 }
@@ -29,7 +34,10 @@ describe('server dispatch', () => {
   })
 
   it('精确路径命中并交给对应 handle', async () => {
-    const handle = vi.fn(({ res }: RouteCtx) => { res.writeHead(200); res.end('hit') })
+    const handle = vi.fn(({ res }: RouteCtx) => {
+      res.writeHead(200)
+      res.end('hit')
+    })
     const res = await call('/api/people', 'GET', [{ method: 'GET', path: '/api/people', handle }])
     expect(handle).toHaveBeenCalledOnce()
     expect(res.body).toBe('hit')
@@ -37,7 +45,8 @@ describe('server dispatch', () => {
 
   it('正则路径传捕获组；未命中不误触发（回归：null 曾被当成命中）', async () => {
     const handle = vi.fn(({ res, match }: RouteCtx) => {
-      res.writeHead(200); res.end(match?.[1] ?? 'none')
+      res.writeHead(200)
+      res.end(match?.[1] ?? 'none')
     })
     const routes: Route[] = [{ method: 'GET', path: /^\/users\/([^/]+)$/, handle }]
     expect((await call('/users/abc', 'GET', routes)).body).toBe('abc')
@@ -49,7 +58,9 @@ describe('server dispatch', () => {
   })
 
   it('handler 抛错时统一 500 JSON', async () => {
-    const routes: Route[] = [{ method: 'GET', path: '/boom', handle: () => { throw new Error('kaboom') } }]
+    const routes: Route[] = [{ method: 'GET', path: '/boom', handle: () => {
+      throw new Error('kaboom')
+    } }]
     const res = await call('/boom', 'GET', routes)
     expect(res.status).toBe(500)
     expect(JSON.parse(res.body)).toEqual({ code: -1, msg: 'kaboom' })

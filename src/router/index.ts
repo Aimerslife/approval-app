@@ -134,11 +134,6 @@ const router = createRouter({
       meta: { title: '提醒设置' },
     },
     {
-      path: '/approvalTypeSetting',
-      component: () => import('@/pages/approvalTypeSetting.vue'),
-      meta: { title: '审批类型' },
-    },
-    {
       path: '/knowledge',
       component: () => import('@/pages/knowledge.vue'),
       meta: { title: '文档' },
@@ -159,7 +154,7 @@ router.afterEach(to => {
 
   // 路由切换（含首次加载）后给键盘/读屏一个落点；preventScroll 避免聚焦带来额外滚动
   void nextTick(() => {
-    document.getElementById('main-content')?.focus({ preventScroll: true })
+    document.querySelector<HTMLElement>('#main-content')?.focus({ preventScroll: true })
   })
 })
 

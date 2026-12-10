@@ -32,11 +32,11 @@
 </template>
 
 <script lang="ts" setup>
-  import { errorMessage } from '@/utils/errorMessage'
   import { computed, ref } from 'vue'
   import { deleteApprovalOrder, type DeleteOrderSummary } from '@/api/api'
   import { usePendingStore } from '@/stores/pending'
   import { useUserStore } from '@/stores/user'
+  import { errorMessage } from '@/utils/errorMessage'
   import { canAct } from '@/utils/permissions'
 
   const props = defineProps<{

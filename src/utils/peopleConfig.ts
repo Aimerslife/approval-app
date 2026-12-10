@@ -1,6 +1,6 @@
-import { fetchWithTimeout } from './fetchTimeout'
 import { normalizePeople, type PersonRow } from '@/types/people'
 import { applyPeopleConfig } from '@/utils/organazation'
+import { fetchWithTimeout } from './fetchTimeout'
 
 /**
  * 人员配置（团队 → 默认审批人）的**读写口**，数据落在仓库根目录 `data/people.json`。

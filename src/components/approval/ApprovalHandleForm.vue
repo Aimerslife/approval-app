@@ -52,7 +52,48 @@
       <RotationReceipts v-if="rotationReceipts.length > 0" :items="rotationReceipts" />
 
       <template v-if="!hasNodeLevelTree">
-        <div class="d-flex align-center ga-3">
+        <!-- 通用清单的多选形态：勾选列表，收集的是「勾了哪些」，路由仍按绑定码 -->
+        <div v-if="universalCheckbox" class="d-flex align-center ga-3">
+          <span class="field-label shrink-0">选择处理方式</span>
+
+          <div class="flex-grow-1 d-flex flex-wrap align-center ga-1">
+            <v-checkbox
+              v-for="opt in selectItems"
+              :key="opt.key"
+              v-model="checkedOptionKeys"
+              class="text-[14px] mt-0"
+              color="primary"
+              density="compact"
+              hide-details
+              :value="opt.key"
+            >
+              <template #label>
+                <span class="text-[13px]">{{ opt.text }}</span>
+              </template>
+            </v-checkbox>
+          </div>
+        </div>
+
+        <!--
+          通用清单的按钮组形态：色彩化按钮点击即选（单选语义，绑定 selectedOptionKey，
+          提交与 radio / 下拉同一条路径）。仅在通用清单行 control = 'chips' 时接管本区。
+        -->
+        <div v-else-if="universalChips" class="d-flex align-center ga-3">
+          <span class="field-label shrink-0">选择处理方式</span>
+
+          <div class="flex-grow-1 d-flex flex-wrap align-center ga-1">
+            <v-chip
+              v-for="opt in selectItems"
+              :key="opt.key"
+              class="text-[13px]"
+              :color="selectedOptionKey === opt.key ? 'primary' : undefined"
+              :variant="selectedOptionKey === opt.key ? 'flat' : 'outlined'"
+              @click="selectedOptionKey = opt.key"
+            >{{ opt.text }}</v-chip>
+          </div>
+        </div>
+
+        <div v-else class="d-flex align-center ga-3">
           <span class="field-label shrink-0">选择处理方式</span>
 
           <v-radio-group
@@ -62,7 +103,13 @@
             hide-details
             inline
           >
-            <v-radio v-for="opt in selectItems" :key="opt.key" :color="approvalResultColor(opt.result)" :value="opt.key" class="text-[14px]">
+            <v-radio
+              v-for="opt in selectItems"
+              :key="opt.key"
+              class="text-[14px]"
+              :color="approvalResultColor(opt.result)"
+              :value="opt.key"
+            >
               <template #label>
                 <span class="text-[13px]">{{ opt.text }}</span>
               </template>
@@ -87,6 +134,26 @@
               <span class="text-[11px]">选择处理方式</span>
             </template>
           </v-select>
+        </div>
+        <!--
+          通用清单的输入框形态：选中配了输入框的文案时，在选项区正下方出补充输入。
+          必填由 v-form 的 rules 管（validateSelf 统一拦）；值落 extra.universal_input。
+        -->
+        <div v-if="universalInputCfg" class="d-flex align-center ga-3 mb-2">
+          <span class="field-label shrink-0">{{ universalInputCfg.label }}</span>
+
+          <v-text-field
+            v-model="universalInputValue"
+            class="flex-grow-1"
+            density="compact"
+            hide-details="auto"
+            :placeholder="`选中「${selectedOption?.text ?? ''}」后需填写`"
+            :rules="universalInputCfg.required
+              ? [v => String(v ?? '').trim() !== '' || `请填写${universalInputCfg!.label}`]
+              : []"
+            style="max-width: 480px"
+            variant="outlined"
+          />
         </div>
       </template>
 
@@ -143,6 +210,7 @@
           @pick="startPick"
         />
       </div>
+
       <div v-if="pickingField" class="remark-row">
         <v-divider class="my-2" />
 
@@ -153,6 +221,7 @@
         />
       </div>
     </v-form>
+
     <template v-if="!chained">
       <div v-for="(step, si) in previewSteps" :key="`${step.index}-${si}`">
         <ApprovalHandleForm
@@ -213,7 +282,9 @@
       >
         {{ attachment.name }}
       </span>
+
       <span v-else class="text-[12px] text-medium-emphasis cursor-pointer" @click="fileInputRef?.click()">上传附件</span>
+
       <v-btn
         v-if="attachment"
         density="compact"
@@ -264,21 +335,17 @@
 </template>
 
 <script setup lang="ts">
-  import type {
-    ApprovalChainItem,
-    ApprovalNodeOption,
-    ApprovalOptionGroup,
-    ApprovalOptionLeaf,
-    ApprovalOrder,
-    NodeSubmitPayload,
-  } from '@/types/approval'
-  // 审批类型（选中结论后要填什么）：办理期**只读单据快照**，见 utils/approvalTypes 文件头的边界说明
-  import type { ApprovalTypeTemplate } from '@/utils/approvalTypes'
   // 摊责规则的全局缓存（谁先进场谁拉，多张表单共享同一份请求）——二级原因候选按它的 rows 过滤
   import { useResponsibilityStore } from '@/stores/responsibility'
   import {
     APPROVAL_RESULTS,
+    type ApprovalChainItem,
+    type ApprovalNodeOption,
+    type ApprovalOptionGroup,
+    type ApprovalOptionLeaf,
+    type ApprovalOrder,
     filterOfferedOptions,
+    type NodeSubmitPayload,
     PICK_MEMBERS_RESULT,
     PICK_TEAM_RESULT,
     receiptLedgerAfter,
@@ -291,8 +358,23 @@
   import { approvalResultColor } from '@/utils/approvalResultColor'
   // 环节负责人口径（mainOf）与「连续同人环节」的类型都来自这里，别在组件里另写一套
   import { type ApprovalNextStep, mainOf, type RotationReceipt } from '@/utils/approvalRuntime'
-  // REASON_OPTIONS：选项树的叶子就是「原因」本身，办理时按同一份候选补出 reason_* / 分类
-  import { isFieldVisible, REASON_OPTIONS, SECOND_REASON_OPTIONS, type TypeField, type TypeLimitSource, typeTemplateFromSnapshot } from '@/utils/approvalTypes'
+  // 审批类型（选中结论后要填什么）：办理期**只读单据快照**，见 utils/approvalTypes 文件头的边界说明。
+  // REASON_OPTIONS：选项树的叶子就是「原因」本身，办理时按同一份候选补出 reason_* / 分类；
+  // universalRowOf / universalConclusionsFromFields：通用结论清单（快照 __universal 行）的读取。
+  import {
+    type ApprovalTypeTemplate,
+    isFieldVisible,
+    REASON_OPTIONS,
+    SECOND_REASON_OPTIONS,
+    type TypeField,
+    type TypeLimitSource,
+    typeTemplateFromSnapshot,
+    UNIVERSAL_EXTRA_KEY,
+    UNIVERSAL_INPUT_KEY,
+    type UniversalConclusion,
+    universalConclusionsFromFields,
+    universalRowOf,
+  } from '@/utils/approvalTypes'
   // 「选择接收团队」的平铺清单也认同一张团队表：候选从这儿取，别在组件里另抄一份
   import { teamRowsForReceiver } from '@/utils/organazation'
   // 责任划分规则（二级原因候选按它过滤）：ratioDeptsOfReason 给"某原因配了比率的部门集合"
@@ -404,9 +486,11 @@
 
   const emit = defineEmits<{
     (e: 'submit', payload: NodeSubmitPayload): void
-    /** 这一环彻底办完了（且后面没有同人的动作）—— 弹窗据此关闭；内联面板没人监听也无妨 */
-    (e: 'finish'): void
-    (e: 'cancel'): void
+    /**
+     * `finish`：这一环彻底办完了（且后面没有同人的动作）—— 弹窗据此关闭；内联面板没人监听也无妨。
+     * `cancel`：取消办理。两者都无参数，合成一条联合签名。
+     */
+    (e: 'finish' | 'cancel'): void
     /**
      * 当前选中的结论变化（含"还没选"→ null）。
      *
@@ -590,6 +674,8 @@
     remaining_qty: '剩余',
     stock_qty: '总件数',
     stock_amount: '总金额',
+    [UNIVERSAL_EXTRA_KEY]: '勾选项',
+    [UNIVERSAL_INPUT_KEY]: '补充信息',
   }
 
   /**
@@ -655,7 +741,66 @@
 
   /* ==================== 处理方式（选项） ==================== */
 
+  /*
+   * 「通用结论清单」（设置页配的特殊码覆盖行，随单据快照带来）：
+   * 启用且成形状 → 办理选项**整表接管**为清单条目（展示方式由清单行 fields[0].control 决定）；
+   * 未启用 / 不成形状 / 老单（快照没有这行）→ undefined，走下面的模板环节配置，现行为原样。
+   */
+  const universalList = computed<UniversalConclusion[] | null>(() => {
+    const row = universalRowOf(props.typeTemplates)
+    if (!row) {
+      return null
+    }
+    return universalConclusionsFromFields(row.fields)
+  })
+
+  /** 清单行的展示方式：checkbox = 多选（勾选收集信息，路由按第一个选中项的绑定码） */
+  const universalCheckbox = computed(() => universalList.value !== null
+    && universalRowOf(props.typeTemplates)?.fields?.[0]?.control === 'checkbox')
+
+  /**
+   * 清单行的按钮组形态（control = 'chips'）：色彩化按钮点击即选。
+   *
+   * 单选语义，绑定 selectedOptionKey、提交与 radio / 下拉同一条路径 ——
+   * 所以只需要一个渲染分支，逻辑零新增（对比 universalCheckbox：那是有独立值载体与
+   * 提交分叉的"多选收集"形态）。'select' 也不用单独判定：useOptionRadios 按条数切，
+   * 但通用清单接管时条数由清单决定，下拉分支的 v-else 自然兜住 select / 长清单。
+   */
+  const universalChips = computed(() => universalList.value !== null
+    && universalRowOf(props.typeTemplates)?.fields?.[0]?.control === 'chips')
+
+  /**
+   * 清单行的下拉形态（control = 'select'）：强制走下拉，条数再多再少都不退化成 radio。
+   *
+   * 为什么不能只靠 useOptionRadios 的条数判定：那是给**模板环节选项**的自动口径
+   * （≤6 摆 radio）；用户在清单里明确选了「下拉」，就是要"收进下拉"的形态，
+   * 2 条也得是下拉 —— 形态是配置意图，不是条数推导。
+   */
+  const universalSelect = computed(() => universalList.value !== null
+    && universalRowOf(props.typeTemplates)?.fields?.[0]?.control === 'select')
+
+  /**
+   * 当前选中**文案**的输入框配置（通用清单单选形态专属）。
+   *
+   * 以结论码为主之后，同一个码下的多条文案是"不同的说法"——输入框配在**文案**上：
+   * 选中「同意接收（带说明）」才出输入框，选中同码的「直接同意」就不出。
+   * 按文案 + 码回查清单条目（key 本身就是 文案|码，天然一一对应）；
+   * 多选形态不生效（勾选收集不下单条输入，见清单编辑器里的提示）。
+   */
+  const universalInputCfg = computed(() => {
+    if (!universalList.value || universalCheckbox.value) return undefined
+    const opt = selectedOption.value
+    if (!opt) return undefined
+    return universalList.value.find(c => c.label === opt.text && c.result === opt.result)?.input
+  })
+
+  /** 输入框的值（切换选项时保留草稿不合适 —— 换一条文案语义就变了，见下方 watch 清空逻辑） */
+  const universalInputValue = ref('')
+
   const optionItems = computed<ApprovalNodeOption[]>(() => {
+    if (universalList.value) {
+      return universalList.value.map(c => ({ text: c.label, result: c.result }))
+    }
     // 取**当前要办的那个动作**的选项（同一审批人连续多环时，动作会随着办理推进而前移）
     const step = activeStep.value
     const raw: ApprovalNodeOption[] = step?.allowedOptions?.length
@@ -704,18 +849,36 @@
   const RADIO_MAX = 6
 
   /** 这次用 radio 还是下拉（两种形态绑定同一个 selectedOptionKey，提交逻辑完全一致） */
-  const useOptionRadios = computed(() => selectItems.value.length <= RADIO_MAX)
+  const useOptionRadios = computed(() => !universalSelect.value && selectItems.value.length <= RADIO_MAX)
 
   /** 当前选中的**键** —— v-model 绑它，才分得清同码的多个选项 */
   const selectedOptionKey = ref('')
 
+  /*
+   * 通用清单多选（checkbox）模式下的勾选结果：放的是 selectItems 的 key（文案|码）。
+   * 单选模式下恒为空数组 —— 两种形态互不干扰，提交侧按模式取值（见 collectResult）。
+   */
+  const checkedOptionKeys = ref<string[]>([])
+
   /** 当前选中的选项；文案与结论码都从它取，不再"按码猜文案" */
   const selectedOption = computed(() => selectItems.value.find(o => o.key === selectedOptionKey.value))
+
+  /*
+   * 选中文案带了输入框时：旧值清空（不同文案的补充信息互不相干）。
+   * 放在 selectedOptionKey 声明之后，避开"块级变量先使用"的 TDZ 报错。
+   */
+  watch(selectedOptionKey, () => {
+    universalInputValue.value = ''
+  })
 
   /** 选中的一级选项（二级候选项由它带出来）—— 声明在这里是因为下面的 selectedResult 要读它的链路 */
   const pickedLeaf = ref<ApprovalOptionLeaf | null>(null)
 
   const selectedResult = computed(() => {
+    // 多选模式：路由按**第一个勾选项**的绑定码走（一个没勾 = 没有有效结论，提交侧拦截）
+    if (universalCheckbox.value) {
+      return selectItems.value.find(o => checkedOptionKeys.value.includes(o.key))?.result ?? ''
+    }
     const opt = selectedOption.value
     if (opt?.nodeLevel) {
       return pickedLeaf.value?.link || ''
@@ -745,6 +908,11 @@
       const opts = selectItems.value
       if (!opts.some(o => o.key === selectedOptionKey.value)) {
         selectedOptionKey.value = opts[0]?.key ?? ''
+      }
+      // 异步到达时两种模式的不同处理：多选保留办理人已勾的项（选项晚到不能把勾选冲掉）；
+      // 其它模式数组不是值载体，照常清空
+      if (!universalCheckbox.value) {
+        checkedOptionKeys.value = []
       }
     },
     { immediate: true },
@@ -1617,7 +1785,7 @@
   }, { immediate: true })
 
   /** 选项一改就把上一次的拦截提示收掉（那是针对上一次选择的） */
-  watch([selectedOptionKey, pickedLeaf, pickedChild], () => {
+  watch([selectedOptionKey, pickedLeaf, pickedChild, checkedOptionKeys], () => {
     formError.value = ''
   })
 
@@ -1646,6 +1814,10 @@
      * （pickedGroups 取的就是选中项的 groups），下一环要等 props 变化才恢复。
      */
     selectedOptionKey.value = selectItems.value[0]?.key ?? ''
+    // 多选勾选一并清空：下一环勾了什么与本环无关（单选模式下这里本来就不是值载体）
+    checkedOptionKeys.value = []
+    // 通用清单的输入框值一并清：换环节后选中的文案可能不同（watch 也会清，这里显式兜一道）
+    universalInputValue.value = ''
     // 一级与挂载时同一口径：默认选第一个叶子；二级默认不填，只留 placeholder
     pickedLeaf.value = firstLeafOf(optionMenuItems.value)
     pickedChild.value = ''
@@ -1832,6 +2004,44 @@
         result_label: child ? `${leaf.text}·${child}` : leaf.text,
         extra,
       }
+    }
+
+    /*
+     * 通用清单多选（checkbox）模式：勾选的是**信息**，路由只按第一个勾选项的绑定码走
+     * （流程分支认的是单值结论码，多选收集的内容整体落 extra.universal_choices）。
+     * 一个都没勾 = 没有有效结论，走下面的空 result 拦截（validateSelf 会报「请选择」）。
+     */
+    if (universalCheckbox.value && checkedOptionKeys.value.length > 0) {
+      const picked = selectItems.value
+        .filter(o => checkedOptionKeys.value.includes(o.key))
+        .map(o => ({ text: o.text, result: o.result }))
+      const head = picked[0]!
+      // 绑定码模板的固定值照带（与单选路径同一行为）；台账类副作用不跟：多选没有数量语义
+      const headType = typeTemplateFromSnapshot(props.typeTemplates, head.result)
+      const extra: Record<string, unknown> = {
+        ...headType.fixedValues,
+        [UNIVERSAL_EXTRA_KEY]: picked.map(p => p.text),
+      }
+      return { result: head.result, result_label: head.text, extra }
+    }
+
+    /*
+     * 通用清单单选形态（radio / select / chips）：选中文案的绑定码就是结论；
+     * 文案上配了输入框且填了内容 → 一并落 extra.universal_input（结论明细按它展示）。
+     */
+    if (universalList.value) {
+      const opt = selectedOption.value
+      if (!opt) {
+        return { result: '', result_label: '', extra }
+      }
+      const cfg = universalList.value.find(c => c.label === opt.text && c.result === opt.result)?.input
+      const input = String(universalInputValue.value).trim()
+      /* 局部 extra（外层的会被后面普通路径复用；这里分支自含、直接 return） */
+      const uniExtra: Record<string, unknown> = {
+        ...type.fixedValues,
+        ...(cfg && input ? { [UNIVERSAL_INPUT_KEY]: input } : {}),
+      }
+      return { result: opt.result, result_label: opt.text, extra: uniExtra }
     }
 
     const result = selectedResult.value

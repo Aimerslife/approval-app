@@ -67,7 +67,7 @@ export function countIndependentTodo (orders: ApprovalOrder[], ctx: IndependentT
           const members = step?.members ?? state.members
           const handled = step?.handled ?? state.handled
           const stepDone = step?.done ?? state.done
-          const mine = members.find(m => m?.type === 'manager' && sameApprover(m, me))
+          const mine = members.some(m => m?.type === 'manager' && sameApprover(m, me))
           // 普通成员只关心"分配给我"的环（与页面表格行的可见性过滤一致）
           if (!mine && !ctx.canSeeAll) {
             return

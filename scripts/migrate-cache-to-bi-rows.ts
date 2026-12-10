@@ -66,7 +66,7 @@ const DEFAULT_COMPONENT = '0c356d17-3c48-4c3b-b133-e6406a88c5fe'
 let rawRows: Record<string, unknown>[] = []
 let componentId = ''
 let fetchedAt = ''
-let sourceLabel = ''
+let sourceLabel: string
 
 if (EXCEL_ARG) {
   if (!fs.existsSync(EXCEL_ARG)) {

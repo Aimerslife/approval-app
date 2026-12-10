@@ -75,9 +75,9 @@
 </template>
 
 <script setup lang="ts">
-  import { errorMessage } from '@/utils/errorMessage'
   import type { OrgTreeNode, UserBrief } from '@/api/api'
   import { computed, onMounted, ref } from 'vue'
+  import { errorMessage } from '@/utils/errorMessage'
   // 组织树的会话级缓存与请求去重（选人弹窗预热也走它），不再直接调 api
   import { fetchOrgTreeOnce, orgTreeCache } from '@/utils/orgPickerCache'
 

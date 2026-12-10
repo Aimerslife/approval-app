@@ -350,7 +350,7 @@
     const anchor = String(route.query.anchor ?? '').trim()
     if (!anchor) return
     void nextTick(() => {
-      document.getElementById(`fee-anchor-${anchor}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      document.querySelector<HTMLElement>(`#fee-anchor-${CSS.escape(anchor)}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   })
 

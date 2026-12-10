@@ -41,6 +41,15 @@
   --ig-grid-color: #d3d8e3;
   --ig-grid-size: 26px;
   --ig-grid-dot: 1px; /* 圆点半径：1px 半径 = 2px 直径 */
+
+  /* 列宽拖拽光标（表页两页的 th 热区 + useDataTableLayout 拖拽进行中共用一份）：
+   * 原生 col-resize 由操作系统按**系统主题**绘制，Windows 明亮主题下是白箭头，
+   * 落在白色表头上几乎看不见。自绘 16×16 暗灰（#4b5563）双向箭头，
+   * 底层垫一条半透明白粗描边（暗色表头上箭头边缘仍可辨，两态都可用）；
+   * 热点 (8 8) 对准箭杆中心；末尾保留 col-resize 兜底（图片解码失败回退原生光标）。
+   * data URI 里 %3C/%3E/%23 是 <、>、# 的转义（未转义会被当成 CSS 语法解析失败）。 */
+  --ig-cursor-resize: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cg fill='none' stroke='%23fff' stroke-opacity='.85' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v12M5 5l3-3 3 3M5 11l3 3 3-3'/%3E%3C/g%3E%3Cg fill='none' stroke='%234b5563' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2v12M5 5l3-3 3 3M5 11l3 3 3-3'/%3E%3C/g%3E%3C/svg%3E") 8 8, col-resize;
+
   --ig-glow-1: rgba(16, 85, 201, 0.1);
   --ig-glow-2: rgba(8, 145, 178, 0.08);
   /* 径向水洗层（口径 2026-12-01 用户指定：左下角白 → 右上角蓝靛，且**白端必须盖住圆点**）：

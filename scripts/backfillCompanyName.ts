@@ -1,6 +1,6 @@
+import { config } from '../server/config'
 // env 的加载由 server/config.ts 负责（它自己 import './env'），这里不必再引一次
 import { adminToken, PB_URL } from '../server/pbAdmin'
-import { config } from '../server/config'
 
 /**
  * 一次性数据订正：把 `users.company_name` 刷成服务端配置的企业名。
@@ -68,7 +68,7 @@ async function updateOne (id: string, value: string, token: string): Promise<boo
     new URL(`/api/collections/users/records/${encodeURIComponent(id)}`, PB_URL).toString(),
     {
       method: 'PATCH',
-      headers: { Authorization: token, 'Content-Type': 'application/json' },
+      headers: { 'Authorization': token, 'Content-Type': 'application/json' },
       body: JSON.stringify({ company_name: value }),
     },
   )
@@ -129,7 +129,7 @@ async function main (): Promise<void> {
   }
 }
 
-main().catch((error) => {
+main().catch(error => {
   console.error('订正失败：', error instanceof Error ? error.message : error)
   process.exitCode = 1
 })

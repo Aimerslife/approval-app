@@ -28,7 +28,7 @@ const FEISHU_CDN_BASE = 'https://p3-feishu-sign.feishucdn.com/obj/'
  * 哪些域名算"飞书头像"，值得走代理。
  * 别的绝对地址（PocketBase 的 /files、第三方图床）原样用 —— 走飞书代理只会 404。
  */
-const FEISHU_AVATAR_HOST = /(^|\.)(feishucdn\.com|larksuitecdn\.com|feishu\.cn|larksuite\.com)$/i
+const FEISHU_AVATAR_HOST = /(?:^|\.)(?:feishucdn\.com|larksuitecdn\.com|feishu\.cn|larksuite\.com)$/i
 
 /** 服务端头像代理（与 api.ts 的 proxyAvatar 同一个端点；改路径只改这里） */
 export const AVATAR_PROXY_PATH = '/api/feishu/avatar'

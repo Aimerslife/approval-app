@@ -192,11 +192,11 @@
   </v-container>
 </template>
 <script lang="ts" setup>
-  import { errorMessage, errorDetail } from '@/utils/errorMessage'
   import type { UserInfo } from '@/stores/user'
-  import UserAvatar from '@/components/UserAvatar.vue'
   import PageHeader from '@/components/PageHeader.vue'
+  import UserAvatar from '@/components/UserAvatar.vue'
   import { useUserStore } from '@/stores/user'
+  import { errorDetail, errorMessage } from '@/utils/errorMessage'
   import { normalizeRole, ROLE_LABELS } from '@/utils/permissions'
   import { DEFAULT_VISUALABLE, PRODUCT_FIELDS } from '@/utils/productFields'
   // 版本号唯一来源：构建时会内联为常量字符串（不把整个 package.json 打进 bundle）
@@ -328,7 +328,9 @@
     prefSaveState.value = 'saving'
     prefSaveError.value = ''
     return userStore.savePreferences({ columnVisibility: diff })
-      .then(() => { prefSaveState.value = 'saved' })
+      .then(() => {
+        prefSaveState.value = 'saved'
+      })
       .catch(error => {
         console.error('[userSetting] 保存字段显隐失败:', error)
         prefSaveState.value = 'error'

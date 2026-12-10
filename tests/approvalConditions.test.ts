@@ -1,3 +1,4 @@
+import type { ApprovalBranch, BranchCondition, ConditionExpr } from '@/types/approval'
 import { describe, expect, it } from 'vitest'
 import {
   branchConditions,
@@ -13,12 +14,13 @@ import {
   stepMembersOf,
   uid,
 } from '@/types/approval'
-import type { ApprovalBranch, BranchCondition, ConditionExpr } from '@/types/approval'
 
-const cond = (field: string, op: BranchCondition['op'], value: unknown): BranchCondition =>
-  ({ field, op, value })
-const branchOf = (parts: Partial<ApprovalBranch>): ApprovalBranch =>
-  ({ id: 'b1', name: 'branch', steps: [], ...parts }) as ApprovalBranch
+function cond (field: string, op: BranchCondition['op'], value: unknown): BranchCondition {
+  return { field, op, value }
+}
+function branchOf (parts: Partial<ApprovalBranch>): ApprovalBranch {
+  return ({ id: 'b1', name: 'branch', steps: [], ...parts }) as ApprovalBranch
+}
 
 describe('uid', () => {
   it('batch generation has no duplicates', () => {
@@ -104,12 +106,12 @@ describe('evalConditionExpr', () => {
             cond('amount', 'gt', 5000),
           ],
         },
-        cond('amount', 'gt', 20000),
+        cond('amount', 'gt', 20_000),
       ],
     }
     expect(evalConditionExpr(expr, { isLamp: 'yes', amount: 6000 })).toBe(true)
     expect(evalConditionExpr(expr, { isLamp: 'no', amount: 6000 })).toBe(false)
-    expect(evalConditionExpr(expr, { isLamp: 'no', amount: 30000 })).toBe(true)
+    expect(evalConditionExpr(expr, { isLamp: 'no', amount: 30_000 })).toBe(true)
   })
 })
 

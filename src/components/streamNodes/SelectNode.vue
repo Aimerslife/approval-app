@@ -134,10 +134,10 @@
 </template>
 
 <script setup lang="ts">
-  import { errorMessage } from '@/utils/errorMessage'
   import type { UserBrief } from '@/api/api'
   import { computed, onMounted, ref } from 'vue'
   import { useUserStore } from '@/stores/user'
+  import { errorMessage } from '@/utils/errorMessage'
   // 通讯录数据的会话级缓存：先弹窗再加载（见 utils/orgPickerCache 的模块说明）
   import { deptUsersCache, deptUsersFresh, type DeptUsersSnapshot, fetchDeptUsersOnce, fetchOrgTreeOnce } from '@/utils/orgPickerCache'
   import DepartmentNode from '../DepartmentNode.vue'

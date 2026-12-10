@@ -1,9 +1,9 @@
-import { errorMessage } from './errorMessage'
 import type { ApprovalFlow } from '@/types/approval'
 import pb from '@/pocketbase.ts'
 import { collectProbes } from '@/utils/approvalProbe'
 import { probeQueryKey } from '@/utils/pbRequestKeys'
 import { bindFilterParams } from '@/utils/rotationQuery'
+import { errorMessage } from './errorMessage'
 
 /** 查询结果：节点 id → 是否存在记录 */
 export type ProbeAnswers = Record<string, boolean>
@@ -31,9 +31,10 @@ export async function resolveProbes (
     if (raw) {
       try {
         // 占位符从**当前单**取值：与轮转行条件共用同一套绑定与报错
+        // eslint-disable-next-line unicorn/no-array-method-this-argument -- pb.filter 是 PocketBase SDK 的方法，不是 Array#filter（规则按名字误判）
         filter = pb.filter(raw, bindFilterParams(raw, ctx))
       } catch (error) {
-        throw new Error(`${label}：${errorMessage(error)}`)
+        throw new Error(`${label}：${errorMessage(error)}`, { cause: error })
       }
     }
     try {
@@ -51,7 +52,7 @@ export async function resolveProbes (
     } catch (error) {
       // PB 的 400 文案对配置者没有意义（通常是列名不对），把原始信息带上便于定位
       const why = errorMessage(error)
-      throw new Error(`${label}：查询失败 —— ${why}`)
+      throw new Error(`${label}：查询失败 —— ${why}`, { cause: error })
     }
   }
   return answers

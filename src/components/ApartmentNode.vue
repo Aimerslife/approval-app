@@ -8,16 +8,16 @@
     <!-- 不设 open-all：树默认收起，点击部门再展开，减少 DOM 数量 -->
     <v-treeview
       v-else-if="treeItems.length > 0"
-      :hide-actions="true"
+      activatable
+      :activated="activated"
+      active-class="tree-active-item"
+      color="#E8F0FE"
       density="compact"
+      :hide-actions="true"
       indent-lines
       indent-lines-opacity="0.2"
       item-value="id"
-      activatable
       :items="treeItems"
-      color="#E8F0FE"
-      active-class="tree-active-item"
-      v-model:activated="activated"
       open-on-click
       @update:activated="onActivated"
     >
@@ -77,7 +77,7 @@
     is_leader?: boolean
     children?: TreeItem[]
   }
-  const props = defineProps({
+  defineProps({
     treeItems: {
       type: Array,
       default: () => [],

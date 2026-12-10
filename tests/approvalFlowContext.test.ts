@@ -46,13 +46,13 @@ describe('toFlowContext', () => {
   })
 
   it('merges derived fields (gross margin / overseas amount)', () => {
-    const out = toFlowContext({ data: { 'SKU3月前毛利润': '20', 'SKU3月前回款': '100', '总库存金额': 500 } })
+    const out = toFlowContext({ data: { SKU3月前毛利润: '20', SKU3月前回款: '100', 总库存金额: 500 } })
     expect(out['毛利率(SKU3月前)']).toBe(20)
     expect(out['海外仓库存金额']).toBe(500)
   })
 
   it('missing inputs make derived margin null (never 0)', () => {
-    const out = toFlowContext({ data: { 'SKU3月前毛利润': '20' } })
+    const out = toFlowContext({ data: { SKU3月前毛利润: '20' } })
     expect(out['毛利率(SKU3月前)']).toBeNull()
   })
 })
@@ -65,7 +65,7 @@ describe('flowContextOfOrder', () => {
 
   it('old orders without a snapshot fall back to the live relation (derived keys always present)', () => {
     expect(flowContextOfOrder({ expand: { relation: { data: { b: '2' } } } })).toEqual({
-      b: '2',
+      'b': '2',
       '毛利率(SKU3月前)': null,
       '海外仓库存金额': null,
     })
@@ -100,13 +100,13 @@ describe('receiverTeamOf', () => {
   })
 
   it('a team not registered in the people table degrades to empty (not a wrong dept)', () => {
-    expect(receiverTeamOf({ chain: { context: { '团队': '不存在的团队' } } })).toBe('')
+    expect(receiverTeamOf({ chain: { context: { 团队: '不存在的团队' } } })).toBe('')
   })
 
   it('legacy orders use the old column name (组别); new ones use 团队', () => {
     // both keys resolve through the same dept lookup; unknown teams stay empty
-    expect(receiverTeamOf({ chain: { context: { '组别': '不存在组' } } })).toBe('')
-    expect(receiverTeamOf({ chain: { context: { '团队': 'TK' } } })).toBe('市场部')
+    expect(receiverTeamOf({ chain: { context: { 组别: '不存在组' } } })).toBe('')
+    expect(receiverTeamOf({ chain: { context: { 团队: 'TK' } } })).toBe('市场部')
   })
 })
 

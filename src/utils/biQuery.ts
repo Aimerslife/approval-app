@@ -36,6 +36,29 @@ export function pbQuote (value: string): string {
   return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, String.raw`\"`) + '"'
 }
 
+/**
+ * 筛选下拉（facet）的占位值黑名单。
+ *
+ * 「待补充」这类占位词是 Excel 上传时没填的单元格 —— 它们能进 bi_rows 真实列，
+ * 筛选 / 排序都用它，但把它放进下拉只会诱导用户选一个无业务含义的值
+ * （选了「部门=待补充」也确实能筛出那 21 行，但那不是筛选的目的）。
+ *
+ * 为什么在服务端 facets 端点过滤而不是改库：这 21 行是真实数据行，
+ * 改库会影响筛选 / 排序 / 建单关联；改上传侧（Excel 解析）又管不住历史数据。
+ * 下拉是唯一「占位词没有业务价值」的消费方，所以在出口处拦一道。
+ */
+export const FACET_PLACEHOLDER_VALUES = ['待补充'] as const
+
+/** 判断一个 facet 取值是否为占位值（不应出现在筛选下拉里）。 */
+export function isFacetPlaceholder (value: string): boolean {
+  return (FACET_PLACEHOLDER_VALUES as readonly string[]).includes(value.trim())
+}
+
+/** 从 facet 取值数组里剔除占位值。 */
+export function filterFacetValues (values: string[]): string[] {
+  return values.filter(v => !isFacetPlaceholder(v))
+}
+
 /** 页面筛选条件 → PB 查询参数。列名一律传 ASCII 列名（见 biColumnOf）。 */
 export interface BiRowQuery {
   componentId: string

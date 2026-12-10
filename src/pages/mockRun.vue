@@ -269,8 +269,8 @@
   // 动态审批人（角色）解析：只读
   import { flowHasRoles, resolveFlowRoles } from '@/utils/approvalRoles'
   import { nextStepSameApprover } from '@/utils/approvalRuntime'
-  // 审批类型覆盖（global + template 两层）：只读
-  import { resolveTypeTemplates, slimTypeTemplates } from '@/utils/approvalTypes'
+  // 审批类型覆盖（global + template 两层）：只读。通用结论清单行在这里一并并入快照
+  import { snapshotTypesWithUniversal } from '@/utils/approvalTypes'
   import { loadApprovalTypeOverrides } from '@/utils/approvalTypeStore'
   import { getApproval } from '@/utils/collection'
   // 建单期的流程展开（引用/数据查询/组间轮询）：只读
@@ -391,16 +391,16 @@
     startError.value = ''
     starting.value = true
     try {
-      // 1. 审批类型覆盖（与建单同口径：global + template 两层合并）
+      // 1. 审批类型覆盖（与建单同口径：global + template 两层合并；通用结论清单行一并并入，
+      //    未启用 / 不成形状时不进快照，办理侧照旧摆模板环节配置的选项）
       const [globalTypes, templateTypes] = await Promise.all([
         loadApprovalTypeOverrides({ kind: 'global' }),
         loadApprovalTypeOverrides({ kind: 'template', templateId: template.id }),
       ])
-      const resolvedTypes = resolveTypeTemplates([globalTypes.overrides, templateTypes.overrides])
-      const types = slimTypeTemplates(resolvedTypes)
+      const types = snapshotTypesWithUniversal([globalTypes.overrides, templateTypes.overrides])
       typeCount.value = Object.keys(types).length
-      // 办理选项不再单独下发：types 进 mockOrder.chain 快照后，ApprovalDetailView 按
-      // 「审批类型自动匹配」口径（enabled 全集，见 enabledTypeOptionsFromSnapshot）自动摆出
+      // 办理选项不再单独下发：types 进 mockOrder.chain 快照后，办理表单（ApprovalHandleForm）
+      // 按快照里有没有启用的通用结论清单行决定摆「清单条目」还是「模板环节配置」
 
       // 2. 建单期展开：引用模板 → 数据查询（留命中分支）→ 组间轮询（与 createTaskForRow 一致）
       const expanded = await expandFlowForOrder(template.flow, context)

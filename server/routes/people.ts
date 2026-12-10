@@ -1,5 +1,5 @@
-import { errorMessage } from '../../src/utils/errorMessage'
 import type { Route } from '../router'
+import { errorMessage } from '../../src/utils/errorMessage'
 import { json, readBody } from '../http'
 import { addPerson, readPeople, updatePersonDept } from '../people'
 

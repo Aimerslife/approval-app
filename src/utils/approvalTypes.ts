@@ -5,7 +5,7 @@
  * 以前这些差异全是 `components/ApprovalNode.vue` 里的 v-if / v-else-if 与 `collectResult` 的
  * switch：接收类出数量、回收类出数量 + 金额、其他原因出原因/二级原因/补充说明、报废清仓
  * 什么也不填但写死一个确认标记…… 每加一种结论就要动组件。现在把它们收成"数据 + 一个渲染器"，
- * 结论码 -> 要填什么 在**页面**里维护（见 pages/approvalTypeSetting.vue）。
+ * 结论码 -> 要填什么 由「审批模板」页的「审批类型」页签维护（通用结论清单，见下方 UNIVERSAL_CODE）。
  *
  * ## 三级回落（与 utils/pushRules 的默认规则同一套口径）
  *   1. `DEFAULT_TYPE_TEMPLATES`（本文件，= **改造前硬编码的行为**，逐条固化）；
@@ -39,7 +39,7 @@ import { APPROVAL_RESULTS, type ApprovalNodeOption } from '@/types/approval'
  *   · team —— 「选择接收团队 / 选择接收部门」那种"点开选一个团队/部门"的复合控件（`pick` 决定粒度）；
  *   · none —— 不渲染控件（只在数据里占位，如"选中即写死某字段"的类型）。
  */
-export type TypeControl = 'number' | 'text' | 'textarea' | 'select' | 'radio' | 'auto' | 'team' | 'none'
+export type TypeControl = 'number' | 'text' | 'textarea' | 'select' | 'radio' | 'auto' | 'team' | 'none' | 'checkbox' | 'chips'
 
 /**
  * 数值上限的**来源**（固定几种，不是表达式）。
@@ -157,6 +157,8 @@ export const TYPE_CONTROL_OPTIONS: ReadonlyArray<{ value: TypeControl, title: st
   { value: 'text', title: '单行文本', hint: '一行文本' },
   { value: 'select', title: '下拉选择', hint: '选项多、或要分组时用' },
   { value: 'radio', title: '单选按钮', hint: '选项少（≤3）时更直观' },
+  { value: 'checkbox', title: '多选（勾选框）', hint: '可勾多个候选；值以数组写进 extra，流程走向仍按结论码' },
+  { value: 'chips', title: '按钮组', hint: '色彩化按钮，点击即选（单选语义）' },
   { value: 'auto', title: '自动（少用单选、多则下拉）', hint: '与改造前的口径一致：选项 ≤3 用单选，否则下拉' },
   { value: 'team', title: '选接收方（组别 / 团队）', hint: '打开选人面板，选中即记为接收方' },
   { value: 'none', title: '不出控件', hint: '只在数据里占位，不渲染任何输入框' },
@@ -428,7 +430,7 @@ export interface ApprovalTypeOverride {
 /** code → 该层的覆盖（页面与 store 之间传的就是它） */
 export type ApprovalTypeOverrideMap = Record<string, ApprovalTypeOverride>
 
-const CONTROL_VALUES: ReadonlySet<string> = new Set(['number', 'text', 'textarea', 'select', 'radio', 'auto', 'team', 'none'])
+const CONTROL_VALUES: ReadonlySet<string> = new Set(['number', 'text', 'textarea', 'select', 'radio', 'auto', 'team', 'none', 'checkbox', 'chips'])
 const LIMIT_VALUES: ReadonlySet<string> = new Set(['receive_cap', 'stock_qty', 'stock_amount'])
 
 /** 认不出的控件 → 按文本处理（写坏了也要能开页面，不要整块崩掉） */
@@ -737,4 +739,171 @@ export function fieldSummaryOf (field: TypeField): string {
     parts.push(`当 ${field.showWhen.key} ∈ ${field.showWhen.in.join('/')}`)
   }
   return parts.join(' · ')
+}
+
+/*
+ * ==================== 通用结论清单（一个通用类型） ====================
+ *
+ * 用户诉求：不用 22 个内置结论码逐个配，只维护**一份结论清单**——每条 = 显示文案 +
+ * 绑定的结论码（决定流程走哪条线）+ 展示方式（单选 / 多选，默认单选）。可自由增删。
+ *
+ * ## 存放（完全不动既有架构）
+ * 它就是 `approval_types` 集合里**一个特殊码**（`UNIVERSAL_CODE`）的覆盖行：
+ *   · 结论清单放在 TypeField[].options 里（value=文案，data.result=绑定的结论码）；
+ *   · fields[0].control = 展示方式（'radio' | 'auto' 单选、'select' 下拉、
+ *     'chips' 按钮组——三者都是单选语义；'checkbox' 多选收集信息）——
+ *     单选语义时选中项的 data.result 就是提交的结论码；多选只收集信息、值落 extra（数组），
+ *     路由仍按单选那套（见下）；
+ *   · note = 给办理人的提示；enabled = 这个清单是否启用（false = 办理侧沿用内置全集）。
+ * 读写走 saveApprovalTypeOverride / loadApprovalTypeOverrides 既有通道（三级回落照旧：
+ * 内置 = 未启用 → 全局 → 模板级），`normalizeTypeOverride` 原样收编它，无需新集合、新迁移。
+ *
+ * ## 与 22 个内置码的关系
+ * **共存不互斥**：清单启用 → 办理选项摆清单里的条目（不再摆模板环节配的选项）；
+ * 清单未启用（默认）→ 现行为原样。22 个码的编辑器、快照、渲染器全部不动。
+ */
+
+/** 通用结论清单占用的特殊码（不会与 22 个真实结论码相撞：带保留前缀） */
+export const UNIVERSAL_CODE = '__universal'
+
+/** 一条结论上「输入框」的配置（选中这条文案时，办理人要补充填写的信息） */
+export interface UniversalInput {
+  /** 办理页输入框的提示文案（如「接收数量」「补充说明」） */
+  label: string
+  /** 是否必填（必填 = 空着不让提交） */
+  required: boolean
+}
+
+/**
+ * 通用结论清单里的一条结论（落库形态 = TypeFieldOption，这里给一个业务视角的别名）。
+ *
+ * **以结论码为主**：同一个 result（结论码）下可以挂多条文案——比如「同意接收」和
+ * 「批准入库」都绑 pass，办理人看到的是多条选项，流程走的是同一条线；每条文案
+ * 还可以单独配一个输入框（选中它才出现）。
+ */
+export interface UniversalConclusion {
+  /** 显示文案（办理人看到的说法，如「同意接收」） */
+  label: string
+  /** 绑定的结论码（决定流程走哪条线；多选收集项也各挂一个码，供后续按需扩展） */
+  result: string
+  /** 选中这条时要补充填写的信息（不配 = 不出输入框）；仅单选形态生效，多选收集不下 */
+  input?: UniversalInput
+}
+
+/** 输入框的值在 extra 里的键名（固定，避免与 qty/amount/reason 等既有键相撞） */
+export const UNIVERSAL_INPUT_KEY = 'universal_input'
+
+/** 多选结论收集下来的值在 extra 里的键名（固定，避免与 qty/amount/reason 等既有键相撞） */
+export const UNIVERSAL_EXTRA_KEY = 'universal_choices'
+
+/**
+ * 「通用结论清单」认的展示方式：单选语义三种（radio / auto / select 下拉 / chips 按钮组）
+ * + 多选一种（checkbox）。加新展示方式时**两处同步**：这里 + universalFieldsOf 的签名。
+ */
+const UNIVERSAL_CONTROLS: ReadonlySet<string> = new Set(['radio', 'auto', 'select', 'chips', 'checkbox'])
+
+/**
+ * 从一行覆盖（TypeField[]）里读出通用结论清单：null = 这一层没配 / 不成形状。
+ *
+ * 约定的行形状（见上方模块注释）：fields 里恰好有一个 control 为
+ * UNIVERSAL_CONTROLS 中之一的字段、options 就是结论清单。
+ * 逐项兜底：文案空的丢、码空的丢——写坏一项不影响其它项（与 normalizeField 同一思路）。
+ */
+export function universalConclusionsFromFields (fields: readonly TypeField[] | undefined): UniversalConclusion[] | null {
+  const control = fields?.[0]?.control
+  if (!control || !UNIVERSAL_CONTROLS.has(control)) {
+    return null
+  }
+  const list: UniversalConclusion[] = []
+  const seen = new Set<string>()
+  for (const opt of fields![0]?.options ?? []) {
+    const label = String(opt.value ?? '').trim()
+    if (!label || seen.has(label)) {
+      continue
+    }
+    const result = String((opt.data as Record<string, unknown> | undefined)?.result ?? '').trim()
+    if (!result) {
+      continue
+    }
+    seen.add(label)
+    /* 输入框配置原样带回（v1 无该键的老数据 → undefined，天然兼容） */
+    const rawInput = (opt.data as Record<string, unknown> | undefined)?.input as Record<string, unknown> | undefined
+    const input: UniversalInput | undefined = rawInput
+      ? {
+          label: String(rawInput.label ?? '').trim(),
+          required: rawInput.required === true,
+        }
+      : undefined
+    /* 文案、码都在但输入框文案被写空 → 整个输入框配置丢弃（半截配置不带毒） */
+    list.push(input && input.label ? { label, result, input } : { label, result })
+  }
+  return list
+}
+
+/** 通用结论清单这一行覆盖（供页签草稿 / saveApprovalTypeOverride 使用）；control 见 UNIVERSAL_CONTROLS */
+export function universalFieldsOf (list: readonly UniversalConclusion[], control: 'radio' | 'checkbox' | 'select' | 'chips'): TypeField[] {
+  return [{
+    key: UNIVERSAL_EXTRA_KEY,
+    label: '结论',
+    control,
+    required: true,
+    options: list.map(c => ({
+      value: c.label,
+      label: c.label,
+      data: {
+        result: c.result,
+        ...(c.input ? { input: c.input } : {}),
+      },
+    })),
+  }]
+}
+
+/**
+ * 「通用结论清单」当前是否**启用且成形状**（办理侧与设置页共用的同一个判定）。
+ *
+ * 只认这个判定、别在调用方各写一遍 —— 启用判定一旦分岔，就会出现"设置页显示已接管、
+ * 办理侧还在摆内置全集"的两张皮。
+ */
+export function universalEnabledOf (
+  snapshot: Record<string, ApprovalTypeTemplate> | undefined,
+): boolean {
+  const row = snapshot?.[UNIVERSAL_CODE]
+  if (!row || row.enabled === false) {
+    return false
+  }
+  const list = universalConclusionsFromFields(row.fields)
+  return !!list && list.length > 0
+}
+
+/** 办理侧拿「通用结论清单」这一行覆盖的形状（fields / enabled），没启用 / 不成形状 = undefined */
+export function universalRowOf (
+  snapshot: Record<string, ApprovalTypeTemplate> | undefined,
+): ApprovalTypeTemplate | undefined {
+  const row = snapshot?.[UNIVERSAL_CODE]
+  if (!row || row.enabled === false) {
+    return undefined
+  }
+  const list = universalConclusionsFromFields(row.fields)
+  return list && list.length > 0 ? row : undefined
+}
+
+/**
+ * 建单快照的 `types` 组装：在 `slimTypeTemplates(resolveTypeTemplates(...))` 之上**并入通用清单行**。
+ *
+ * 为什么必须单独并入：resolveTypeTemplates 只铺 22 个内置码，`__universal` 的覆盖行
+ * 根本不在它的输出里 —— 不加这一步，清单配好也永远进不了单据快照（办理侧读不到）。
+ * 收编规则与快照其它行一致：未启用 / 不成形状（没有可用的结论条目）→ 不进快照，
+ * 办理侧照旧走「模板环节配置」的选项；启用且成形状 → 以 global → template 的最终
+ * 解析结果整行带入（建单期冻结，后来改动不影响已建的单）。
+ */
+export function snapshotTypesWithUniversal (
+  layers: ReadonlyArray<ApprovalTypeOverrideMap | undefined>,
+): Record<string, ApprovalTypeTemplate> {
+  const types = slimTypeTemplates(resolveTypeTemplates(layers))
+  const resolved = resolveTypeTemplate(UNIVERSAL_CODE, layers)
+  const list = universalConclusionsFromFields(resolved.fields)
+  if (resolved.enabled !== false && list && list.length > 0) {
+    types[UNIVERSAL_CODE] = resolved
+  }
+  return types
 }

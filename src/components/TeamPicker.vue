@@ -47,16 +47,6 @@
         </div>
       </template>
     </v-sheet>
-
-    <div class="team-picker__note">
-      <template v-if="mode === 'team'">
-        候选来自团队表（部门 = parent，负责人取 parentManager）
-      </template>
-
-      <template v-else-if="team">仅显示「{{ team }}」部门下的团队</template>
-
-      <template v-else>候选来自团队表（共 {{ teamGroupCount() }} 个团队）</template>
-    </div>
   </div>
 </template>
 

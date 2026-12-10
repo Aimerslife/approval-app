@@ -6,12 +6,16 @@
  * 为什么单独一个文件、而不是写在 setDatas.vue 里：
  *   解析 + 表头匹配是纯函数逻辑，放这里才能被 node / tsx 直接加载做单测
  *   （SFC 里的代码跑不起来）。所以本文件**刻意不依赖任何应用模块** ——
- *   只依赖 xlsx 和 productFields，不 import pocketbase、不碰 import.meta.env。
+ *   只依赖 productFields，不 import pocketbase、不碰 import.meta.env。
+ *
+ * xlsx 是**动态 import**（parseExcelSheet 内部才加载）：它有 400+ KB，
+ * 静态引入会让所有用到本模块的页面 chunk 都背上它，而解析只在
+ * 「用户选中 Excel 文件」那一刻才需要 —— 与 ApprovalSummaryTable 里
+ * jspdf / html2canvas 的取舍一致。
  *
  * 列名对齐的所有规则都在 productFields.ts（matchFieldKey / resolveFieldValue），
  * 和 BI 拉取走的是同一份，不会两处各写一套。
  */
-import * as XLSX from 'xlsx'
 import { cleanFieldName, matchFieldKey, PRODUCT_FIELDS, resolveFieldValue } from './productFields'
 
 /** 表头最多往前找几行 —— 有些导出文件顶部有标题行 / 筛选说明行 */
@@ -155,9 +159,12 @@ export function normalizeCell (value: unknown): unknown {
 /**
  * 解析上传文件（ArrayBuffer）的第一个工作表。
  *
+ * xlsx 走动态 import：模块加载（几百 KB）只发生在真正解析文件时。
+ *
  * @throws 文件里没有工作表时抛错（调用方负责提示）
  */
-export function parseExcelSheet (buffer: ArrayBuffer): ParsedExcelSheet {
+export async function parseExcelSheet (buffer: ArrayBuffer): Promise<ParsedExcelSheet> {
+  const XLSX = await import('xlsx')
   // 显式 type: 'array' —— 直接把 ArrayBuffer 丢给 SheetJS 时类型嗅探并不可靠
   const workbook = XLSX.read(new Uint8Array(buffer), { type: 'array', cellDates: true })
   const sheetName = workbook.SheetNames[0]

@@ -8,9 +8,15 @@
 // biome-ignore lint: disable
 export {}
 declare global {
+  const CELL_PADDING: typeof import('../src/composables/useDataTableLayout').CELL_PADDING
   const EffectScope: typeof import('vue').EffectScope
+  const LEADING_COLUMNS: typeof import('../src/composables/useDataTableLayout').LEADING_COLUMNS
+  const MIN_COL_WIDTH: typeof import('../src/composables/useDataTableLayout').MIN_COL_WIDTH
   const PENDING_REFRESH_MS: typeof import('../src/stores/pending').PENDING_REFRESH_MS
+  const RESIZE_ZONE: typeof import('../src/composables/useDataTableLayout').RESIZE_ZONE
   const SANDBOX_ROW_PAGE_SIZE: typeof import('../src/composables/useSandbox').SANDBOX_ROW_PAGE_SIZE
+  const SELECT_HEADER: typeof import('../src/composables/useDataTableLayout').SELECT_HEADER
+  const TASK_STATUS_FILTER_ITEMS: typeof import('../src/composables/useBiTableFilters').TASK_STATUS_FILTER_ITEMS
   const acceptHMRUpdate: typeof import('pinia').acceptHMRUpdate
   const asyncComputed: typeof import('@vueuse/core').asyncComputed
   const autoResetRef: typeof import('@vueuse/core').autoResetRef
@@ -113,6 +119,7 @@ declare global {
   const storeToRefs: typeof import('pinia').storeToRefs
   const syncRef: typeof import('@vueuse/core').syncRef
   const syncRefs: typeof import('@vueuse/core').syncRefs
+  const taskStatusQueryOf: typeof import('../src/composables/useBiTableFilters').taskStatusQueryOf
   const templateRef: typeof import('@vueuse/core').templateRef
   const throttledRef: typeof import('@vueuse/core').throttledRef
   const throttledWatch: typeof import('@vueuse/core').throttledWatch
@@ -157,6 +164,7 @@ declare global {
   const useBase64: typeof import('@vueuse/core').useBase64
   const useBattery: typeof import('@vueuse/core').useBattery
   const useBiDataStore: typeof import('../src/stores/biData').useBiDataStore
+  const useBiTableFilters: typeof import('../src/composables/useBiTableFilters').useBiTableFilters
   const useBluetooth: typeof import('@vueuse/core').useBluetooth
   const useBreakpoints: typeof import('@vueuse/core').useBreakpoints
   const useBroadcastChannel: typeof import('@vueuse/core').useBroadcastChannel
@@ -176,6 +184,7 @@ declare global {
   const useCurrentElement: typeof import('@vueuse/core').useCurrentElement
   const useCycleList: typeof import('@vueuse/core').useCycleList
   const useDark: typeof import('@vueuse/core').useDark
+  const useDataTableLayout: typeof import('../src/composables/useDataTableLayout').useDataTableLayout
   const useDateFormat: typeof import('@vueuse/core').useDateFormat
   const useDebounce: typeof import('@vueuse/core').useDebounce
   const useDebounceFn: typeof import('@vueuse/core').useDebounceFn
@@ -278,6 +287,7 @@ declare global {
   const useStepper: typeof import('@vueuse/core').useStepper
   const useStorage: typeof import('@vueuse/core').useStorage
   const useStorageAsync: typeof import('@vueuse/core').useStorageAsync
+  const useStreamSave: typeof import('../src/composables/useStreamSave').useStreamSave
   const useStyleTag: typeof import('@vueuse/core').useStyleTag
   const useSupported: typeof import('@vueuse/core').useSupported
   const useSwipe: typeof import('@vueuse/core').useSwipe
@@ -347,6 +357,12 @@ declare global {
   // @ts-ignore
   export type { UseApprovalSelectOptions } from '../src/composables/useApprovalSelect'
   import('../src/composables/useApprovalSelect')
+  // @ts-ignore
+  export type { AppliedChip } from '../src/composables/useBiTableFilters'
+  import('../src/composables/useBiTableFilters')
+  // @ts-ignore
+  export type { HeaderSpec, DataTableLayoutOptions } from '../src/composables/useDataTableLayout'
+  import('../src/composables/useDataTableLayout')
   // @ts-ignore
   export type { IndependentSubmitPayload } from '../src/composables/useNodeSubmit'
   import('../src/composables/useNodeSubmit')

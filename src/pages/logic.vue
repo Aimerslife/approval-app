@@ -19,7 +19,7 @@
       </div>
     </div>
 
-    <v-container class="pt--35px">
+    <v-container>
       <MdPreview
         v-if="data.id"
         class="logic-md"
@@ -91,6 +91,20 @@
 </script>
 
 <style lang="scss" scoped>
+/*
+ * 正文留白。
+ *
+ * md-editor-v3 的**预览态**（MdPreview 自带 `.md-editor-previewOnly`）在
+ * lib/preview.css 里把 `.md-editor-preview` 的内边距清零
+ * （`.md-editor-previewOnly .md-editor-preview { padding: 0 }`）——
+ * 它默认使用方会自己摆进带内边距的容器，所以组件本身不留白。
+ * 换掉 v-md-editor 之后正文就整段贴着白色面板的边缘，读起来很挤；这里补回来：
+ * 横向随视口收放（16~48px），顶部少量、底部多留一截（滚到底不顶格）。
+ */
+.logic-md :deep(.md-editor-preview) {
+  padding: 8px clamp(16px, 4vw, 48px) 72px;
+}
+
 /* ig 吸顶横条：surface 半透明 + 模糊，滚后出细底线（原为实底 + 阴影） */
 .logic-topbar {
   background: color-mix(in srgb, var(--ig-surface) 88%, transparent);

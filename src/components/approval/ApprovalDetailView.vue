@@ -126,10 +126,10 @@
           办理前先看责任归属；本单还没选原因 / 规则表里没配这条原因时整块隐藏。
           句子形态「运营承担40%，开发承担60%」，与表格「责任划分」列同一份实现。
         -->
-        <div v-if="activeResp" class="resp-block mt-2">
+        <!-- <div v-if="activeResp" class="resp-block mt-2">
           <div class="text-[12px] text-medium-emphasis mb-1">责任划分（{{ activeResp.reason }}）</div>
           <div class="text-[13px]">{{ respSentence }}</div>
-        </div>
+        </div> -->
 
         <GoodsInfo :product="order.expand?.relation" />
 
@@ -176,7 +176,7 @@
               :stock-amount="stockAmount"
               :stock-qty="stockQty"
               :type-templates="order.chain?.types"
-              @submit-independent="payload => emit('submitIndependent', payload)"
+              @submit-independent="payload => emit('submit-independent', payload)"
             />
 
             <!-- 时间线最后一条：流转为什么停下（与审批页同一口径） -->
@@ -315,17 +315,17 @@
   })
 
   const emit = defineEmits<{
-    submit: [payload: NodeSubmitPayload]
-    select: [payload: { action: 'cc' | 'transfer', user: UserBrief }]
+    'submit': [payload: NodeSubmitPayload]
+    'select': [payload: { action: 'cc' | 'transfer', user: UserBrief }]
     /**
      * 独立审批提交自己的结论：落库仍由调用方接（useIndependentSubmit）——
      * 与 submit 同一架构（组件收集、页面落库），但**不走 submit 通道**：
      * 独立审批不推进流程、不改主单 status（见 useNodeSubmit 的 useIndependentSubmit）。
      */
-    submitIndependent: [payload: IndependentSubmitPayload]
-    close: []
-    prev: []
-    next: []
+    'submit-independent': [payload: IndependentSubmitPayload]
+    'close': []
+    'prev': []
+    'next': []
   }>()
 
   const router = useRouter()

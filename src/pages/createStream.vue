@@ -1041,8 +1041,10 @@
           <v-dialog v-model="typeDialog" max-width="560" scrollable>
             <v-card class="p-2">
               <v-card-title class="text-[18px]">审批类型（办理选项自动匹配）</v-card-title>
+
               <v-card-text>
                 <div v-if="typeLoading" class="text-caption text-medium-emphasis">加载中…</div>
+
                 <template v-else>
                   <div v-for="grp in groupedTypes" :key="grp.category" class="mt-3">
                     <div class="text-subtitle-2 text-medium-emphasis">{{ grp.category }}</div>
@@ -1151,8 +1153,6 @@
 </template>
 
 <script lang="ts" setup>
-  import { useAppStore } from '@/stores/app'
-  import { devLog } from '@/utils/devLog'
   import type { OrgSelectPayload } from '@/components/OrgTree.vue'
   import type {
     ApprovalChainItem,
@@ -1188,8 +1188,12 @@
   import WarehousePicker from '@/components/flow/WarehousePicker.vue'
   import OrgTree from '@/components/OrgTree.vue'
   import { isEditorFullscreen } from '@/composables/useEditorFullscreen'
-  import { APPROVAL_RESULTS, collapseConditionValue, conditionValues, FIELD_REF_PREFIX, flowToChain, isConditionGroup, isResultCondition, PROBE_EMPTY_BRANCH, PROBE_EXISTS_BRANCH, uid } from '@/types/approval'
-  import { ensureRejectLoopBack, graphToFlowFrom } from '@/utils/approvalFlow'
+  // 模板保存链路（画布校验 → 补回退分支 → 弃置段烙印 → 拍平 chain → 写库）的唯一实现
+  import { useStreamSave } from '@/composables/useStreamSave'
+  import { useAppStore } from '@/stores/app'
+  import { APPROVAL_RESULTS, collapseConditionValue, conditionValues, FIELD_REF_PREFIX, isConditionGroup, isResultCondition, PROBE_EMPTY_BRANCH, PROBE_EXISTS_BRANCH, uid } from '@/types/approval'
+  // 「跳出循环 / 轮完走向 / 提前结束轮询」的候选环节：与保存期白名单共用同一份口径
+  // （保存链路本体在 composables/useStreamSave —— ensureRejectLoopBack / markDiscardSegments 在那边调用）
   // 审批类型清单（「审批类型自动匹配」）：办理选项不再逐环节人工配树，由这份清单统一下发
   import {
     type ApprovalTypeTemplate,
@@ -1198,7 +1202,7 @@
   } from '@/utils/approvalTypes'
   // 类型覆盖的读取（global / template 两层）在 store 这边（与设置页、审批模型页同一份）
   import { loadApprovalTypeOverrides } from '@/utils/approvalTypeStore'
-  import { addApproval, getApprovalOne, getApprovalOptions, loadWarehouses, updateApprovalModel } from '@/utils/collection'
+  import { getApprovalOne, getApprovalOptions, loadWarehouses } from '@/utils/collection'
   // 条件字段候选：与卡片内部画布共用同一份（见 utils/conditionFields 的文件头）
   import { CONDITION_FIELD_OPTIONS } from '@/utils/conditionFields'
   // 条件左值的「简单四则运算」：语法检查在这里（求值在 types/approval 的 evalCondition 里）
@@ -1217,7 +1221,7 @@
 
   const isActive = ref(false)
   const status = ref(false)
-  const saving = ref(false)
+  // saving 由 useStreamSave 返回（保存链路的防连点状态在 composable 里）
   const streamName = ref<string>('')
   /** 画布 / 名称是否有未保存改动：用于离开拦截与重置提示 */
   const isDirty = ref(false)
@@ -1229,7 +1233,9 @@
     pauseDirtyWatch = true
     isDirty.value = false
     // 深 watch 在本轮 flush 中先于 nextTick 回调执行
-    void nextTick(() => { pauseDirtyWatch = false })
+    void nextTick(() => {
+      pauseDirtyWatch = false
+    })
   }
   const radios = ref('manager')
   /** 编辑模式：加载已有模板时记录其 id，保存走 update */
@@ -2849,10 +2855,6 @@
     markClean()
   }
 
-  function graphToFlow (): ReturnType<typeof graphToFlowFrom> {
-    return graphToFlowFrom(nodes.value, edges.value, { allowEmptyMembers: true })
-  }
-
   // ===== 整图持久化 =====
 
   /** 剥离 vue-flow 运行时字段，序列化为可入库的最小快照 */
@@ -2954,53 +2956,25 @@
 
   const streamNameRule = (v: string) => !!v || '审批流名称不能为空'
 
-  async function saveStream () {
-    if (!streamName.value.trim()) {
-      appStore.notify('请输入审批流名称', 'warning')
-      return
-    }
-    // 办理选项已改「审批类型自动匹配」（不再读逐环节配的选项树），树残留数据的
-    // dangling 不再影响办理，这里不再拦截（normalizeOptionGroups 编译期的静默剔除无害）。
-    const { flow: rawFlow, error, errorNodeId, errorEdgeId } = graphToFlow()
-    if (error) {
-      saveError.value = { message: error, ...(errorNodeId ? { nodeId: errorNodeId } : {}), ...(errorEdgeId ? { edgeId: errorEdgeId } : {}) }
-      // 文案里带上环节名：画布上有几十个框，只说「请检查连线」等于没说
-      const title = errorNodeId ? String(findNode(errorNodeId)?.data?.title ?? '') : ''
-      appStore.notify(title ? `环节「${title}」：${error}` : error, 'warning')
-      // 等标记渲染出来再定位，否则新节点尺寸还没算、居中会偏
-      await nextTick()
-      locateError()
-      return
-    }
-    saveError.value = null
-    saving.value = true
-    try {
-      // 每个审批环节自动补「驳回 → 回退到上一级」分支：
-      // 这是「每个环节都该有」的通用能力，不要求配置者在画布上逐个手画回退连线
-      const flow = ensureRejectLoopBack(rawFlow)
-      // chain 是拍平后的线性链路，保证旧的列表/编辑页仍能渲染；
-      // flow 是带分支与条件的完整结构；graph 是画布快照，供下次编辑还原。
-      const chain = flowToChain(flow)
-      const payload = { chain, flow, graph: serializeGraph() }
-      devLog(payload)
-      await (editId.value
-        ? updateApprovalModel(editId.value, {
-          name: streamName.value,
-          status: Number(status.value),
-          chain: payload,
-        })
-        : addApproval(streamName.value, Number(status.value), payload))
-      appStore.notify(editId.value ? '审批流保存成功' : '审批流创建成功', 'success')
-      // 落库成功才是干净基准；新建后 resetAll 也会再置一次
+  const {
+    saving,
+    saveStream,
+  } = useStreamSave({
+    nodes,
+    edges,
+    streamName,
+    status,
+    editId,
+    saveError,
+    onMessage: (text, color) => appStore.notify(text, color),
+    serializeGraph,
+    // 落库成功才是干净基准；新建后 resetAll 也会再置一次
+    onSaved: () => {
       markClean()
       isActive.value = false
       if (!editId.value) resetAll()
-    } catch {
-      appStore.notify('保存失败，请稍后重试', 'error')
-    } finally {
-      saving.value = false
-    }
-  }
+    },
+  })
 
   function onBeforeUnload (event: BeforeUnloadEvent) {
     if (!isDirty.value) return

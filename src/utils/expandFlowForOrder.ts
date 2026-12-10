@@ -1,4 +1,3 @@
-import { errorMessage } from './errorMessage'
 import type { ApprovalFlow } from '@/types/approval'
 import { ensureRejectLoopBack } from '@/utils/approvalFlow'
 import { expandProbes, flowHasProbe } from '@/utils/approvalProbe'
@@ -7,6 +6,7 @@ import { getTemplateFlowForRef } from '@/utils/collection'
 import { resolveProbes } from '@/utils/probeQuery'
 import { resolveAllRotationGroups } from '@/utils/rotationData'
 import { expandTemplateRefs, hasTemplateRef } from '@/utils/templateRef'
+import { errorMessage } from './errorMessage'
 
 export interface OrderFlowExpansion {
   /** 展开好的流程（原对象不改）；有 issues 时**不要**用它建单 */

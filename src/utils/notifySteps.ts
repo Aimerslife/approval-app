@@ -1,4 +1,3 @@
-import { errorMessage } from './errorMessage'
 import type { ApprovalChain, ApprovalChainItem, ApprovalFlow } from '@/types/approval'
 import { sendFeishuCard } from '@/api/api'
 import { collectApprovalSteps, collectNotifySteps } from '@/types/approval'
@@ -11,6 +10,7 @@ import { renderNotifyText } from '@/utils/notifyText'
 // 推送规则里的白名单：名单内的人不推送 —— 与定时催办同一份规则、同一个过滤口径
 import { excludeWhitelist, type PushPerson } from '@/utils/pushRules'
 import { loadPushRules } from '@/utils/pushRulesStore'
+import { errorMessage } from './errorMessage'
 
 /** 一轮「到达提醒」的发送结果 */
 export interface NotifySendResult {

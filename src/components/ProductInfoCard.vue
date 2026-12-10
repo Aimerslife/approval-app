@@ -1,5 +1,5 @@
 <template>
-  <v-card class="product-card border" variant="flat" >
+  <v-card class="product-card border" variant="flat">
     <!-- 产品概览：图片 / 名称 / 关键标签 -->
     <div class="d-flex align-center ga-4 pa-4">
       <v-img
@@ -204,6 +204,7 @@
         </v-card-text>
 
         <v-divider />
+
         <v-card-actions class="px-4">
           <v-btn color="primary" size="small" variant="flat" @click="settingsOpen = false">完成</v-btn>
         </v-card-actions>
@@ -221,7 +222,7 @@
   import { toProductView } from '@/utils/biRowFields'
   import { PRODUCT_GROUPS, PRODUCT_HEADERS, type ProductGroupSection, type ProductHeader } from '@/utils/mockProduct'
   import { PRODUCT_FIELDS } from '@/utils/productFields'
-  const emits = defineEmits(['sendImg'])
+  const emits = defineEmits(['send-img'])
   const props = withDefaults(
     defineProps<{
       /** 产品行。可以是 BI 直连的行（中文 key）、PB 的 bi_rows 记录（snake_case 列），或带 data 快照的记录 */
@@ -421,7 +422,7 @@
   }
 
   function showImg () {
-    emits('sendImg', String(view.value['图片链接']))
+    emits('send-img', String(view.value['图片链接']))
   }
   // 拖拽整个分组：打包该组所有字段（右侧独立块的也一起带走，见 panelKeysOf）
   function onGroupDragStart (

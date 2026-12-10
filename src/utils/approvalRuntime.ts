@@ -598,6 +598,10 @@ export interface DiscardMark {
 /**
  * 弃置段的标注表：下标与 `runtime.chain` **一一对应**，不属于弃置段的位置是 `undefined`。
  *
+ * 渲染**只看单据内部的流程结构**（2026-12-10 与需求对齐：模板里「内部有弃置」，
+ * 单据真正走到弃置环节的那几环就标段首标志与背景 —— 不是按整张单开关，也与模板
+ * 的「标志」badge 无关，badge 只是模板管理页的分类标签，见 utils/templateBadge）。
+ *
  * @param runtime 运行期视图：chain / stepIds（`runtimeOf` 的返回值）+ 单据快照里的 flow
  */
 export function discardMarksOf (
@@ -636,6 +640,25 @@ function discardFlags (
   flow?: ApprovalFlow | null,
 ): boolean[] {
   if (flow?.length) {
+    /*
+     * ⓪ **烙印优先**：保存模板时 markDiscardSegments 已把弃置子树烙进 flow
+     * （步骤上的 `discard: true`）—— 编译期手里有完整分支结构，判定是**确定的**。
+     * 有烙印的新模板直接按标记认，老模板（没烙印）自然落到下面的推测口径；
+     * 两半按步骤级合并，同一张 flow 里"已保存的新段 + 未重存的老段"也各认各的。
+     */
+    const byBrand = discardFlagsByBrand(flow, stepIds)
+    if (byBrand.some(Boolean)) {
+      // 烙印与推测按步骤级**并集**：烙印漏认的（理论上不该有）再让推测兜一道，口径只紧不松
+      const inside = discardSubtreeIds(flow)
+      if (inside.size > 0) {
+        const keys = refSourceKeysOf(inside)
+        return stepIds.map(id => {
+          const i = stepIds.indexOf(id)
+          return byBrand[i] || inDiscardById(id, inside, keys)
+        })
+      }
+      return byBrand
+    }
     /*
      * ① 语义：弃置入口分支子树里的节点 id —— 再按**源模板标识**把同一份模板的其它入口一并认下
      * （见 refSourceKeys 的说明：同一张引用卡片在模板里可能放在多处，每处卡片 id 都不同）。
@@ -692,6 +715,55 @@ const DISCARD_ENTRY_RESULTS = new Set(['discard', 'lack_demand'])
 const REF_STEP_MARK = ':ref:'
 
 /**
+ * 判定 ⓪：按**烙印**认（保存模板时 markDiscardSegments 写进 flow 的 `discard: true`）。
+ *
+ * 遍历形状与 discardSubtreeIds 的 walk 同构（branches / steps 都下钻），
+ * 收集带标记的节点 id；链上 stepIds 命中即弃置段。
+ * 独立审批子环节的组合 id（`${容器id}:${子环节id}`）按**容器前缀**认：
+ * 容器烙了标记，它的子环节跟着算（与 inDiscardById 的 keys 口径同源）。
+ */
+function discardFlagsByBrand (flow: ApprovalFlow, stepIds: string[]): boolean[] {
+  const branded = new Set<string>()
+  /*
+   * 建单快照可能带着**旧口径的烙印**（part_receive 剩余段整段烙印的时期保存的模板，
+   * 实测单 1796806976609 的团队轮询环）：读取时按同一份「接收协商」集合排除 ——
+   * 烙印只能多标不能漏标（它写的是弃置子树），剔除协商环节是安全的；新模板经
+   * markDiscardSegments 保存后本身就不会烙这些环节，此处是给存量单据兜底。
+   */
+  const negotiations = collectReceptionNegotiationIds(flow)
+  const walk = (nodes: any[] | undefined) => {
+    for (const node of nodes ?? []) {
+      if (!node) {
+        continue
+      }
+      if (node.discard === true && !negotiations.has(String(node.id ?? ''))) {
+        branded.add(String(node.id ?? ''))
+      }
+      for (const b of (node.branches ?? []) as ApprovalBranch[]) {
+        walk(b?.steps)
+      }
+      walk(node?.steps)
+    }
+  }
+  walk(flow as unknown as any[])
+  if (branded.size === 0) {
+    return stepIds.map(() => false)
+  }
+  const hit = (id: string): boolean => {
+    if (branded.has(id)) {
+      return true
+    }
+    // 组合 id（独立审批子环节）：容器在烙印集合里，子环节跟着算
+    const cut = id.lastIndexOf(':')
+    if (cut > 0 && branded.has(id.slice(0, cut))) {
+      return true
+    }
+    return false
+  }
+  return stepIds.map(id => hit(id))
+}
+
+/**
  * 判定 ①：flow 里**每一处**绑了弃置入口结论的分支，收集**它们子树里的全部节点 id**。
  *
  * 为什么要"每一处"而不是"第一处"：多组模板里「建议弃置」是**按组各有一条**的（实测一家模板 12 处），
@@ -703,20 +775,25 @@ const REF_STEP_MARK = ':ref:'
  */
 function discardSubtreeIds (flow: ApprovalFlow): Set<string> {
   const out = new Set<string>()
-  /** 这一段（含嵌套分支组、轮询卡片内部）里的所有节点 id */
-  const addAll = (steps: any[] | undefined) => {
+  /** 接收协商环节：剩余段里出线仍提供接收结论的环节（团队/部门轮询），不算弃置 */
+  const negotiations = collectReceptionNegotiationIds(flow)
+  /**
+   * 只把「非接收协商」的节点收进弃置子树：part_receive 剩余段的前半截
+   * （团队轮询 → 规划接收团队 → 部门轮询）不是弃置，只有处置尾巴才算。
+   */
+  const addAllExceptNegotiation = (steps: any[] | undefined) => {
     for (const s of steps ?? []) {
       if (!s) {
         continue
       }
       const id = String(s.id ?? '')
-      if (id) {
+      if (id && !negotiations.has(id)) {
         out.add(id)
       }
       for (const b of (s.branches ?? []) as ApprovalBranch[]) {
-        addAll(b?.steps)
+        addAllExceptNegotiation(b?.steps)
       }
-      addAll(s?.steps)
+      addAllExceptNegotiation(s?.steps)
     }
   }
   const walk = (nodes: any[] | undefined) => {
@@ -729,7 +806,8 @@ function discardSubtreeIds (flow: ApprovalFlow): Set<string> {
       for (const b of (node?.branches ?? []) as ApprovalBranch[]) {
         // 回退 / 跳出这类分支不是"往下走"，不算弃置入口
         if (!b?.loopBackTo && !b?.exitTo && branchEntersDiscard(b, node?.id)) {
-          addAll(b.steps)
+          // part_receive 剩余段：前半截可能是接收协商（团队/部门轮询），只收真处置尾巴
+          addAllExceptNegotiation(b.steps)
           // 已整段收下：段内不会再有"入口"（段内的回收 / 报废分支不在 entry 名单里）
           continue
         }
@@ -819,7 +897,171 @@ function branchEntersDiscard (b: ApprovalBranch, groupId?: unknown): boolean {
   if (code === 'dispose') {
     return isRefExitsGroupId(groupId)
   }
-  return DISCARD_ENTRY_RESULTS.has(code)
+  if (DISCARD_ENTRY_RESULTS.has(code)) {
+    return true
+  }
+  /*
+   * 「部分接收且有剩余」的处置段也算弃置入口（实测单 1796778783503：原因=市场需求分析不足，
+   * 走的是 other_reason → 责任审批 → 接收环节，剩余 1 件进「陈培锋审批 → 平台仓通知」——
+   * 这条线挂在与接收环节同级的「result=part_receive 且 qty<库存上限」分支下，
+   * 不在任何 discard 结论的子树里，旧口径整段没有背景与「进入弃置流程」标志）。
+   *
+   * 为什么可以放心认：这个形态模板里**只有一种业务含义** —— 接没接完，剩下来的货按仓位
+   * 分流进回收/清仓/平台处置。全库 35 份流程快照 + 现行模板（美1/美2组）扫描确认，
+   * 非空的 part_receive 子树全部是这一种（dispose/recycle/scrap/notify 一族）；
+   * 空子树的分支（只挂在选择接收团队的节点下，配了也没内容）不认，没有误标面。
+   */
+  if (code === 'part_receive') {
+    return branchHasLeftoverDisposal(b)
+  }
+  return false
+}
+
+/**
+ * 「部分接收」分支的子树是不是**剩余处置段**：子树里存在绑处置类结论码的分支。
+ *
+ * 光看「有没有内容」其实已经足够安全（见 branchEntersDiscard 的说明），但仍加这道形态确认
+ * —— 真实数据（全库 35 份快照 + 美1/美2组现行模板）里，非空 part_receive 子树全都带着
+ * dispose / scrap / 回收一族的分支；万一以后有人把「剩余转交其它团队」（pick_team /
+ * pick_members，无处置码）配在同一个形态下，这道确认能把它挡在弃置段之外，避免整段误染。
+ */
+function branchHasLeftoverDisposal (b: ApprovalBranch): boolean {
+  let found = false
+  const walk = (steps?: ApprovalBranch['steps']) => {
+    if (found) {
+      return
+    }
+    for (const s of steps ?? []) {
+      if (!s) {
+        continue
+      }
+      for (const inner of (s.branches ?? []) as ApprovalBranch[]) {
+        if (LEFTOVER_DISPOSAL_RESULTS.has(firstResultValueOf(inner) ?? '')) {
+          found = true
+          return
+        }
+        walk(inner.steps)
+      }
+      walk(s.steps)
+    }
+  }
+  walk(b.steps)
+  return found
+}
+
+/** 剩余处置段的内容形态：处置类结论码 + 三种回收（结论码清单见 utils/approvalTypes 的 BUILTIN） */
+const LEFTOVER_DISPOSAL_RESULTS = new Set(['dispose', 'scrap', 'recycle', 'supplier_recycle', 'platform_recycle', 'apply_platform_recycle'])
+
+/**
+ * 「接收协商」仍在提供的结论：全部接收 / 不接收 / 部分接收。
+ *
+ * 实测单 1796806976609：part_receive 剩余段（b555「部分保留」）的**前半截**是
+ * 「团队轮询 → 规划接收团队 → 部门轮询」——这些环节的出线绑的正是这一族结论
+ * （还在找人来接收），只有走投无路后的 dispose / 回收尾巴才是真弃置。
+ * 整段烙印/整段推测把轮询环节也标成弃置（用户报「团队轮询现在标志为弃置环节」）。
+ */
+const RECEPTION_FAMILY_RESULTS = new Set(['receive', 'not_receive', 'part_receive'])
+
+/** 这条出线是不是接收一族结论 */
+function branchOffersReception (b: ApprovalBranch): boolean {
+  return RECEPTION_FAMILY_RESULTS.has(String(firstResultValueOf(b) ?? '').trim())
+}
+
+/**
+ * 「接收协商」环节的 id 集合：自己的出线（或紧随其后的出线组）还提供接收一族结论的环节。
+ *
+ * 为什么看「紧随其后」：编译后的轮询形态是「环节 → 出线组 → 提前跳出组」平铺在同一个
+ * steps 数组里，结论绑在**后面的分支组**上而不是环节自己（轮询环本体只有 id/members/name）。
+ *
+ * 为什么不看「剩余接收数量」类条件（如出线「全部接收 = 剩余为 0」）：那些条件绑定的是
+ * 业务字段不是 `result`，`firstResultValueOf` 天然取不到 —— 只有真正的接收结论分支才命中，
+ * 处置审批的出线（通过/选择接收团队/回退）也不会误命中。
+ *
+ * 只在 part_receive 剩余段里排除它们（见 discardSubtreeIds / discardFlagsByBrand）。
+ * 分支组节点自己命中（出线组当然带接收结论）无害：组节点不进链、不是时间线环节。
+ */
+function collectReceptionNegotiationIds (flow: ApprovalFlow): Set<string> {
+  const out = new Set<string>()
+  const walk = (nodes: any[] | undefined) => {
+    const arr = nodes ?? []
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i]
+      if (!s) {
+        continue
+      }
+      // 环节自己的出线（有的形态直接挂在步骤上）+ 紧随其后的连续出线组（轮询展开形态）
+      let reception = ((s.branches ?? []) as ApprovalBranch[]).some(b => branchOffersReception(b))
+      for (let j = i + 1; j < arr.length && Array.isArray(arr[j]?.branches); j++) {
+        reception = reception || ((arr[j].branches ?? []) as ApprovalBranch[]).some(b => branchOffersReception(b))
+      }
+      const id = String(s.id ?? '')
+      if (reception && id) {
+        out.add(id)
+      }
+      for (const b of (s.branches ?? []) as ApprovalBranch[]) {
+        walk(b?.steps)
+      }
+      walk(s?.steps)
+    }
+  }
+  walk(flow as unknown as any[])
+  return out
+}
+
+/* ==================== 弃置段烙印（保存模板时一次性写入） ==================== */
+
+/**
+ * 保存模板时给 flow 打**弃置段烙印**：弃置入口分支子树里的每一步都写 `discard: true`
+ * （字段定义见 types/approval 的 ApprovalFlowStep.discard）。
+ *
+ * 为什么在保存期做而不是运行期现算：运行期只有 stepIds，入口语义全靠推测，
+ * 模板形态一漂移就得补丁（1796778783503 的 part_receive 剩余段就是这么漏的）。
+ * 编译期手里有完整分支结构，判定一次烙进 flow；运行期优先读标记、老单据退回推测 ——
+ * 新旧单据口径自动统一。
+ *
+ * 调用点：createStream.vue 的 saveStream（保存模板的唯一入口）；轮询卡片内部图
+ * （loopCardGraph → graphToFlowFrom）不做 —— 卡片内只有审批环节、没有弃置语义。
+ *
+ * 实现直接复用判定 ① 的收集器（discardSubtreeIds + branchEntersDiscard）：
+ * 语义只有一份，编译期与运行期不可能漂。
+ *
+ * **幂等**：已是烙印形态的 flow 再跑一遍结果不变（覆盖写 true，其它步骤删掉旧标记）——
+ * 老模板重新保存一次即可获得烙印，之后反复保存不受影响。
+ */
+export function markDiscardSegments (flow: ApprovalFlow): ApprovalFlow {
+  const inside = discardSubtreeIds(flow)
+  /*
+   * 接收协商环节从烙印里排除（与推测同一份集合）：part_receive 剩余段的前半截
+   * （团队轮询 / 部门轮询）不是弃置。不加的话，模板每次保存都会把轮询环节重新烙上
+   * discard:true，运行期「烙印优先」就会一直盖过这里的修正。
+   */
+  const negotiations = collectReceptionNegotiationIds(flow)
+  /*
+   * 遍历形状与 discardSubtreeIds 的 walk 同构：**凡是有 branches / steps 就往下走**
+   * （引用卡片、轮询卡片、独立审批容器都带这些字段），弃置子树可能落在任何一层。
+   * 顶层节点与分支里的步骤都过同一段标记逻辑。
+   */
+  const walk = (nodes: any[] | undefined) => {
+    for (const node of nodes ?? []) {
+      if (!node) {
+        continue
+      }
+      const id = String(node.id ?? '')
+      const marked = inside.has(id) && !negotiations.has(id)
+      if (marked) {
+        node.discard = true
+      } else {
+        // 删除而不是置 false：避免「改完模板重存」时残留旧标记（幂等的关键）
+        delete node.discard
+      }
+      for (const b of (node.branches ?? []) as ApprovalBranch[]) {
+        walk(b?.steps)
+      }
+      walk(node?.steps)
+    }
+  }
+  walk(flow as unknown as any[])
+  return flow
 }
 
 /**

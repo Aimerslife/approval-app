@@ -10,19 +10,32 @@
       即使某一侧尺寸算偏了，露出来的也是图，不会是白底。
   -->
   <div class="login-page">
-    <v-img class="login-page__bg" cover gradient="to top right, rgba(100,115,201,.33), rgba(25,32,72,.7)"
-      :src="background" />
+    <v-img
+      class="login-page__bg"
+      cover
+      gradient="to top right, rgba(100,115,201,.33), rgba(25,32,72,.7)"
+      :src="background"
+    />
 
     <div class="login-visual">
       <div class="word-badge absolute bottom-10 left-15">
-        <v-rating active-color="#B6284E" empty-icon="mdi-heart-outline" half-icon="mdi-heart-half-full" readonly
-          :length="5" full-icon="mdi-heart" :model-value="4" :size="40" />
+        <v-rating
+          active-color="#B6284E"
+          empty-icon="mdi-heart-outline"
+          full-icon="mdi-heart"
+          half-icon="mdi-heart-half-full"
+          :length="5"
+          :model-value="4"
+          readonly
+          :size="40"
+        />
 
         <v-sheet class="word-card" color="primary" rounded="10">
           <div class="d-flex align-center gap-2">
             <v-avatar :image="title" size="35" />
             <div class="word-card__title">今日鸡汤</div>
           </div>
+
           <div class="word-card__text p-2">{{ word }}</div>
         </v-sheet>
       </div>
@@ -37,95 +50,106 @@
       </div>
 
       <!-- 唯一登录方式：飞书扫码授权（整块主按钮，loading 期间禁用防重复点击） -->
-      <v-btn block class="mt-2" color="primary" size="large" variant="flat" :loading="loading" :disabled="loading"
-        @click="loginWithLarks">
+      <v-btn
+        block
+        class="mt-2"
+        color="primary"
+        :disabled="loading"
+        :loading="loading"
+        size="large"
+        variant="flat"
+        @click="loginWithLarks"
+      >
         <v-avatar class="mr-2" :image="feishu" size="18" />
         使用飞书登录
       </v-btn>
     </v-sheet>
   </div>
 
-  <LarkAuthDialog :open="authDialog" :auth-url="authUrl" @close="authDialog = false" />
+  <LarkAuthDialog :auth-url="authUrl" :open="authDialog" @close="authDialog = false" />
 </template>
 
 <script lang="ts" setup>
-import { errorMessage } from '@/utils/errorMessage'
-import background from '@/assets/background.jpg'
-import title from '@/assets/title.png'
-import feishu from '@/assets/feishu.png'
-import logo from '@/assets/logo.png'
-import pb from '@/pocketbase.ts'
-import { useAppStore } from '@/stores/app'
-import { useUserStore } from '@/stores/user'
-import { entryPath, normalizeRole, safeRedirectPath } from '@/utils/permissions'
-import { loginWithLarkEmbedded } from '@/utils/oauth'
-import LarkAuthDialog from '@/components/LarkAuthDialog.vue'
-import { getWord } from '@/api/api'
+  import { getWord } from '@/api/api'
+  import background from '@/assets/background.jpg'
+  import feishu from '@/assets/feishu.png'
+  import logo from '@/assets/logo.png'
+  import title from '@/assets/title.png'
+  import LarkAuthDialog from '@/components/LarkAuthDialog.vue'
+  import pb from '@/pocketbase.ts'
+  import { useAppStore } from '@/stores/app'
+  import { useUserStore } from '@/stores/user'
+  import { errorMessage } from '@/utils/errorMessage'
+  import { loginWithLarkEmbedded } from '@/utils/oauth'
+  import { entryPath, normalizeRole, safeRedirectPath } from '@/utils/permissions'
 
-const userStore = useUserStore()
-const appStore = useAppStore()
-const word = ref('可能又是愉快的一天')
-const loading = ref(false)
-const router = useRouter()
-const route = useRoute()
-/** 应用内嵌授权：要嵌的飞书授权地址（由 SDK 的 urlCallback 回调给出；关掉对话框就清掉） */
-const authUrl = ref<string | null>(null)
-const authDialog = ref(false)
+  const userStore = useUserStore()
+  const appStore = useAppStore()
+  const word = ref('可能又是愉快的一天')
+  const loading = ref(false)
+  const router = useRouter()
+  const route = useRoute()
+  /** 应用内嵌授权：要嵌的飞书授权地址（由 SDK 的 urlCallback 回调给出；关掉对话框就清掉） */
+  const authUrl = ref<string | null>(null)
+  const authDialog = ref(false)
 
-/**
- * 飞书登录（授权页嵌在应用内，成功后按 redirect / 角色入口跳转）。
- *
- * 为什么不用 PB 默认的方式：`authWithOAuth2` 默认走 `window.open` 弹一个独立窗口 ✗。
- * 这里用它的 `urlCallback` 把"打开方式"换成对话框里的 iframe ——
- * 取 code、换登录态仍由 SDK 负责（它靠 realtime 把 code 收回来，见 utils/oauth.ts 的注释）。
- *
- * 对话框只负责显示授权页：PB 回调后会把 iframe 307 到同源地址，那一刻对话框会把 iframe
- * 藏掉，所以**不会**把 PB 的界面或我们自己的站点显示在框里。
- *
- * 落点：先读 `?redirect=`（只接受站内路径，防开放重定向），没有就用角色入口
- * （管理员 /home、一般员工 /mine，见 utils/permissions.ts）。
- */
-async function loginWithLarks() {
-  loading.value = true
-  try {
-    await loginWithLarkEmbedded((url) => {
-      authUrl.value = url
-      authDialog.value = true
-    })
-    // 走到这里说明 SDK 已换到登录态：刷新 Pinia，企业 / 部门字段立刻可用
-    await userStore.init()
+  /**
+   * 飞书登录（授权页嵌在应用内，成功后按 redirect / 角色入口跳转）。
+   *
+   * 为什么不用 PB 默认的方式：`authWithOAuth2` 默认走 `window.open` 弹一个独立窗口 ✗。
+   * 这里用它的 `urlCallback` 把"打开方式"换成对话框里的 iframe ——
+   * 取 code、换登录态仍由 SDK 负责（它靠 realtime 把 code 收回来，见 utils/oauth.ts 的注释）。
+   *
+   * 对话框只负责显示授权页：PB 回调后会把 iframe 307 到同源地址，那一刻对话框会把 iframe
+   * 藏掉，所以**不会**把 PB 的界面或我们自己的站点显示在框里。
+   *
+   * 落点：先读 `?redirect=`（只接受站内路径，防开放重定向），没有就用角色入口
+   * （管理员 /home、一般员工 /mine，见 utils/permissions.ts）。
+   */
+  async function loginWithLarks () {
+    loading.value = true
+    try {
+      await loginWithLarkEmbedded(url => {
+        authUrl.value = url
+        authDialog.value = true
+      })
+      // 走到这里说明 SDK 已换到登录态：刷新 Pinia，企业 / 部门字段立刻可用
+      await userStore.init()
+      // 登录成功后同步审批人覆盖值（角色设置「更换」→ 动态审批人取人）；
+      // 失败静默降级到文件默认值（未登录时 401 读不到，登录后这一把才真正拉得到）
+      void import('@/utils/peopleOverrides').then(m => m.hydrateApproverOverrides())
 
-    // 深链优先（如飞书卡片里的 /approvalPage?order_no=…）；非法值一律回落到角色入口
-    const target = safeRedirectPath(route.query.redirect)
-      || entryPath(normalizeRole(pb.authStore.record?.role))
-    await router.push(target)
-    // 跳转后就地返回：finally 只清 UI 状态，不再碰导航
-    return
-  } catch (error) {
-    console.error('飞书登录失败:', error)
-    appStore.notify(errorMessage(error, '飞书登录失败，请重试'), 'error')
-  } finally {
-    loading.value = false
-    // 无论成败都关掉对话框：成功时已经在跳转了，失败时让用户看到提示再重来
-    authDialog.value = false
-    authUrl.value = null
+      // 深链优先（如飞书卡片里的 /approvalPage?order_no=…）；非法值一律回落到角色入口
+      const target = safeRedirectPath(route.query.redirect)
+        || entryPath(normalizeRole(pb.authStore.record?.role))
+      await router.push(target)
+      // 跳转后就地返回：finally 只清 UI 状态，不再碰导航
+      return
+    } catch (error) {
+      console.error('飞书登录失败:', error)
+      appStore.notify(errorMessage(error, '飞书登录失败，请重试'), 'error')
+    } finally {
+      loading.value = false
+      // 无论成败都关掉对话框：成功时已经在跳转了，失败时让用户看到提示再重来
+      authDialog.value = false
+      authUrl.value = null
+    }
   }
-}
-onMounted(async () => {
-  try {
-    const res = await getWord()
-    /*
-     * `?? word.value` 不能省：
-     *   · 类型上：`res?.data?.hitokoto` 是 `string | undefined`，而 word 是 Ref<string>
-     *     —— 直接赋值会报 TS2322（不能把 undefined 赋给 string）；
-     *   · 行为上：一言接口失败 / 字段缺失时保留默认文案，否则卡片会变成空白。
-     */
-    word.value = res?.data?.hitokoto ?? word.value
-  } catch (error) {
-    // 接口异常不能让 onMounted 里出现未捕获的 promise rejection（那会打断页面后续初始化）
-    console.error('[login] 获取一言失败，沿用默认文案:', error)
-  }
-})
+  onMounted(async () => {
+    try {
+      const res = await getWord()
+      /*
+       * `?? word.value` 不能省：
+       *   · 类型上：`res?.data?.hitokoto` 是 `string | undefined`，而 word 是 Ref<string>
+       *     —— 直接赋值会报 TS2322（不能把 undefined 赋给 string）；
+       *   · 行为上：一言接口失败 / 字段缺失时保留默认文案，否则卡片会变成空白。
+       */
+      word.value = res?.data?.hitokoto ?? word.value
+    } catch (error) {
+      // 接口异常不能让 onMounted 里出现未捕获的 promise rejection（那会打断页面后续初始化）
+      console.error('[login] 获取一言失败，沿用默认文案:', error)
+    }
+  })
 </script>
 
 <style scoped>

@@ -1,5 +1,5 @@
+import { BI_ROW_FIELD_BY_KEY, BI_ROW_FIELDS, makeSyncKey, SYNC_KEY_FIELDS } from '../src/utils/biRowFields'
 import { errorMessage } from '../src/utils/errorMessage'
-import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 /**
  * biSync.ts
  *
@@ -16,11 +16,10 @@ import { fetchWithTimeout } from '../src/utils/fetchTimeout'
  *    —— workStream 固定筛选、setDatas/detail 的值判断——都按它转出来的中文取值）。
  *    服务端这份必须与它保持一致：库里存的值若有两种写法，唯一键和页面筛选全会失灵。
  */
-
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 // 配置统一从 server/config.ts 取：所有 env 只在那里读一次、默认值只有那一份
 // （config 自己 import './env'，所以这里不必再 import —— 顺序问题在那一层解决）。
 import { config } from './config'
-import { BI_ROW_FIELD_BY_KEY, BI_ROW_FIELDS, makeSyncKey, SYNC_KEY_FIELDS } from '../src/utils/biRowFields'
 
 // 下面这几个本地别名保留：文件里到处在用，展开成 config.xxx 只会把 diff 铺得到处都是
 const BI_BASE = config.bi.baseUrl
@@ -400,7 +399,7 @@ async function pbAuthed (
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
-  let data: any = null
+  let data: any
   try {
     data = await res.json()
   } catch {
@@ -737,7 +736,7 @@ export async function upsertBySyncKey (
   let created = 0
   let updated = 0
   let pruned = 0
-  let failures: string[] = []
+  let failures: string[]
 
   {
     const createResults = await mapWithConcurrency(toCreate, PB_CONCURRENCY, async item => {
@@ -745,7 +744,7 @@ export async function upsertBySyncKey (
       if (status >= 400) {
         const detail = JSON.stringify(data)?.slice(0, 200)
         // 唯一索引冲突 = 键重复，是最需要让人看见的失败，单独报出来
-        if (status === 400 && /unique|UNIQUE/i.test(detail ?? '')) {
+        if (status === 400 && /unique/i.test(detail ?? '')) {
           return `唯一索引冲突（${item.key}）: ${detail}`
         }
         return `创建失败（${item.key}）: HTTP ${status} ${detail}`

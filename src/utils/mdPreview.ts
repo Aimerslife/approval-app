@@ -8,13 +8,14 @@
  * 同时把 highlight.js 指到本地实例（utils/mdHljs）—— md-editor-v3 默认从
  * jsdelivr CDN 拉 highlight.js，内网部署会高亮失效（见 utils/mdHljs.ts 头注释）。
  */
+import type * as MdEditor from 'md-editor-v3'
 import type { Component } from 'vue'
 import { defineAsyncComponent } from 'vue'
 
-let pending: Promise<typeof import('md-editor-v3')> | null = null
+let pending: Promise<typeof MdEditor> | null = null
 
 /** 动态加载 md-editor-v3 并配置本地 hljs（重复调用只真正加载一次） */
-export function loadMdEditor (): Promise<typeof import('md-editor-v3')> {
+export function loadMdEditor (): Promise<typeof MdEditor> {
   pending ??= Promise.all([
     import('md-editor-v3'),
     import('./mdHljs'),

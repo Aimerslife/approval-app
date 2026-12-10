@@ -1,4 +1,3 @@
-import { errorMessage } from '@/utils/errorMessage'
 import type { Ref } from 'vue'
 import { ref } from 'vue'
 import { fetchOrgTreeCache, type OrgTreeData } from '@/api/api'
@@ -11,10 +10,12 @@ import {
 import { toFlowContext } from '@/utils/approvalFlow'
 import { flowHasRoles, resolveFlowRoles } from '@/utils/approvalRoles'
 import { runtimeOf } from '@/utils/approvalRuntime'
-import { resolveTypeTemplates, slimTypeTemplates } from '@/utils/approvalTypes'
+// 通用结论清单行在这里一并并入快照（启用才带，见 approvalTypes 尾部说明）
+import { snapshotTypesWithUniversal } from '@/utils/approvalTypes'
 import { loadApprovalTypeOverrides } from '@/utils/approvalTypeStore'
 import { makeSyncKey } from '@/utils/biRowFields'
 import { createApprocalModel, getApprovalFirstByFilter, getOrdersByRow, getOrdersByRows } from '@/utils/collection'
+import { errorMessage } from '@/utils/errorMessage'
 // 建单期把「数据查询」「组间轮询」展开掉：少了这步，快照里会留下没展开的节点，
 // 办到那一环提交时会报「没有在建单时展开，单据数据不完整」
 import { expandFlowForOrder } from '@/utils/expandFlowForOrder'
@@ -49,6 +50,12 @@ export interface TaskView {
   hasOrder: boolean
   /** 进行中但实际办不下去（流程卡住 / 当前环节没有审批人），chip 上补个警示图标 */
   alert?: boolean
+  /**
+   * 当前单的单号（A1：任务状态 chip 可点击直达审批办理页）。
+   * statusView 拿到的是 currentOrderOf 选出的那张单，order_no 没有时回落单据 id
+   * （approvalPage 的深链两者都认）。
+   */
+  orderNo?: string
 }
 
 /** 单条处理结果 */
@@ -175,8 +182,9 @@ export function useTaskStarter (options: TaskStarterOptions) {
    */
   function statusView (order: ApprovalOrder): TaskView {
     // 提示里点明"不能重新开启"：勾选框是灰的，光给个单号不足以说明为什么点不动
-    const title = `${order.order_no ? `单号 ${order.order_no} · ` : ''}已有单，不能重新开启任务`
-    const base = { title, hasOrder: true }
+    const orderNo = String(order.order_no ?? order.id ?? '')
+    const title = `${orderNo ? `单号 ${orderNo} · ` : ''}已有单，不能重新开启任务`
+    const base = { title, hasOrder: true, orderNo: orderNo || undefined }
     const status = order.status === undefined ? undefined : Number(order.status)
 
     if (status === APPROVAL_STATUS.PENDING) {
@@ -307,12 +315,16 @@ export function useTaskStarter (options: TaskStarterOptions) {
   }
 
   /**
-   * 取某张模板的建单快照（流程 + 拍平的 chain）。
+   * 取某张模板的建单快照（流程 + 拍平的 chain + 模板标志）。
    *
    * `flow` 是唯一事实源：**没配流程的模板不给建单**。找不到 / 没配置 → null，
    * 由调用方把原因归到**那一行**上（不整批中断，因为不同团队的行用不同模板）。
+   *
+   * 返回的 badge 是模板的「标志」（见 utils/templateBadge）：建单期**烙进单据**
+   * （与 flow / types 同一个承诺 —— 模板之后怎么改都不影响已建的单），
+   * 单据渲染弃置段时读自己快照侧的标志，不回查模板。
    */
-  async function taskPayloadOf (templateName: string): Promise<NonNullable<ApprovalOrder['chain']> | null> {
+  async function taskPayloadOf (templateName: string): Promise<{ payload: NonNullable<ApprovalOrder['chain']>, badge?: string } | null> {
     // 团队是数据里的值：用 JSON.stringify 生成带引号的字面量（顺带把引号 / 反斜杠转义好）
     const template = await getApprovalFirstByFilter(`name=${JSON.stringify(templateName)}`)
     const flow = template?.chain?.flow
@@ -329,23 +341,29 @@ export function useTaskStarter (options: TaskStarterOptions) {
       loadApprovalTypeOverrides({ kind: 'global' }),
       loadApprovalTypeOverrides({ kind: 'template', templateId: template?.id ?? '' }),
     ])
-    const types = slimTypeTemplates(resolveTypeTemplates([globalTypes.overrides, templateTypes.overrides]))
+    const types = snapshotTypesWithUniversal([globalTypes.overrides, templateTypes.overrides])
 
     return {
-      chain: flowToChain(flow),
-      flow,
-      branchTerminal: compactBranchTerminal(branchTerminalMapOf(template?.chain)),
-      decisions: [],
-      types,
+      payload: {
+        chain: flowToChain(flow),
+        flow,
+        branchTerminal: compactBranchTerminal(branchTerminalMapOf(template?.chain)),
+        decisions: [],
+        types,
+      },
+      badge: String(template?.badge ?? '').trim() || undefined,
     }
   }
 
-  /** 建单进行中：防止连点建出多张单 */
+  /** 建单进行中：防止连点建出多张单（遮罩、按钮 loading、勾选闸门都看它） */
   const starting = ref(false)
   /** 表格勾选的行 id（服务端分页：勾选只在当前页内累积，翻页不跨页保留） */
   const selectedIds = ref<string[]>([])
   /** 批量建单的进度文案，挂在按钮上（如「处理中 3/20」） */
   const batchText = ref('')
+  /** 结构化进度（进度条用）：已处理行数 / 本批总行数 */
+  const progressDone = ref(0)
+  const progressTotal = ref(0)
 
   /**
    * 查这一行**已有的单**里，有没有挡住重新开启的那张（建单闸门，按库里的单判断）。
@@ -486,14 +504,15 @@ export function useTaskStarter (options: TaskStarterOptions) {
   /**
    * 对**一行**建单。
    *
-   * `payload` 是**这张模板**的建单快照 —— 调用方按该行的团队取好（见 taskPayloadOf），
+   * `snap` 是**这张模板**的建单快照 + 模板标志 —— 调用方按该行的团队取好（见 taskPayloadOf），
    * 所以同一批里不同团队的行用的是不同模板。
    */
   async function createTaskForRow (
     row: Record<string, unknown>,
-    payload: NonNullable<ApprovalOrder['chain']>,
+    snap: { payload: NonNullable<ApprovalOrder['chain']>, badge?: string },
     seen: Set<string>,
   ): Promise<TaskResult> {
+    const payload = snap.payload
     const label = rowLabelOf(row)
     // 只认 PB 记录 id（形如 15 位 [a-z0-9]）：relation 必须是真实记录 id，否则 PB 会拒
     const biRowId = String(row.id ?? '')
@@ -599,7 +618,7 @@ export function useTaskStarter (options: TaskStarterOptions) {
           ...(slim ? { flow: compact.flow, chain: flowToChain(compact.flow) } : {}),
           context,
         },
-        { relation: biRowId, syncKey },
+        { relation: biRowId, syncKey, badge: snap.badge },
       ) as { id?: string, order_no?: string } | undefined
       if (!order?.id) {
         return { kind: 'failed', label, detail: '创建被拒（字段级报错见控制台）' }
@@ -654,6 +673,8 @@ export function useTaskStarter (options: TaskStarterOptions) {
     }
 
     starting.value = true
+    progressDone.value = 0
+    progressTotal.value = targets.length
     const results: TaskResult[] = []
     try {
       /*
@@ -661,12 +682,13 @@ export function useTaskStarter (options: TaskStarterOptions) {
        * 一批里不同团队各用各的模板。同名只查一次（cache 存"快照 or null"），
        * 同一团队的几十行不会重复打库。
        */
-      const cache = new Map<string, NonNullable<ApprovalOrder['chain']> | null>()
+      const cache = new Map<string, { payload: NonNullable<ApprovalOrder['chain']>, badge?: string } | null>()
 
       // 批内去重：同一个业务键在一次批量里只处理一次
       const seen = new Set<string>()
       for (let i = 0; i < targets.length; i++) {
         batchText.value = `处理中 ${i + 1}/${targets.length}`
+        progressDone.value = i
         const row = targets[i]
         const label = rowLabelOf(row)
         const templateName = taskTemplateNameOf(row)
@@ -727,6 +749,8 @@ export function useTaskStarter (options: TaskStarterOptions) {
       recordRun(results, lockedCount)
       starting.value = false
       batchText.value = ''
+      progressDone.value = 0
+      progressTotal.value = 0
     }
   }
 
@@ -734,7 +758,7 @@ export function useTaskStarter (options: TaskStarterOptions) {
     // 任务状态
     taskByRowId, taskOf, taskChip, canStartTask, isRowSelectable, loadTaskStatus, refreshTaskStatus,
     // 勾选 / 建单
-    selectedIds, starting, batchText, startTasks,
+    selectedIds, starting, batchText, progressDone, progressTotal, startTasks,
     // 执行记录
     runs, MAX_RUNS, MAX_RUN_RESULTS, RUN_KIND_LABEL, openRuns, clearRuns, runKindColor, runTimeText,
   }

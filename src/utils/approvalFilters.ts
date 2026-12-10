@@ -87,6 +87,7 @@ export function approvalStageOf (
   }
   const s = Number(status ?? APPROVAL_STATUS.PENDING)
   const list = decisions ?? []
+  // eslint-disable-next-line unicorn/prefer-array-last-methods -- TS lib 为 ES2022（无 findLast），且 list 来自入参、不能原地 reverse
   const last = [...list].reverse().find(d => d?.result)
   if (s === APPROVAL_STATUS.PENDING) {
     // 还没结束：一次都没人办过 → 未审批；办过但还在流转 → 审批中

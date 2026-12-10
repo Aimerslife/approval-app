@@ -1,8 +1,13 @@
 {
   "name": "approval-app",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "version": "0.0.0",
+  "packageManager": "yarn@1.22.22",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "dev": "node server/dev.js",
     "dev:vite": "vite",
@@ -17,8 +22,8 @@
     "type-check:server": "tsc --noEmit -p tsconfig.server.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint",
-    "lint:fix": "eslint --fix",
+    "lint": "eslint src server tests scripts",
+    "lint:fix": "eslint --fix src server tests scripts",
     "gen:flow": "tsx scripts/gen-inventory-flow.ts",
     "backfill:company": "tsx scripts/backfillCompanyName.ts",
     "fix:stuck": "tsx scripts/fixStuckOrders.ts",
@@ -35,7 +40,6 @@
     "@vue-flow/minimap": "^1.5.4",
     "@vueuse/core": "^14.4.0",
     "apexcharts": "^7.3.0",
-    "core-js": "^3.51.0",
     "dayjs": "^1.11.21",
     "highlight.js": "^11",
     "html2canvas": "^1.4.1",

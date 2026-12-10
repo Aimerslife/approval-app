@@ -95,7 +95,7 @@ async function call (pathname: string, init: RequestInit = {}) {
     ...init,
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...init.headers },
   })
-  let body: any = null
+  let body: any
   try {
     body = await res.json()
   } catch {
@@ -290,10 +290,14 @@ function convert (all: BoardNode[]) {
         type = 'decision'
         break
       }
-      case 'ellipse': { type = 'process'; data.shape = 'ellipse'
+      case 'ellipse': {
+        type = 'process'
+        data.shape = 'ellipse'
         break
       }
-      case 'rect': { type = 'process'; data.shape = 'rect'
+      case 'rect': {
+        type = 'process'
+        data.shape = 'rect'
         break
       }
       case 'round_rect2': {
@@ -301,10 +305,10 @@ function convert (all: BoardNode[]) {
           type = 'end'
         } else if (s.id === START_ID) {
           type = 'start'
-        }
-        // 其余「药丸」：流程结束、财务BP终判、自产/外购、待定…
-        else {
-          type = 'io'; data.shape = 'stadium'
+        } else {
+          // 其余「药丸」：流程结束、财务BP终判、自产/外购、待定…
+          type = 'io'
+          data.shape = 'stadium'
         }
 
         break
@@ -343,15 +347,18 @@ function convert (all: BoardNode[]) {
     const s = c.connector?.start_object?.id
     const e = c.connector?.end_object?.id
     if (!s || !e) {
-      skipped.push(`${c.id}(空端点)`); continue
+      skipped.push(`${c.id}(空端点)`)
+      continue
     }
     if (s === e) {
-      skipped.push(`${c.id}(自环)`); continue
+      skipped.push(`${c.id}(自环)`)
+      continue
     } // 自环是贴在节点上的注解，文案已在节点里
     const a = byId.get(s)
     const b = byId.get(e)
     if (!a || !b) {
-      skipped.push(`${c.id}(端点不在图上)`); continue
+      skipped.push(`${c.id}(端点不在图上)`)
+      continue
     }
     const cap = c.connector?.captions?.data?.map(d => d.text).filter(Boolean).join(' ') ?? ''
     // 按相对方位选连接点：横向差大走左右，否则走上下（否则横向连线会被绕成 U 形）
@@ -388,7 +395,8 @@ function emit (
   edges: Record<string, any>[],
   meta: { shapes: number, connectors: number, zones: number, skipped: string[], title: string, board: string, from: string },
 ): string {
-  const lines: string[] = [`import type { Edge, Node } from '@vue-flow/core'`, '', '/**', ' * 库存管理流程（呆滞库存）—— 由飞书白板生成，**别手改这个文件**。', ' *', ` * 来源：飞书 wiki「${meta.title || '库存管理流程规范 V2.0'}」（管理部门：财务BP）`, ` *   文档 https://u06eufr5jfy.feishu.cn/wiki/${WIKI}`, ` *   白板 ${meta.board}（解析自 ${meta.from}）`, ' *', ' * 重新生成：`npx tsx scripts/gen-inventory-flow.ts`', ' *   （流程要改就改飞书白板，然后重跑；手改这里下次生成就丢了）', ' *   --dry-run 只看有没有变化；--wiki= / --board= 可换目标。', ' *', ' * 转换规则：composite_shape.type → 节点类型（diamond→decision / ellipse→process(椭圆) /', ' *   round_rect2「…结束」→end、流程入口→start、其余→io(药丸) / 其余→process）；', ` *   坐标与尺寸取白板原值（含 x 负值）；「内含 >= 2 个形状」的大框作分区（zone），画在最底层。`, ' *   连接点按两节点相对方位分配（横向走左右），见 flowNodes/FlowHandles.vue。', ' *', ` * 规模：${nodes.length} 节点（含 ${meta.zones} 分区）+ ${edges.length} 连线`]
+  const lines: string[] = [`import type { Edge, Node } from '@vue-flow/core'`, '', '/**', ' * 库存管理流程（呆滞库存）—— 由飞书白板生成，**别手改这个文件**。', ' *', ` * 来源：飞书 wiki「${meta.title || '库存管理流程规范 V2.0'}」（管理部门：财务BP）`, ` *   文档 https://u06eufr5jfy.feishu.cn/wiki/${WIKI}`, ` *   白板 ${meta.board}（解析自 ${meta.from}）`, ' *', ' * 重新生成：`npx tsx scripts/gen-inventory-flow.ts`', ' *   （流程要改就改飞书白板，然后重跑；手改这里下次生成就丢了）', ' *   --dry-run 只看有没有变化；--wiki= / --board= 可换目标。', ' *', ' * 转换规则：composite_shape.type → 节点类型（diamond→decision / ellipse→process(椭圆) /', ' *   round_rect2「…结束」→end、流程入口→start、其余→io(药丸) / 其余→process）；', ` *   坐标与尺寸取白板原值（含 x 负值）；「内含 >= 2 个形状」的大框作分区（zone），画在最底层。`, ' *   连接点按两节点相对方位分配（横向走左右），见 flowNodes/FlowHandles.vue。', ' *', ` * 规模：${nodes.length} 节点（含 ${meta.zones} 分区）+ ${edges.length} 连线`]
+  // eslint-disable-next-line unicorn/no-immediate-mutation -- 生成器按行拼接：先铺文件头，再逐行 push
   lines.push(` *   （白板原始 ${meta.shapes} 形状 / ${meta.connectors} 连线，另有装饰性 svg 未收录`
     + (meta.skipped.length > 0 ? `；跳过的连线：${meta.skipped.join('、')}` : '') + '）', ' */', '', 'export const inventoryNodes: Node[] = [')
   for (const n of nodes) {

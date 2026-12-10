@@ -1,9 +1,8 @@
-// env 的加载由 server/config.ts 负责（它自己 import './env'），这里不必再引一次
-import { adminToken, PB_URL } from '../server/pbAdmin'
-import { config } from '../server/config'
-import { normalizeOptionGroups } from '../src/types/approval'
 import type { ApprovalOptionGroup } from '../src/types/approval'
 
+import { config } from '../server/config'
+// env 的加载由 server/config.ts 负责（它自己 import './env'），这里不必再引一次
+import { adminToken, PB_URL } from '../server/pbAdmin'
 /**
  * 一次性数据订正：把模板选项树里「实际链路」为空的一级项补上链路，
  * 并把编译产物 flow 里被丢掉的整组选项同步回来。
@@ -38,9 +37,7 @@ import type { ApprovalOptionGroup } from '../src/types/approval'
  *
  * 依赖 `PB_ADMIN_EMAIL` / `PB_ADMIN_PASSWORD`（app_chain 的写规则对普通用户不开放）。
  */
-
 import { normalizeOptionGroups } from '../src/types/approval'
-import type { ApprovalOptionGroup } from '../src/types/approval'
 
 /** 供应链原因走哪条线：该模板「美1组」环节的出线里没有供应链专属线，落「其他原因」 */
 const SUPPLY_CHAIN_LINK = 'other_reason'
@@ -227,7 +224,7 @@ async function main (): Promise<void> {
       new URL(`/api/collections/app_chain/records/${encodeURIComponent(r.id)}`, PB_URL).toString(),
       {
         method: 'PATCH',
-        headers: { Authorization: token, 'Content-Type': 'application/json' },
+        headers: { 'Authorization': token, 'Content-Type': 'application/json' },
         body: JSON.stringify({ chain: tpl.chain }),
       },
     )
@@ -244,7 +241,7 @@ async function main (): Promise<void> {
   }
 }
 
-main().catch((error) => {
+main().catch(error => {
   console.error('订正失败：', error instanceof Error ? error.message : error)
   process.exitCode = 1
 })

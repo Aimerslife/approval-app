@@ -24,8 +24,8 @@ export function ensurePinyin (): Promise<void> {
       /* CJS 包在 Vite 下可能挂在 default 上，也可能直接是具名导出 —— 两处都认 */
       const m = (mod as Record<string, unknown>).default ?? mod as Record<string, unknown>
       const api = m as {
-        convertToPinyin?: ConvertFn,
-        isSupported?: (force?: boolean) => boolean,
+        convertToPinyin?: ConvertFn
+        isSupported?: (force?: boolean) => boolean
       }
       if (typeof api.isSupported === 'function' && !api.isSupported()) {
         console.warn('[pinyin] 当前环境 Intl.Collator 不支持中文排序，姓名将只显示首字')

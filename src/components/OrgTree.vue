@@ -39,7 +39,7 @@
               v-bind="menuProps"
               class="fav-trigger ml-2"
               :color="favorites.length > 0 || favOpen ? 'warning' : undefined"
-              size="26"
+              size="small"
               :variant="favorites.length > 0 || favOpen ? 'tonal' : 'text'"
             >
               <v-icon size="16">{{ favorites.length > 0 ? 'mdi-star' : 'mdi-star-outline' }}</v-icon>
@@ -187,9 +187,9 @@
 </template>
 
 <script lang="ts" setup>
-  import { devLog } from '@/utils/devLog'
   import { useTheme } from 'vuetify'
   import { fetchOrgTreeCache, type OrgTreeData, type OrgTreeNode, refreshOrgTree } from '@/api/api'
+  import { devLog } from '@/utils/devLog'
 
   /*
    * 树节点选中态的浅蓝底。
@@ -546,11 +546,6 @@
 
 /* 触发按钮改 pill 形（星 + 数量）：直接压 .v-btn 的圆角（9px），别用 rounded-* 工具类
    —— UnoCSS 与 Vuetify 的 .v-btn 规则同特异性，谁在后谁赢，实测工具类压不住 */
-button.fav-trigger,
-.v-btn.fav-trigger {
-  border-radius: 999px;
-}
-
 /* 树上的收藏星：默认隐形，悬浮该行才显形（已收藏的常显实心，见 --on） */
 .fav-star {
   opacity: 0;

@@ -28,12 +28,15 @@
  *   "exportedAt": "2026-10-22T08:00:00.000Z",
  *   "name": "美2组模板",
  *   "status": 1,
+ *   "badge": "discard",
  *   "chain": { "chain": [...], "flow": [...], "graph": {...} }
  * }
  * ```
  */
 
 import type { ApprovalChain, ApprovalFlow, FlowGraph } from '@/types/approval'
+// 标志字段口径（预设码 / 自定义原文，见 utils/templateBadge）
+import { badgeValueOfText } from '@/utils/templateBadge'
 
 /** 导出文件的标识（认文件用；和别的 JSON 混在下载目录里也能一眼分辨） */
 export const TEMPLATE_JSON_FORMAT = 'approval-template'
@@ -47,6 +50,8 @@ export interface TemplatePayload {
   /** 0 = 未启用，1 = 启用（与 app_chain.status 同口径） */
   status: number
   chain: { chain: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph }
+  /** 模板标志（预设存码 / 自定义存原文；空 / 缺 = 未设置，见 utils/templateBadge） */
+  badge?: string
 }
 
 /** 导出文件的完整形状 */
@@ -59,16 +64,19 @@ export interface TemplateJsonFile extends TemplatePayload {
 
 /** 导出用的形状：模板记录 → 文件内容（缺字段一律给安全默认，别把 undefined 写进 JSON） */
 export function buildTemplateJson (
-  item: { name?: string | null, status?: number | null, chain?: { chain?: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph } | null },
+  item: { name?: string | null, status?: number | null, badge?: string | null, chain?: { chain?: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph } | null },
 ): TemplateJsonFile {
   const flow = item.chain?.flow
   const graph = item.chain?.graph
+  const badge = String(item.badge ?? '').trim()
   return {
     format: TEMPLATE_JSON_FORMAT,
     version: TEMPLATE_JSON_VERSION,
     exportedAt: new Date().toISOString(),
     name: String(item.name ?? '').trim() || '未命名模板',
     status: Number(item.status) === 0 ? 0 : 1,
+    // 标志没设置就不写这一行（文件里少一行噪音，老解析端按缺字段处理）
+    ...(badge ? { badge } : {}),
     chain: {
       chain: (item.chain?.chain ?? []) as ApprovalChain,
       // 旧模板没有 flow / graph（只有 chain）：空数组 / 空对象不写，文件里少一行噪音
@@ -94,7 +102,7 @@ export function templateFileName (name?: string | null): string {
  * `revokeObjectURL` 刻意延后一拍 —— 部分浏览器（Safari / Firefox）在 click 之后立刻释放会把下载掐掉。
  */
 export function downloadTemplateJson (
-  item: { name?: string | null, status?: number | null, chain?: { chain?: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph } | null },
+  item: { name?: string | null, status?: number | null, badge?: string | null, chain?: { chain?: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph } | null },
 ): TemplateJsonFile {
   const json = buildTemplateJson(item)
   const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json;charset=utf-8' })
@@ -187,9 +195,16 @@ export function parseTemplateJson (raw: string): TemplatePayload {
     throw new Error('流程是空的：这个文件里没有可导入的审批环节')
   }
 
+  /*
+   * 标志（badge）：有就带上（过 badgeValueOfText 归一 —— 文件里手写成中文 label 的
+   * 也能转回预设码）；没有 / 空串不写。旧版文件没有这个字段，导入后标志为未设置。
+   */
+  const rawBadge = String(box.badge ?? root.badge ?? '').trim()
+
   return {
     name: rawName || '导入模板',
     status,
+    ...(rawBadge ? { badge: badgeValueOfText(rawBadge) } : {}),
     chain: {
       chain: chain as ApprovalChain,
       ...(Array.isArray(flow) && flow.length > 0 ? { flow: flow as ApprovalFlow } : {}),

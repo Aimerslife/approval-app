@@ -84,14 +84,13 @@ const fields: string[] = [`      {
 // ⚠️ id 前缀刻意用 `meta` 而不是 `txt`：业务列的 id 是 txt178966<4位序号>，
 //    序号从 0000 起 —— 如果元字段也用 txt1789660001，就会和序号 1 的业务列撞 id，
 //    PB 会以「字段 id 重复」拒绝整个迁移。这里靠前缀分开，末尾还有重复自检兜底。
+// eslint-disable-next-line unicorn/no-immediate-mutation -- fields 由文件头开始拼接，这里补主键之后的元字段
 fields.push(
   textField(
     'meta1789660001',
     'component_id',
     'BI 组件 id。同一个 BI 组件的数据都带同一个值，便于换组件时整批替换。',
   ),
-)
-fields.push(
   textField(
     'meta1789660002',
     'sync_key',
@@ -121,13 +120,7 @@ fields.push(`      {
         "required": false,
         "system": false,
         "type": "json"
-      }`)
-fields.push(
-  textField('meta1789669002', 'fetched_at', '这一行是从 BI 拉到的时间（ISO 字符串），整批同步时写入同一个值。'),
-)
-
-// 5) 时间戳
-fields.push(`      {
+      }`, textField('meta1789669002', 'fetched_at', '这一行是从 BI 拉到的时间（ISO 字符串），整批同步时写入同一个值。'), `      {
         "hidden": false,
         "id": "autodate2990389176",
         "name": "created",
@@ -238,7 +231,7 @@ if (longHelp.length > 0) {
 // 索引里引用的列必须真的被声明过（写错列名 PB 也会在启动时报错）
 const declaredNames = new Set([...migration.matchAll(/"name":\s*"([^"]+)"/g)].map(m => m[1]))
 for (const sql of INDEXES) {
-  const cols = (sql.match(/\(\s*([^)]+)\)\s*$/) ?? [, ''])[1]
+  const cols = (sql.match(/\(\s*([^)]+)\)\s*$/) ?? ['', ''])[1]
     .split(',')
     .map(s => s.replace(/[`\s]/g, ''))
     .filter(Boolean)

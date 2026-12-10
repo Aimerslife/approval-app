@@ -1,4 +1,3 @@
-import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 import type { ApprovalChainItem, ApprovalFlow, ApprovalOrder } from '../src/types/approval'
 import { isFlowRef } from '../src/types/approval'
 /*
@@ -16,6 +15,7 @@ import {
   orderHandledBy,
   orderPendingOn,
 } from '../src/utils/approvalRuntime'
+import { fetchWithTimeout } from '../src/utils/fetchTimeout'
 import { adminToken, assertUser, PB_URL } from './pbAdmin'
 
 /** 左栏的五个分类（与 pages/mine.vue 的 MineTab 一一对应） */

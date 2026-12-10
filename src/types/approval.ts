@@ -535,6 +535,21 @@ export interface ApprovalFlowStep {
    * 与 ApprovalFlowApprovalNode.optionGroups 同一件事，只是这个环节挂在分支里（画布上审批节点画在分支内）。
    */
   optionGroups?: ApprovalOptionGroup[]
+  /**
+   * 【弃置段烙印】保存模板时由 markDiscardSegments（utils/approvalFlow）一次性写入：
+   * 这一环落在「弃置流程入口分支」（建议弃置 / 无需求 / 部分接收有剩余的处置段）的子树里。
+   *
+   * 为什么存显式标记而不是运行期现算：运行期只有 id（stepIds），入口语义全靠**推测**
+   * （utils/approvalRuntime 的 discardSubtreeIds 已经三次因模板形态漂移而补丁）。
+   * 编译期手里有完整分支结构，判定一次烙进 flow；运行期优先读标记、无标记的老单据
+   * 退回原推测 —— 新旧单据口径自动统一，推测逻辑可以安全退役。
+   *
+   * 存活链路（三处都要通，断一处标记就丢）：
+   *   · 引用展开 prefixFlow 是 { ...n } 整对象拷贝 —— 天然存活，无需处理；
+   *   · 建单快照压缩 compactStep 是**字段白名单** —— 本字段必须进白名单透传；
+   *   · 顶层节点不经 compactStep（原样保留）—— 无需处理。
+   */
+  discard?: boolean
 }
 
 /**
@@ -4531,6 +4546,9 @@ export function compactFlowSnapshot (flow: ApprovalFlow): CompactFlowSnapshotRes
       // 运行期门控已退役（全并行），此字段现在只作编辑器标记 + 保老单据数据；
       // 快照压缩丢字段会让老单据的编辑器模式提示错位，必须透传
       ...(s.parallel === undefined ? {} : { parallel: s.parallel }),
+      // 弃置段烙印（保存模板时 markDiscardSegments 写入，见本字段的说明）：不透传的话
+      // 新建单据的运行期就得退回推测口径，编译期判定形同虚设
+      ...(s.discard === undefined ? {} : { discard: s.discard }),
     }
   }
 
@@ -4811,6 +4829,9 @@ export interface ApprovalOrder {
    *  历史单 / 从未回写的单为空 → 详情页整块隐藏。见 LossCalcSnapshot 与
    *  pb_migrations/1795760000_updated_approval_chain_loss_calc.js */
   loss_calc?: LossCalcSnapshot | null
+  /** 模板标志（建单期从模板烙进单据，见 ApprovalModal.badge 与 pb_migrations/1796809000）。
+   *  只是分类标签：弃置段渲染按流程结构识别，不读它（见 utils/templateBadge）。 */
+  badge?: string
   created?: string
   updated?: string
 }
@@ -4820,6 +4841,13 @@ export interface ApprovalModal {
   chain: { chain: ApprovalChain, flow?: ApprovalFlow, graph?: FlowGraph }
   name: string
   status: number
+  /**
+   * 模板标志（模板管理页表格 chip 展示；预设 normal/discard/ref，其它文本 = 自定义）。
+   * 建单期随快照烙进单据（approval_chain.badge），**只是分类标签** —— 单据时间线的
+   * 弃置段渲染按流程结构自动识别，不读这个字段（见 utils/templateBadge 与
+   * pb_migrations/1796809000）。旧数据没有这个字段。
+   */
+  badge?: string
   /**
    * 模板所属的**区块**（模板管理页正本按它分节展示；空 / 缺 = 未分组）。
    * 只做组织归类：建单查模板仍按名字精确匹配（见 pages/workStream 的 taskTemplateNameOf），

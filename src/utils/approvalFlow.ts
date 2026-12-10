@@ -672,7 +672,7 @@ export function graphToFlowFrom (
         errorEdgeId: be.id,
       }
     }
-    const noResult = list.find(c => !isConditionGroup(c) && c.field === 'result' && String(c.value ?? '').trim() === '')
+    const noResult = list.some(c => !isConditionGroup(c) && c.field === 'result' && String(c.value ?? '').trim() === '')
     if (noResult) {
       return {
         error: `「${name}」这条线还没选结论：请点这条线，在上方面板里选一个审批结论`,
@@ -858,7 +858,7 @@ export function graphToFlowFrom (
            * （审批结果分支不查这条：它的出线本来就可以用业务字段写条件，见上面的说明。）
            */
           if (kind === 'ref') {
-            const noResult = list.find(c => !isConditionGroup(c) && c.field === 'result' && String(c.value ?? '').trim() === '')
+            const noResult = list.some(c => !isConditionGroup(c) && c.field === 'result' && String(c.value ?? '').trim() === '')
             if (noResult) {
               return {
                 branches,
@@ -1988,7 +1988,7 @@ function normalizeValue (v: unknown): unknown {
     return v
   }
   const s = v.trim()
-  return /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) ? Number(s.replace(/,/g, '')) : s
+  return /^-?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(s) ? Number(s.replace(/,/g, '')) : s
 }
 
 /**
@@ -2083,4 +2083,4 @@ export function receiverTeamOf (
   return team ? (deptOfTeam(team) ?? '') : ''
 }
 
-export { REJECT_BACK_NAME, ensureRejectLoopBack, ensureRejectLoopBackInSteps } from './rejectLoopBack'
+export { ensureRejectLoopBack, ensureRejectLoopBackInSteps, REJECT_BACK_NAME } from './rejectLoopBack'

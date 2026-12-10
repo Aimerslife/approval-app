@@ -1,6 +1,6 @@
-import { errorDetail } from './errorMessage'
 import { getUserOrg } from '@/api/api'
 import pb from '@/pocketbase.ts'
+import { errorDetail } from './errorMessage'
 
 /**
  * 允许登录的企业（飞书 tenant_key），在 .env.local 里配置 VITE_COMPANY_ID。

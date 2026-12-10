@@ -1,4 +1,3 @@
-import { devLog } from './devLog'
 import dayjs from 'dayjs'
 import duration from 'dayjs/plugin/duration'
 import relativeTime from 'dayjs/plugin/relativeTime'
@@ -10,6 +9,7 @@ import { createApprocalModel, getApprovalFirstByFilter } from '@/utils/collectio
 import { expandFlowForOrder } from '@/utils/expandFlowForOrder'
 // 通讯录索引：给"只有邮箱/姓名"的成员补 open_id（见 utils/orgDirectory）；与建单主路径同一口径
 import { buildOrgDirectory, memberOpenId } from '@/utils/orgDirectory'
+import { devLog } from './devLog'
 
 /*
  * ⚠️ 本文件里**不要**再静态 import 重型库。

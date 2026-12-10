@@ -9,10 +9,11 @@
     <header class="ig-header ig-header--dense">
       <div class="ig-header-main">
         <div class="ig-hero-line" />
+
         <div class="d-flex align-center ga-3">
           <h1 class="ig-title ig-title--sm"><span class="ig-hl">数据</span></h1>
           <span class="ig-eyebrow"><span class="ig-pulse" />总体数据</span>
-        </div> 
+        </div>
       </div>
 
       <div class="ig-meta-row d-flex align-center">
@@ -28,6 +29,17 @@
           variant="flat"
           @click="exportToExcel"
         >导出</v-btn>
+
+        <!-- A4：勾了行时出现，只导出勾中的那几行（按 id 反查，可跨页） -->
+        <v-btn
+          v-if="selectedIds.length > 0"
+          color="primary"
+          :disabled="exporting"
+          :loading="exporting"
+          size="x-small"
+          variant="tonal"
+          @click="exportSelectedToExcel"
+        >导出勾选 {{ selectedIds.length }} 行</v-btn>
 
         <v-btn
           color="primary"
@@ -121,6 +133,24 @@
             single-line
             variant="outlined"
           />
+          <!--
+          A2：任务状态筛选（与任务页同一套）。
+          它不是 bi_rows 的列 —— 条件是反查关联单拼出来的（见 taskStatusQueryOf），
+          所以不能由 SELECT_CONFIGS 驱动；选项固定四个（TASK_STATUS_FILTER_ITEMS）。
+        -->
+          <v-select
+            v-model="draft.taskStatus"
+            class="filter-select"
+            clearable
+            density="compact"
+            flat
+            hide-details
+            :items="TASK_STATUS_FILTER_ITEMS"
+            label="任务状态"
+            :menu-props="{ contentClass: 'filter-menu' }"
+            single-line
+            variant="outlined"
+          />
 
           <div class="d-flex align-center ga-2">
             <v-btn color="surface-variant" size="small" variant="flat" @click="resetFilters">
@@ -195,6 +225,12 @@
           </div>
         </div>
       </v-sheet>
+
+      <!--
+        A3 生效筛选 chips：已生效的下拉 / 任务状态条件摊开成一排，点 × 单独撤销并立即重查。
+        搜索词与日期范围不在其中 —— 控件自带可见状态，重复出现反而占地方。
+      -->
+      <FilterChips :chips="appliedChips" />
 
       <!--
         状态提示行：仅在「有筛选 / 没上传权限 / 有待上传文件 / 读取失败」时出现
@@ -439,6 +475,7 @@
             @retry="loadPage(true)"
           />
         </template>
+
         <template #item.图片链接="{ value }">
           <!-- hover 在原图右侧浮出大图（右侧放不下自动翻到左边），空值仍显示 — -->
           <div class="d-flex justify-center">
@@ -474,9 +511,17 @@
         <!--
         任务状态：一行数据只对应一张单 —— 有单的行显示状态，且勾选框是灰的（见 isRowSelectable）。
         「进行中」但实际办不下去（流程卡住 / 该环节没有审批人）时补警示图标，悬浮提示给出原因。
+        A1：chip 可点 —— 直达该行的审批单（approvalPage 支持 ?order_no= 深链）；
+        「未开启任务」没有单可看，保持不可点。
       -->
         <template #item.__task_status__="{ item }">
-          <v-chip v-bind="taskChip(item.id)" class="text-app-xs" size="x-small">
+          <v-chip
+            v-bind="taskChip(item.id)"
+            class="text-app-xs"
+            :class="{ 'task-chip--link': taskOf(item.id).orderNo }"
+            size="x-small"
+            @click="openOrder(item.id)"
+          >
             {{ taskOf(item.id).text }}
             <v-icon v-if="taskOf(item.id).alert" class="ml-1" size="12">mdi-alert-circle-outline</v-icon>
           </v-chip>
@@ -496,86 +541,54 @@
       </v-data-table-server>
     </div><!-- /.sd-body -->
 
-    <!-- 列设置：显示哪些字段 + 拖动调顺序。
-         70 个字段所以列表要能滚；排序用原生 HTML5 拖拽（项目没装 sortablejs，不引新依赖）。 -->
-    <v-dialog v-model="settingsOpen" max-width="520" scrollable>
-      <v-card>
-        <v-card-title class="d-flex align-center ga-3 text-[15px]">
-          <span>列设置</span>
-
-          <v-chip color="success" label size="x-small" variant="tonal">
-            显示 {{ visibleFields.length }} / {{ orderedFields.length }}
-          </v-chip>
-
-          <v-spacer />
-          <v-btn size="small" variant="text" @click="resetColumnSettings">恢复默认</v-btn>
-        </v-card-title>
-
-        <v-divider />
-
-        <v-card-text class="pa-2">
-          <div
-            v-for="(item, index) in orderedFields"
-            :key="item.key"
-            class="col-item"
-            :class="{ 'col-item--drag': dragIndex === index, 'col-item--over': overIndex === index }"
-            draggable="true"
-            @dragend="onDragEnd"
-            @dragover.prevent="onDragOver(index)"
-            @dragstart="onDragStart(index)"
-            @drop.prevent="onDrop(index)"
-          >
-            <v-icon class="col-item__handle" icon="mdi-drag-vertical" size="16" />
-            <span class="col-item__title" :title="item.title">{{ item.title }}</span>
-
-            <v-switch
-              class="col-item__switch"
-              color="primary"
-              density="compact"
-              false-icon="mdi-close"
-              hide-details
-              :model-value="isVisible(item.key)"
-              true-icon="mdi-check"
-              @update:model-value="toggleVisible(item.key)"
-            />
-          </div>
-        </v-card-text>
-
-        <v-divider />
-
-        <v-card-actions class="px-4">
-          <span class="text-caption text-medium-emphasis text-app-head">拖动左侧手柄调整顺序，改动自动保存</span>
-          <v-spacer />
-          <v-btn color="primary" size="small" variant="flat" @click="settingsOpen = false">完成</v-btn>
-        </v-card-actions>
-      </v-card>
-    </v-dialog>
+    <!-- 列设置（公共组件）：显示哪些字段 + 拖动调顺序。70 个字段所以列表要能滚。 -->
+    <ColumnSettingsDialog
+      v-model:open="settingsOpen"
+      :drag-index="dragIndex"
+      :is-forced-hidden="isForcedHidden"
+      :is-visible="isVisible"
+      :on-drag-end="onDragEnd"
+      :on-drag-over="onDragOver"
+      :on-drag-start="onDragStart"
+      :on-drop="onDrop"
+      :ordered-fields="orderedFields"
+      :over-index="overIndex"
+      :reset="resetColumnSettings"
+      :toggle-visible="toggleVisible"
+      :total-count="orderedFields.length"
+      :visible-count="visibleFields.length"
+    />
 
   </div><!-- /.ig-page -->
 </template>
 
 <script lang="ts" setup>
-  import { errorMessage } from '@/utils/errorMessage'
   import { useRouter } from 'vue-router'
   import {
-    biColumnOf, type BiRowQuery, fetchAllBiRows, fetchBiFacets, fetchBiRows,
+    biColumnOf, type BiRowQuery, fetchAllBiRows, fetchBiRows,
     purgeBiData, type PurgeSummary, type SnapshotSyncSummary, syncBiSnapshots, uploadBiRows,
   } from '@/api/api'
+  import ColumnSettingsDialog from '@/components/ColumnSettingsDialog.vue'
+  import FilterChips from '@/components/FilterChips.vue'
   import HoverImage from '@/components/HoverImage.vue'
   import TableEmptyState from '@/components/TableEmptyState.vue'
   import TaskStartBar from '@/components/task/TaskStartBar.vue'
+  // 筛选公共层：草稿两段式 / facets 下拉选项 / 任务状态筛选（A2）/ 生效筛选 chips（A3）
+  import { TASK_STATUS_FILTER_ITEMS, taskStatusQueryOf, useBiTableFilters } from '@/composables/useBiTableFilters'
+  // 列布局公共层：显隐 / 顺序 / 列宽 / 表头构造 / 列宽拖拽
+  import { type HeaderSpec, useDataTableLayout } from '@/composables/useDataTableLayout'
   import { isEditorFullscreen } from '@/composables/useEditorFullscreen'
   // 「勾选数据行 → 开启任务」的全部逻辑（任务状态 / 闸门 / 模板解析 / 建单 / 执行记录）都在这里，
   // 与「数据页」（pages/workStream）共用同一份实现
   import { useTaskStarter } from '@/composables/useTaskStarter'
-  import { useUserStore } from '@/stores/user'
   import { useAppStore } from '@/stores/app'
+  import { useUserStore } from '@/stores/user'
   // 与服务端**同一个**唯一键实现，用来预告「这份文件入库后是多少行」
   import { makeSyncKey } from '@/utils/biRowFields'
+  import { errorMessage } from '@/utils/errorMessage'
   // Excel 解析放在独立模块里（纯函数，能被 tsx 直接跑单测），页面只负责接线
   import { type ParsedExcelSheet, parseExcelSheet } from '@/utils/excelTable'
   import { canAct } from '@/utils/permissions'
-  import { PRODUCT_FIELDS, type ProductField } from '@/utils/productFields'
   import { type ExportColumn, exportExcel, formatDatas } from '@/utils/utils'
 
   /** BI 组件 id */
@@ -603,11 +616,6 @@
   const fetchedAt = ref('')
   /** 排序：PB 的 sort 串（'qty_total' 升序 / '-qty_total' 降序） */
   const sortBy = ref('')
-  /**
-   * 筛选下拉的选项：PB 列名 → 去重后的取值数组。
-   * 由服务端一条 SQL 算好（见 api.ts 的 fetchBiFacets），不在浏览器里扫全量。
-   */
-  const facets = ref<Record<string, string[]>>({})
   /** 读取 / 解析过程中的提示 */
   const fetchError = ref('')
 
@@ -736,7 +744,8 @@
 
     loading.value = true
     try {
-      const res = parseExcelSheet(await file.arrayBuffer())
+      // parseExcelSheet 内部动态 import xlsx（大库按需加载），故这里 await
+      const res = await parseExcelSheet(await file.arrayBuffer())
       pendingRows.value = res.rows
       reportParseProblems(res)
     } catch (error) {
@@ -771,19 +780,20 @@
       duplicated: pendingRows.value.length - seen.size - missingKey,
     }
   })
-  const CELL_PADDING = 44
-
-  /** 各列的默认宽度（内容宽度 + 单元格内边距），也是「双击恢复默认」的依据 */
-  const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
-    PRODUCT_FIELDS.map(f => [f.key, f.width + CELL_PADDING]),
-  )
-
-  const RESIZE_ZONE = 8
-  /** 列宽下限，防止拖到抓不回来 */
-  const MIN_COL_WIDTH = 48
-
-  const colLayout = ref<Array<{ field: string, width?: number }>>([])
-  const colVisible = ref<Record<string, boolean>>({})
+  /*
+   * 列布局公共层（显隐 / 顺序 / 列宽 / 列设置面板 / 表头 / 列宽拖拽）。
+   * 数据管理页展示全部字段（「是否属于待评估库存」在本页是可见列），无强制隐藏。
+   */
+  const layout = useDataTableLayout()
+  const {
+    orderedFields, visibleFields, widthOf, isVisible, isForcedHidden,
+    settingsOpen, dragIndex, overIndex,
+    onDragStart, onDragOver, onDragEnd, onDrop,
+    toggleVisible, resetColumnSettings,
+    fieldHeaders, SELECT_HEADER,
+    onPointerDown, onDblClick,
+    dispose: disposeLayout,
+  } = layout
 
   const userStore = useUserStore()
   const appStore = useAppStore()
@@ -975,21 +985,6 @@
     fileInputRef.value?.click()
   }
 
-  /** 字段清单里该列的默认显隐 */
-  function defaultVisible (key: string): boolean {
-    return PRODUCT_FIELDS.find(f => f.key === key)?.visualable ?? true
-  }
-
-  /** 该列当前是否显示 */
-  function isVisible (key: string): boolean {
-    return colVisible.value[key] ?? defaultVisible(key)
-  }
-
-  /** 该列当前宽度：用户调过用调过的，否则用字段清单的默认值（内容宽 + 内边距） */
-  function widthOf (key: string): number {
-    const saved = colLayout.value.find(item => item.field === key)?.width
-    return typeof saved === 'number' && saved >= MIN_COL_WIDTH ? saved : DEFAULT_WIDTHS[key]
-  }
   /**
    * 导出用的列：与表格**同一份**口径 —— 当前顺序、当前显隐、当前标题与列宽。
    *
@@ -1000,212 +995,60 @@
   function exportColumns (): ExportColumn[] {
     return visibleFields.value.map(f => ({ key: f.key, title: f.title, width: widthOf(f.key) }))
   }
+
+  /** 导出进行中标记：「导出」与「导出勾选」共用，入口处挡掉重复点击 */
+  const exporting = ref(false)
+
   /**
    * 导出：按**当前生效的筛选条件**从 PB 取全量（不是只导当前那一页）。
    * 取回来的是中文 key 的行，与上传导入用的是同一套列名，可以来回倒。
+   * 任务状态筛选（A2）同样遵守 —— 否则"界面筛过的"和"导出出去的"两处口径不一致。
    */
   async function exportToExcel () {
+    if (exporting.value) return
+    exporting.value = true
     loading.value = true
     try {
-      const all = await fetchAllBiRows(currentQuery({ page: undefined, perPage: undefined }))
+      const all = await fetchAllBiRows(currentQuery({
+        page: undefined,
+        perPage: undefined,
+        ...(await taskStatusQueryOf(applied.value.taskStatus)),
+      }))
       await exportExcel(all.map(item => formatDatas(item)), '导出数据', exportColumns())
     } catch (error) {
       console.error('[setDatas] 导出失败:', error)
       appStore.notify(`导出失败：${errorMessage(error)}`, 'error')
     } finally {
+      exporting.value = false
       loading.value = false
     }
   }
 
-  function ensureFullOrder (): Array<{ field: string, width?: number }> {
-    const byKey = new Map(PRODUCT_FIELDS.map(f => [f.key, f]))
-    const order: string[] = []
-    for (const item of colLayout.value) {
-      if (byKey.delete(item.field)) order.push(item.field)
+  /**
+   * A4：只导出勾选的行。
+   *
+   * 按 PB 记录 id 精确反查（matchAny 拼 `id = xxx` 的 OR 组），不靠当前页内存里的行快照 ——
+   * 勾选可以横跨多页，页面 rows 里只有当前页那批。
+   */
+  async function exportSelectedToExcel () {
+    const ids = taskStarter.selectedIds.value
+    if (ids.length === 0 || exporting.value) return
+    exporting.value = true
+    loading.value = true
+    try {
+      const all = await fetchAllBiRows(currentQuery({
+        page: undefined,
+        perPage: undefined,
+        matchAny: [{ column: 'id', values: ids }],
+      }))
+      await exportExcel(all.map(item => formatDatas(item)), '导出数据', exportColumns())
+    } catch (error) {
+      console.error('[setDatas] 导出勾选失败:', error)
+      appStore.notify(`导出失败：${errorMessage(error)}`, 'error')
+    } finally {
+      exporting.value = false
+      loading.value = false
     }
-    order.push(...byKey.keys())
-    const widthByKey = new Map(colLayout.value.map(i => [i.field, i.width]))
-    return order.map(field => {
-      const w = widthByKey.get(field)
-      return typeof w === 'number' ? { field, width: w } : { field }
-    })
-  }
-
-  /** 按当前顺序排好、含隐藏列的全部字段。面板用它，下标与 colLayout 一一对应 */
-  const orderedFields = computed(() => {
-    const byKey = new Map(PRODUCT_FIELDS.map(f => [f.key, f]))
-    const out: ProductField[] = []
-    for (const item of colLayout.value) {
-      const f = byKey.get(item.field)
-      // 过滤掉已经不在字段清单里的（BI 删了字段）
-      if (f) {
-        out.push(f)
-        byKey.delete(item.field)
-      }
-    }
-    // 剩下的 = BI 新增、偏好里还没有的，按默认顺序追加到末尾，保证老用户看得到新字段
-    out.push(...byKey.values())
-    return out
-  })
-
-  /** 表格实际渲染的字段 */
-  const visibleFields = computed(() => orderedFields.value.filter(f => isVisible(f.key)))
-
-  /** 字段清单的默认顺序，用于判定「顺序有没有被改过」以及补齐缺失字段 */
-  const DEFAULT_ORDER = PRODUCT_FIELDS.map(f => f.key)
-
-  function mergeWidths (
-    order: Array<{ field: string, width?: number }>,
-    widths: Record<string, number> | undefined,
-  ): Array<{ field: string, width?: number }> {
-    const byField = new Map(order.map(i => [i.field, i]))
-    for (const f of PRODUCT_FIELDS) {
-      if (byField.has(f.key)) continue
-      const item: { field: string, width?: number } = { field: f.key }
-      order.push(item)
-      byField.set(f.key, item)
-    }
-    if (widths && typeof widths === 'object') {
-      for (const [field, w] of Object.entries(widths)) {
-        if (typeof w !== 'number' || w < MIN_COL_WIDTH) continue
-        byField.get(field)!.width = w
-      }
-    }
-    return order
-  }
-
-  /** 用 PB 偏好覆盖默认值；数据异常（非布尔 / 非数字 / 太小）时忽略，回落字段清单的默认值 */
-  function applyLayoutPrefs () {
-    const prefs = userStore.preferences
-
-    const layout = Array.isArray(prefs?.columnLayout) ? prefs.columnLayout : []
-    colLayout.value = mergeWidths(
-      layout
-        .filter(item => item && typeof item.field === 'string')
-        .map(item =>
-          typeof item.width === 'number' && item.width >= MIN_COL_WIDTH
-            ? { field: item.field, width: item.width }
-            : { field: item.field },
-        ),
-      prefs?.columnWidths,
-    )
-
-    const vis = prefs?.columnVisibility
-    if (vis && typeof vis === 'object') {
-      const next: Record<string, boolean> = {}
-      for (const [key, value] of Object.entries(vis)) {
-        if (typeof value === 'boolean') next[key] = value
-      }
-      colVisible.value = next
-    }
-  }
-  applyLayoutPrefs()
-  // 登录态是异步恢复的（authStore 初始化 / 重新登录），偏好到位后再覆盖一次
-  watch(() => userStore.preferences, applyLayoutPrefs, { deep: true })
-
-  let layoutSaveTimer: ReturnType<typeof setTimeout> | undefined
-
-  /** 把当前顺序 + 调过的列宽 + 显隐差异写回 PB */
-  function persistLayout () {
-    const full = ensureFullOrder()
-    const order = full.map(i => i.field)
-
-    // 列宽：稀疏存，只存与默认不同的
-    const widths: Record<string, number> = {}
-    for (const item of full) {
-      if (typeof item.width === 'number' && item.width !== DEFAULT_WIDTHS[item.field]) {
-        widths[item.field] = item.width
-      }
-    }
-
-    const reordered
-      = order.length !== DEFAULT_ORDER.length || order.some((k, i) => k !== DEFAULT_ORDER[i])
-
-    const visibilityDiff: Record<string, boolean> = {}
-    for (const f of PRODUCT_FIELDS) {
-      const v = colVisible.value[f.key]
-      if (typeof v === 'boolean' && v !== defaultVisible(f.key)) visibilityDiff[f.key] = v
-    }
-
-    userStore
-      .savePreferences({
-        columnWidths: widths,
-        // ⚠️ 顺序**只有真的重排过才写**：全量 65 项约 1.9KB，
-        // 会把 PB 的登录 cookie 撑过 4096 字节上限而被浏览器静默丢弃（详见 stores/user.ts）。
-        // 没重排就写空数组，读取侧回落字段清单的默认顺序。
-        columnLayout: reordered
-          ? full.map(({ field, width }) => (typeof width === 'number' ? { field, width } : { field }))
-          : [],
-        columnVisibility: visibilityDiff,
-      })
-      .catch(error => {
-        console.error('[setDatas] 保存列设置失败:', error)
-      })
-  }
-
-  /** 拖拽调宽 / 连点开关都会高频触发，防抖后落库一次 */
-  function scheduleLayoutSave () {
-    clearTimeout(layoutSaveTimer)
-    layoutSaveTimer = setTimeout(persistLayout, 400)
-  }
-
-  /** 改某一列的宽度（不动它的位置） */
-  function setColumnWidth (key: string, width: number) {
-    colLayout.value = ensureFullOrder().map(item =>
-      item.field === key ? { field: key, width } : item,
-    )
-  }
-
-  /** 去掉某列的宽度，回落默认 */
-  function resetColumnWidth (key: string) {
-    colLayout.value = ensureFullOrder().map(item =>
-      item.field === key ? { field: key } : item,
-    )
-  }
-
-  // ==================== 列设置面板 ====================
-
-  const settingsOpen = ref(false)
-
-  /** 面板里正在拖的项 / 拖到哪一项上面（只用于显示落点提示） */
-  const dragIndex = ref(-1)
-  const overIndex = ref(-1)
-
-  function onDragStart (index: number) {
-    dragIndex.value = index
-  }
-
-  function onDragOver (index: number) {
-    overIndex.value = index
-  }
-
-  function onDragEnd () {
-    dragIndex.value = -1
-    overIndex.value = -1
-  }
-
-  function onDrop (index: number) {
-    const from = dragIndex.value
-    onDragEnd()
-    if (from < 0 || from === index) return
-    const layout = ensureFullOrder()
-    const [moved] = layout.splice(from, 1)
-    layout.splice(index, 0, moved)
-    colLayout.value = layout
-    scheduleLayoutSave()
-  }
-
-  /** 切换某一列的显隐 */
-  function toggleVisible (key: string) {
-    colVisible.value = { ...colVisible.value, [key]: !isVisible(key) }
-    scheduleLayoutSave()
-  }
-
-  /** 恢复全部默认（顺序 + 宽度 + 显隐） */
-  function resetColumnSettings () {
-    colLayout.value = []
-    colVisible.value = {}
-    scheduleLayoutSave()
   }
 
   function setFullScreen () {
@@ -1218,8 +1061,10 @@
 
   // 离开页面必须还原：isEditorFullscreen 是跨组件共享的，
   // 不还原的话顶栏和侧边栏会一直藏着，整个应用都回不来。
+  // 列宽拖拽的 window 级监听与防抖定时器在公共层里，统一 dispose。
   onBeforeUnmount(() => {
     isEditorFullscreen.value = false
+    disposeLayout()
   })
 
   onMounted(() => document.body.classList.add('data-table-page'))
@@ -1238,21 +1083,20 @@
     void router.push({ path: '/lossCalc', query: { id: String(id) } })
   }
 
-  const headers = computed(() => [
-    ...visibleFields.value.map(({ title, key, sortable, fixed }) => {
-      const w = widthOf(key)
-      // 只有「用户调过宽度」的列才给 width，没调过的只给 minWidth（原因见上方注释）
-      const resized = colLayout.value.some(i => i.field === key && typeof i.width === 'number')
-      return {
-        title,
-        key,
-        sortable: sortable ?? false,
-        align: 'center' as const,
-        fixed,
-        ...(resized || fixed ? { width: w, minWidth: w } : { minWidth: w }),
-      }
-    }),
-    // 任务状态：永远排在最后、固定在右侧（Vuetify 的 fixed: 'end' 自带 sticky / 背景 / 左分隔线）
+  /**
+   * A1：点任务状态 chip 直达该行的审批单（approvalPage 支持 `?order_no=` 深链）。
+   * 「未开启任务」没有单可看（orderNo 为空），模板里根本不会给它挂可点样式，这里再兜一道。
+   */
+  function openOrder (rowId: unknown) {
+    const orderNo = taskOf(rowId).orderNo
+    if (!orderNo) return
+    void router.push({ path: '/approvalPage', query: { order_no: orderNo } })
+  }
+
+  /** 表格右侧的固定列：任务状态 + 测算入口（字段列在 layout.fieldHeaders 里）。
+   * Vuetify 4 的 fixed: 'end' 自带 position: sticky / right: 0 / 背景色 / 左分隔线，不用另写样式。 */
+  const headers = computed<HeaderSpec[]>(() => [
+    // 任务状态：永远排在最后、固定在右侧。
     {
       title: '任务状态',
       key: TASK_STATUS_KEY,
@@ -1275,99 +1119,12 @@
   ])
 
   /**
-   * 左侧「复选框 + 产品图片」两列要**一起**钉住。
+   * 表格实际用的表头 = 复选框列 + 字段列 + 右侧固定列。
    *
-   * 复选框列本由 Vuetify 为 `show-select` 内部 `unshift` 进来，**不带 fixed** ——
-   * 而「产品图片」列是 fixed: true（fixedOffset 从 0 起算），横向滚动时图片会滑到复选框上面。
-   * 这里自己声明同一 key（`data-table-select`）并 `fixed: 'start'`：Vuetify 见到该 key 就不再注入
-   * 自己那份（见 createHeaders 里 `keys.has('data-table-select')`），两列偏移按 48 + 图片宽依次累加。
-   * 同时「多列固定」要求每列都有静态宽度，所以这里必须给死 width。
+   * ⚠️ 字段列必须紧跟复选框列：列宽拖拽靠 `LEADING_COLUMNS` 把 th 下标减 1 映射回
+   * **字段列**（见 useDataTableLayout 的 resizeTargetOf），中间多插一列映射会整体错位一格。
    */
-  const SELECT_HEADER = {
-    title: '',
-    key: 'data-table-select',
-    sortable: false,
-    width: 48,
-    minWidth: 48,
-    fixed: 'start' as const,
-  }
-
-  /**
-   * 表格实际用的表头 = 复选框列 + 字段列。
-   *
-   * ⚠️ 不能把它并进 `headers`：列宽拖拽靠 th 下标减 LEADING_COLUMNS 映射回字段列，
-   * 多一列会让映射整体错位一格（拖 A 列却改了 B 列的宽度）。
-   */
-  const tableHeaders = computed(() => [SELECT_HEADER, ...headers.value])
-
-  // —— 拖拽 ——
-
-  /** 表头行里「字段列」前面还有几列（只有复选框列） */
-  const LEADING_COLUMNS = 1
-
-  /** 正在拖的列（null = 没在拖） */
-  let resizing: { key: string, startX: number, startWidth: number } | null = null
-
-  function resizeTargetOf (e: { target: EventTarget | null, offsetX: number }) {
-    const th = (e.target as HTMLElement | null)?.closest?.('th')
-    if (!th) return null
-    if (th.clientWidth - e.offsetX > RESIZE_ZONE) return null
-    // th 序号减掉前面的复选框列，才是 headers（字段列 + 任务状态列）的序号
-    const row = th.parentElement
-    const index = (row ? Array.from(row.children).indexOf(th) : -1) - LEADING_COLUMNS
-    const header = index >= 0 ? headers.value[index] : undefined
-    if (!header) return null
-    return { key: String(header.key), width: th.clientWidth }
-  }
-
-  function endResize () {
-    window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('pointerup', onPointerUp)
-    document.body.style.cursor = ''
-    document.body.style.userSelect = ''
-    if (!resizing) return
-    resizing = null
-    // 拖拽中每帧都写 PB 显然不行，松手后防抖落库一次
-    scheduleLayoutSave()
-  }
-
-  function onPointerUp () {
-    endResize()
-  }
-
-  function onPointerMove (e: PointerEvent) {
-    if (!resizing) return
-    const next = Math.max(
-      MIN_COL_WIDTH,
-      Math.round(resizing.startWidth + (e.clientX - resizing.startX)),
-    )
-    setColumnWidth(resizing.key, next)
-  }
-
-  function onPointerDown (e: PointerEvent) {
-    const hit = resizeTargetOf(e)
-    if (!hit) return
-    // 阻止默认行为，否则拖动时会把表头文字选中；触屏上还会把页面滚走
-    e.preventDefault()
-    resizing = { key: hit.key, startX: e.clientX, startWidth: hit.width }
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-    window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerUp, { once: true })
-  }
-
-  /** 双击热区 = 该列恢复默认宽度 */
-  function onDblClick (e: MouseEvent) {
-    const hit = resizeTargetOf(e)
-    if (!hit) return
-    resetColumnWidth(hit.key)
-    scheduleLayoutSave()
-  }
-
-  onBeforeUnmount(() => {
-    endResize()
-    clearTimeout(layoutSaveTimer)
-  })
+  const tableHeaders = computed(() => [SELECT_HEADER, ...fieldHeaders.value, ...headers.value])
   // 排序改为**服务端**做（见 onTableOptions → sortBy → PB 的 sort 参数）：
   // 分页之后客户端排序只能排当前页，那是错的。
   // 也因此不再需要「收集数值列 + 自定义比较器」那套 —— PB 按真列的原生类型排，
@@ -1378,12 +1135,12 @@
   /** 日期范围按哪一列过滤。BI 返回 'YYYY-MM-DD' 字符串，可直接按字典序比大小 */
   const DATE_FILTER_FIELD = '最早开售日期-SKU'
 
-  type FilterKey
-    = | 'type' | 'sale' | 'model' | 'manager' | 'department'
-      | 'remain' | 'category1' | 'category2' | 'lamp'
+  /** 参与下拉筛选的字段 key（type / model / lamp 本页未启用，见下方注释掉的配置） */
+  type SelectKey
+    = | 'sale' | 'manager' | 'department' | 'remain' | 'category1' | 'category2'
       | 'group' | 'platform' | 'warehouse'
 
-  const SELECT_CONFIGS: { key: FilterKey, field: string, mode: 'eq' | 'includes' }[] = [
+  const SELECT_CONFIGS: { key: SelectKey, field: string, mode: 'eq' | 'includes' }[] = [
     { key: 'sale', field: '供应商', mode: 'eq' },
     // { key: 'model', field: '主MODEL', mode: 'eq' },
     { key: 'manager', field: '组长', mode: 'eq' },
@@ -1399,17 +1156,70 @@
 
   /* ==================== 从 PocketBase 读（服务端分页 / 排序 / 筛选） ==================== */
 
-  /** 参与筛选的列在 PB 里的 ASCII 列名（去重；映射不出来的列自动跳过） */
-  const FACET_COLUMNS = [...new Set(
-    SELECT_CONFIGS.map(c => biColumnOf(c.field)).filter((c): c is string => !!c),
-  )]
+  /*
+   * 筛选公共层：下拉 / 任务状态的草稿两段式、facets 选项、生效 chips 都在里面。
+   * 「确认」或点掉 chips 后由 onApplied 通知页面 —— 翻回第 1 页并重新查
+   * （否则筛选后会停在越界的空白页）。
+   */
+  const filters = useBiTableFilters({
+    componentId: COMPONENT_ID,
+    selectConfigs: SELECT_CONFIGS,
+    onApplied: () => {
+      page.value = 1
+      void loadPage()
+    },
+  })
+  const {
+    applied, appliedChips,
+    applyFilters: applyFilterDrafts, resetFilters: resetFilterDrafts,
+    activeFilterCount: appliedDraftCount,
+    loadFacets, selectControls,
+  } = filters
+
+  /*
+   * 控件绑定的**草稿**：下拉 / 任务状态在筛选公共层里；搜索词与日期范围由页面自管，
+   * 并进同一个对象给模板绑（模板上仍是一个 draft，绑定不用分家）。
+   * 公共层的 draft 是 reactive 对象，直接合并引用即可 —— 绑定与快照都落在同一份上。
+   */
+  const draft = Object.assign(filters.draft, { search: '', dateRange: [] as Date[] })
+
+  /** 搜索词 / 日期范围的生效快照（与下拉类条件的「确认」同一时刻刷新） */
+  function snapshotSearch () {
+    return { search: draft.search, dateRange: [...draft.dateRange] }
+  }
+  const appliedLocal = ref(snapshotSearch())
+
+  /** 生效条件个数（下拉 / 任务状态在公共层里数，搜索词 / 日期范围在这里数） */
+  const activeFilterCount = computed(() => {
+    let n = appliedDraftCount.value
+    if (appliedLocal.value.search.trim()) n++
+    if (appliedLocal.value.dateRange.length > 0) n++
+    return n
+  })
+
+  /** 「确认」：草稿（下拉 / 任务状态 + 搜索 / 日期）转生效，回到第 1 页并重新查 */
+  function applyFilters () {
+    appliedLocal.value = snapshotSearch()
+    applyFilterDrafts()
+  }
+
+  /** 「重置」：清空全部条件（下拉 / 任务状态在公共层清，搜索 / 日期在这里清） */
+  function resetFilters () {
+    draft.search = ''
+    draft.dateRange = []
+    appliedLocal.value = snapshotSearch()
+    resetFilterDrafts()
+  }
 
   /**
    * 把当前**已生效**的筛选条件翻译成 PB 查询。
    * 列名必须用 ASCII 列名（见 api.ts 的 biColumnOf），否则 PB 会报「字段不存在」。
+   * 任务状态筛选（A2）由调用方先 await taskStatusQueryOf(...) 拼进 extra
+   * —— 它要先反查关联单（异步），见 loadPage。
    */
   function currentQuery (extra: Partial<BiRowQuery> = {}): BiRowQuery {
     const f = applied.value
+    const local = appliedLocal.value
     const equals: Record<string, string> = {}
     const contains: Record<string, string> = {}
     for (const cfg of SELECT_CONFIGS) {
@@ -1421,8 +1231,8 @@
       else equals[col] = v
     }
     const searchColumns = SEARCH_FIELDS.map(key => biColumnOf(key)).filter((c): c is string => !!c)
-    const from = f.dateRange[0]
-    const to = f.dateRange.at(-1)
+    const from = local.dateRange[0]
+    const to = local.dateRange.at(-1)
     return {
       componentId: COMPONENT_ID,
       page: page.value,
@@ -1430,7 +1240,7 @@
       ...(sortBy.value ? { sort: sortBy.value } : {}),
       equals,
       contains,
-      search: { columns: searchColumns, value: f.search },
+      search: { columns: searchColumns, value: local.search },
       range: {
         column: biColumnOf(DATE_FILTER_FIELD) ?? 'first_sale_date',
         from: from ? toISO(from) : undefined,
@@ -1451,14 +1261,19 @@
 
   /** 读当前页。库里存的是数字（供排序 / 比较），千分位只在显示时加 */
   async function loadPage (force = false) {
-    const query = currentQuery()
-    const key = JSON.stringify(query)
-    if (!force && key === lastQueryKey) return
-    lastQueryKey = key
-
     loading.value = true
     fetchError.value = ''
     try {
+      /*
+       * query 挪进 try 里构造：任务状态筛选（A2）要先反查关联单（异步），
+       * 反查失败 / 条件值超限时走下面同一个 catch —— 把原因显示在页头，而不是静默不筛
+       * （静默不筛最坑：用户以为筛过了，看到的其实是全部数据）。
+       */
+      const query = currentQuery(await taskStatusQueryOf(applied.value.taskStatus))
+      const key = JSON.stringify(query)
+      if (!force && key === lastQueryKey) return
+      lastQueryKey = key
+
       const res = await fetchBiRows(query)
       rows.value = res.rows.map(row => formatDatas(row))
       // 原始行留一份（见 rawRows 的说明）：建单时用它算条件、算唯一键，不能用被格式化过的值
@@ -1489,72 +1304,12 @@
   }
 
   /**
-   * 筛选下拉的选项是否已经取过。
-   *
-   * 服务端做得很快（一条 DISTINCT，几十毫秒），但仍没必要每次翻页都取：
-   * 选项只在「进页面」和「上传成功后（数据变了，可能出现新取值）」时才需要刷新。
-   */
-  let facetsLoaded = false
-
-  /** 读筛选下拉的选项（服务端一条 DISTINCT，一个请求） */
-  async function loadFacets (force = false) {
-    if (facetsLoaded && !force) return
-    try {
-      facets.value = await fetchBiFacets(COMPONENT_ID, FACET_COLUMNS)
-      facetsLoaded = true
-    } catch (error) {
-      // 失败不置标志，下次进来会重试
-      console.error('[setDatas] 读取筛选选项失败:', error)
-    }
-  }
-
-  /**
    * 重新读一遍。
    * @param force 忽略「参数没变」的短路，强制重查（刷新按钮 / 上传成功后用）
    */
   async function reload (force = false) {
     await Promise.all([loadFacets(force), loadPage(force)])
   }
-
-  /**
-   * 控件绑定的**草稿**值。
-   * 改控件不动表格，点「确认」才生效 —— 否则每敲一个字都要重算 7900 行 × 70 列。
-   * 每个 FilterKey 都要在这里有一条，漏了就会在 f[c.key] 处报索引类型错误。
-   */
-  const draft = reactive<{ search: string, dateRange: Date[] } & Record<FilterKey, string | null>>({
-    search: '',
-    dateRange: [],
-    type: null,
-    sale: null,
-    model: null,
-    manager: null,
-    department: null,
-    remain: null,
-    category1: null,
-    category2: null,
-    lamp: null,
-    group: null,
-    platform: null,
-    warehouse: null,
-  })
-
-  /** 快照草稿。dateRange 必须复制：直接展开会与 draft 共享同一个数组引用 */
-  function snapshotFilters () {
-    return { ...draft, dateRange: [...draft.dateRange] }
-  }
-
-  /** 已生效的筛选条件，点「确认」时快照 */
-  const applied = ref(snapshotFilters())
-
-  /** 当前生效的条件个数 */
-  const activeFilterCount = computed(() => {
-    const f = applied.value
-    let n = 0
-    if (f.search.trim()) n++
-    for (const c of SELECT_CONFIGS) if (f[c.key]) n++
-    if (f.dateRange.length > 0) n++
-    return n
-  })
 
   /** 空表文案：有筛选条件时必须说清是「筛没的」，否则会被当成数据没入库 */
   const noDataText = computed(() =>
@@ -1571,57 +1326,6 @@
   // 筛选改为**服务端**做（见 currentQuery → PB 的 filter）：
   // 客户端筛选只能筛当前这一页，分页之后是错的。
   // matchesFilters / filteredRows 那套已删除。
-
-  /**
-   * 下拉选项：直接取服务端算好的去重值（列名要从中文 key 翻译成 PB 的 ASCII 列名）。
-   *
-   * 选项取自**全量**（不随当前筛选收窄）—— 否则选了「亚马逊」之后其它平台就从列表里消失，
-   * 用户没法改选别的。
-   */
-  function distinctValues (field: string): string[] {
-    const col = biColumnOf(field)
-    return col ? (facets.value[col] ?? []) : []
-  }
-
-  const filterOptions = computed(() => {
-    const map = {} as Record<FilterKey, string[]>
-    for (const cfg of SELECT_CONFIGS) map[cfg.key] = distinctValues(cfg.field)
-    return map
-  })
-
-  /** 列 key → 界面标题。取自字段清单，标题不再抄第二份 */
-  const TITLE_BY_KEY: Record<string, string> = Object.fromEntries(
-    PRODUCT_FIELDS.map(f => [f.key, f.title]),
-  )
-
-  /*
-   * 这里原本有一张「0 → 呆滞 / 1 → 未呆滞」的显示映射表（OPTION_LABELS）。
-   * 现在待评估列的取值本身就是可读中文（见 utils/productFields.ts 的 BI_VALUE_MAP），
-   * 筛选下拉直接显示去重后的原始值即可，映射表已随之删掉。
-   */
-  const selectControls = computed(() =>
-    SELECT_CONFIGS.map(cfg => ({
-      key: cfg.key,
-      label: TITLE_BY_KEY[cfg.field] ?? cfg.field,
-      items: filterOptions.value[cfg.key],
-    })),
-  )
-
-  /** 「确认」：草稿转生效条件，回到第 1 页并重新查（否则筛选后会停在越界的空白页） */
-  function applyFilters () {
-    applied.value = snapshotFilters()
-    page.value = 1
-    void loadPage()
-  }
-
-  /** 「重置」：清空全部条件 */
-  function resetFilters () {
-    draft.search = ''
-    draft.dateRange = []
-    // 用 SELECT_CONFIGS 驱动，以后加筛选项不会再漏清
-    for (const cfg of SELECT_CONFIGS) draft[cfg.key] = null
-    applyFilters()
-  }
 
   /**
    * v-data-table-server 的 options 变化（翻页 / 改每页条数 / 点表头排序）→ 重新查。
@@ -1758,53 +1462,7 @@
   flex-basis: 100%;
 }
 
-/* —— 列设置面板 —— */
-.col-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  cursor: grab;
-}
-
-.col-item:hover {
-  background: rgba(var(--v-border-color), calc(var(--v-hover-opacity) * 0.5));
-}
-
-/* 拖动中：原位置变淡、落点画一条上边线 —— 不然完全看不出会插到哪 */
-.col-item--drag {
-  opacity: 0.4;
-}
-
-.col-item--over {
-  box-shadow: inset 0 2px 0 rgb(var(--v-theme-primary));
-}
-
-.col-item__handle {
-  flex: 0 0 auto;
-  color: rgba(var(--v-theme-on-surface), 0.35);
-}
-
-/* 标题占满剩余宽度把开关顶到右边；超长省略，否则 65 行宽度参差 */
-.col-item__title {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.col-item__switch {
-  flex: 0 0 auto;
-
-  /* v-switch 默认上下留白很大，65 行会很拖沓，压扁一点 */
-  :deep(.v-switch__track) {
-    height: 14px;
-    min-width: 28px;
-  }
-}
+/* 列设置面板样式在公共组件 ColumnSettingsDialog 里（两页共用一份） */
 
 /*
  * 全屏：让「筛选 + 表格」这一块铺满视口。
@@ -1882,7 +1540,8 @@
   /* 必须与脚本里的 RESIZE_ZONE 保持一致 */
   width: 8px;
   height: 100%;
-  cursor: col-resize;
+  /* 自绘暗灰光标（--ig-cursor-resize）：原生 col-resize 由系统主题绘制，明亮主题下白箭头在白表头上看不清 */
+  cursor: var(--ig-cursor-resize);
   z-index: 4;
 }
 
@@ -1906,8 +1565,8 @@
 }
 
 :deep(.v-data-table-footer__items-per-page > .v-select) {
-  /* 覆盖 Vuetify 的 width: 90px。选项是 20/50/100/200，最多 3 个字，62px 足够 */
-  width: 70px;
+  /* 宽度随内容自适应（选项 20/50/100/200，最多 3 个字 + 下拉箭头），写死 px 会截断 */
+  width: fit-content;
 }
 
 :deep(.v-data-table-footer__items-per-page > .v-select .v-field) {

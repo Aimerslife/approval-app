@@ -1,7 +1,13 @@
 <template>
   <div class="d-flex align-center ga-2">
     <!-- 上传链路未实现前禁掉选择入口，避免用户以为文件已经提交 -->
-    <input ref="fileInput" class="d-none" disabled type="file" @change="onFileSelected">
+    <input
+      ref="fileInput"
+      class="d-none"
+      disabled
+      type="file"
+      @change="onFileSelected"
+    >
 
     <v-btn
       class="text-none pa-0"

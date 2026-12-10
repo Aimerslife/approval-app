@@ -12,8 +12,10 @@ import { registerPlugins } from '@/plugins'
 /*
  * 人员配置（团队 → 默认审批人）：数据在 data/people.json，运行期以 app server 那份为准。
  * 这里在**挂载之前**拉一次（见文件末尾的说明）。
+ * 审批人覆盖值（角色设置「更换」）与团队表分开维护，登录后再拉（未登录读不到 PB 表）。
  */
 import { hydratePeopleConfig } from '@/utils/peopleConfig'
+import { hydrateApproverOverrides } from '@/utils/peopleOverrides'
 import App from './App.vue'
 /*
  * ApexCharts / v-md-editor / vxe-table 都已移出全局（apexcharts 更早，2026-12 摘了后两个）：
@@ -44,5 +46,7 @@ registerPlugins(app)
  */
 void (async () => {
   await hydratePeopleConfig()
+  // 覆盖值读的是 PB（未登录 401），失败静默降级到文件默认值，不阻塞挂载
+  void hydrateApproverOverrides()
   app.mount('#app')
 })()

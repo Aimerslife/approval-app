@@ -1,4 +1,3 @@
-import { errorMessage } from './errorMessage'
 /**
  * templateRef.ts
  *
@@ -47,6 +46,7 @@ import type { ApprovalFlow } from '@/types/approval'
  * 源模板里那一段的**首个**环节当时没有"上一级" —— 不补的话它被引用后无法驳回。
  */
 import { ensureRejectLoopBackInSteps } from '@/utils/approvalFlow'
+import { errorMessage } from './errorMessage'
 
 /**
  * 一次建单最多展开多少个引用（防病态层层引用把单据撑爆）。

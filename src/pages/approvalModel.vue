@@ -12,7 +12,7 @@
           <v-tab class="text-none" value="type">
             <v-icon class="mr-2" size="16">mdi-tag-multiple-outline</v-icon>
             <span class="text-[13px]">审批类型</span>
-            <span class="sheet-tab-count">{{ typeRows.length }}</span>
+            <span class="sheet-tab-count">{{ universalDraftList }}</span>
           </v-tab>
         </v-tabs>
 
@@ -40,33 +40,10 @@
           </template>
 
           <!--
-            审批类型的作用域：默认对所有模板生效，也可以只看/只改某一张模板上的覆盖
-            （层级口径见 utils/approvalTypes：内置默认 → 全局 → 模板级）。
+            「审批类型」页签无需工具栏：编辑器就内嵌在下方页签体里（全局一份清单，
+            见 utils/approvalTypes 的 UNIVERSAL_CODE 模块注释）。
           -->
-          <template v-else>
-            <!-- 尺寸与字号走全局 .filter-select / .filter-menu（28px / 12px，与其它筛选下拉同一档） -->
-            <v-select
-              v-model="scopeKey"
-              class="scope-select filter-select"
-              density="compact"
-              hide-details
-              item-title="title"
-              item-value="value"
-              :items="scopeItems"
-              :menu-props="{ contentClass: 'filter-menu' }"
-              variant="outlined"
-            />
-
-            <v-chip
-              class="me-2"
-              color="primary"
-              label
-              size="small"
-              :variant="typeCustom ? 'tonal' : 'text'"
-            >
-              {{ typeCustom ? '已自定义' : '默认' }}
-            </v-chip>
-          </template>
+          <template v-else />
         </div>
       </div>
 
@@ -188,89 +165,253 @@
             <TemplateModelRow
               :draggable="tab === 'main'"
               :item="item"
+              @badge="openBadge"
               @copy="copyParten"
               @edit="goEdit"
               @export="exportOne"
               @preview="openPreview"
               @promote="promoteParten"
               @remove="removeParten"
+              @rename="openRename"
             />
           </template>
         </v-data-table>
 
-        <v-data-table
+        <!--
+          「审批类型」页签 = 内嵌的通用结论清单编辑器（全局一份）。
+          每条结论 = 显示文案 + 绑定的结论码；清单级展示方式（单选/多选）+ 启用开关；
+          保存走 saveApprovalTypeOverride({ kind: 'global' }, UNIVERSAL_CODE, …)：
+          办理侧、建单快照与本页共用同一份数据（见 utils/approvalTypes 的模块注释）。
+          22 个内置结论码不再是可编辑实体，只作为「绑定结论码」下拉的候选字典。
+        -->
+        <div
           v-else
-          class="text-body-small model-table"
-          density="compact"
-          fixed-header
-          :headers="typeHeaders"
-          hide-default-footer
-          hover
-          item-value="code"
-          :items="typeRows"
-          :items-per-page="-1"
-          :loading="typeLoading"
+          class="universal-panel"
+          :class="{ 'universal-panel--loading': typeLoading }"
         >
-          <!-- 读覆盖层时骨架占位（类型全集恒非空，无空态） -->
-          <template #loading>
-            <TableEmptyState skeleton />
-          </template>
-          <template #item="{ item }">
-            <tr class="text-no-wrap">
-              <td>
-                <div class="d-flex align-center ga-2">
-                  <span class="font-weight-medium">{{ item.name }}</span>
-                  <code class="type-code">{{ item.code }}</code>
-                  <v-icon v-if="item.overridden" color="primary" size="12" title="这一层已自定义">mdi-pencil-circle</v-icon>
+          <!-- 读覆盖层时骨架占位 -->
+          <TableEmptyState v-if="typeLoading" skeleton />
+
+          <template v-else>
+            <!-- 头部：启用开关 + 展示方式（一行摆下） -->
+            <div class="d-flex align-center flex-wrap ga-3">
+              <v-avatar color="primary" size="30" variant="tonal">
+                <v-icon size="16">mdi-format-list-checks</v-icon>
+              </v-avatar>
+
+              <div class="flex-grow-1">
+                <div class="text-[13px] font-weight-medium">通用结论清单</div>
+
+                <div class="text-[11px] text-medium-emphasis">
+                  {{ universalEnabledNow ? '已启用 · 办理选项摆这份清单' : '未启用 · 办理选项按模板环节配置' }}
                 </div>
-              </td>
+              </div>
 
-              <td>
-                <v-chip label size="x-small" variant="tonal">{{ item.category }}</v-chip>
-              </td>
+              <v-switch
+                v-model="universalRowEnabled"
+                color="primary"
+                density="compact"
+                hide-details
+                :label="universalRowEnabled ? '启用' : '停用'"
+                @update:model-value="markUniversalDirty"
+              />
+            </div>
 
-              <td>
-                <strong :class="item.enabled ? 'text-success' : 'text-error'">{{ item.enabled ? '启用' : '停用' }}</strong>
-              </td>
+            <v-divider class="my-3" />
 
-              <td style="min-width: 320px">
-                <span class="text-[12px]">{{ item.summary }}</span>
-              </td>
+            <!-- 展示方式 -->
+            <div class="d-flex align-center flex-wrap ga-3">
+              <div class="universal-title">展示方式</div>
 
-              <td style="min-width: 180px">
-                <span class="text-[11px] text-medium-emphasis">{{ item.note || '—' }}</span>
-              </td>
+              <v-select
+                v-model="universalControl"
+                class="universal-control-select filter-select"
+                density="compact"
+                hide-details
+                item-title="title"
+                item-value="value"
+                :items="universalControlItems"
+                :menu-props="{ contentClass: 'filter-menu' }"
+                variant="outlined"
+                @update:model-value="markUniversalDirty"
+              />
 
-              <td class="text-start">
+              <span class="text-[11px] text-medium-emphasis">{{ universalControlHint }}</span>
+            </div>
+
+            <!--
+              结论清单（以结论码为主）：一个码一个卡片，码下可挂多条展示文案，
+              每条文案可单独配输入框（选中该条时办理人要补填的信息）。
+            -->
+            <div class="d-flex align-center mt-4 mb-2">
+              <div class="universal-title">结论清单（按结论码分组：一个码下可挂多条文案）</div>
+              <v-spacer />
+
+              <v-btn
+                class="text-none"
+                color="primary"
+                prepend-icon="mdi-plus"
+                size="small"
+                variant="tonal"
+                @click="addUniversalGroup"
+              >加结论码</v-btn>
+            </div>
+
+            <div v-if="universalGroups.length === 0" class="universal-empty">
+              还没有结论。加一个结论码（如 pass），码下加文案（如「同意接收」），启用后办理选项就会摆这些文案
+            </div>
+
+            <div v-for="(group, gi) in universalGroups" :key="group.code" class="universal-group">
+              <!-- 组头：绑定码下拉 + 该码下的文案 chips + 组删除 -->
+              <div class="d-flex align-center flex-wrap ga-2 mb-2">
+                <v-select
+                  v-model="group.code"
+                  class="universal-code-select"
+                  density="compact"
+                  hide-details
+                  item-title="label"
+                  item-value="value"
+                  :items="universalResultItems"
+                  label="结论码"
+                  :menu-props="{ contentClass: 'filter-menu' }"
+                  variant="outlined"
+                  @update:model-value="markUniversalDirty"
+                />
+
+                <v-chip
+                  v-for="(li, i) in group.items"
+                  :key="i"
+                  class="text-[12px]"
+                  label
+                  size="small"
+                  variant="tonal"
+                >{{ li.label || '(空文案)' }}</v-chip>
+
+                <v-spacer />
+
                 <v-icon-btn
-                  icon="mdi-pencil"
-                  size="24"
-                  title="编辑这一类的填写项"
-                  variant="plain"
-                  @click="goTypeEdit(item)"
-                >
-                  <v-icon size="16" />
-                </v-icon-btn>
+                  color="error"
+                  icon="mdi-delete-outline"
+                  size="small"
+                  title="删除这个结论码（连同它的全部文案）"
+                  variant="text"
+                  @click="removeUniversalGroup(gi)"
+                />
+              </div>
 
-                <!-- 只有当前作用域这一层真的覆盖过才有「恢复默认」：否则它本来就跟着上一层走 -->
+              <!-- 组内文案行：文案 + 输入框配置 + 上移 + 下移 + 删除 -->
+              <div v-for="(li, i) in group.items" :key="i" class="universal-row">
+                <v-text-field
+                  v-model="li.label"
+                  density="compact"
+                  hide-details
+                  label="显示文案"
+                  placeholder="如：同意接收"
+                  variant="outlined"
+                  @update:model-value="markUniversalDirty"
+                />
+
+                <!-- 输入框配置：开关式——开着 = 选中这条文案时办理人要补填一个信息 -->
+                <v-btn
+                  class="text-none shrink-0"
+                  :color="li.input ? 'primary' : undefined"
+                  prepend-icon="mdi-form-textbox"
+                  size="x-small"
+                  :variant="li.input ? 'tonal' : 'text'"
+                  @click="toggleUniversalInput(gi, i)"
+                >{{ li.input ? `输入框·${li.input.label || '未命名'}` : '输入框' }}</v-btn>
+
+                <v-btn
+                  class="text-none shrink-0"
+                  prepend-icon="mdi-arrow-up"
+                  size="x-small"
+                  variant="text"
+                  @click="moveUniversal(gi, i, -1)"
+                >上移</v-btn>
+
+                <v-btn
+                  class="text-none shrink-0"
+                  prepend-icon="mdi-arrow-down"
+                  size="x-small"
+                  variant="text"
+                  @click="moveUniversal(gi, i, 1)"
+                >下移</v-btn>
+
                 <v-icon-btn
-                  v-if="item.overridden"
-                  icon="mdi-restore"
-                  size="24"
-                  title="恢复默认（删掉这一层的覆盖）"
-                  variant="plain"
-                  @click="resetType(item)"
-                >
-                  <v-icon size="16" />
-                </v-icon-btn>
-              </td>
-            </tr>
+                  color="error"
+                  icon="mdi-delete-outline"
+                  size="small"
+                  variant="text"
+                  @click="removeUniversal(gi, i)"
+                />
+              </div>
+
+              <!-- 组尾：加一条同码文案 -->
+              <v-btn
+                class="text-none"
+                prepend-icon="mdi-plus"
+                size="x-small"
+                variant="text"
+                @click="addUniversalItem(gi)"
+              >这个码下加文案</v-btn>
+            </div>
+
+            <div class="text-[11px] text-medium-emphasis mt-2">
+              启用后办理选项摆全部文案（同一码的多条文案走同一条流程线）；配了输入框的文案，
+              选中时会多出一个必填/选填的补充输入（记进结论明细）。多选形态下输入框不生效（收集不下）。
+              未启用时一切照旧。
+            </div>
+
+            <!-- 预览：直接复用办理侧的 OptionFormRenderer（radio 或 checkbox 形态，与办理页同一份实现） -->
+            <div class="d-flex align-center mt-4 mb-2">
+              <div class="universal-title">预览</div>
+              <v-spacer />
+
+              <v-btn
+                class="text-none"
+                prepend-icon="mdi-restore"
+                size="x-small"
+                variant="text"
+                @click="resetUniversalPreview"
+              >重置预览</v-btn>
+            </div>
+
+            <v-sheet class="universal-preview pa-4" rounded="lg">
+              <OptionFormRenderer
+                v-model="universalPreviewValues"
+                :fields="universalPreviewFields"
+              />
+            </v-sheet>
+
+            <!-- 操作条：保存 / 恢复默认（恢复 = 删全局层的特殊码覆盖行，回到未启用） -->
+            <v-divider class="my-3" />
+
+            <div class="d-flex align-center flex-wrap ga-2">
+              <span class="text-[11px] text-medium-emphasis">
+                「恢复默认」= 删掉全局的通用清单（回到未启用，办理选项照旧）
+              </span>
+
+              <v-spacer />
+
+              <v-btn class="text-none" variant="text" @click="reloadUniversalDraft">重置</v-btn>
+
+              <v-btn class="text-none" :loading="universalResetting" variant="text" @click="resetUniversal">
+                恢复默认
+              </v-btn>
+
+              <v-btn
+                class="text-none"
+                color="primary"
+                :disabled="!universalDirty"
+                :loading="universalSaving"
+                variant="tonal"
+                @click="saveUniversal"
+              >保存</v-btn>
+            </div>
           </template>
-        </v-data-table>
+        </div>
 
-        <!-- 新区块的拖拽落点：拖模板进来弹命名框，填名即建区（区块随模板而生，不设空区块）。
-             ⚠️ 必须放在两张 v-data-table 之后：它自带 v-if，若插在模板表与类型表之间，
-             类型表的 v-else 会配到它——切「副本」页签时它隐藏、类型表就被渲染出来。 -->
+        <!-- 新区块的拖拽落点：拖模板进来弹命名框，填名即建区（区块随模板而生，不设空区块）。 -->
         <div
           v-if="topTab === 'template' && tab === 'main' && mainChians.length > 0"
           class="model-new-section"
@@ -366,6 +507,52 @@
               text="移入正本"
               variant="tonal"
               @click="promoteNode"
+            />
+          </template>
+        </v-card>
+      </template>
+
+      <!-- 模板改名：表格行名称旁的按钮触发（建单按名字查模板，重名一律当场拦下） -->
+      <template v-else-if="currentPanel == 'rename'">
+        <v-card min-width="420">
+          <v-card-title>
+            <v-icon size="18">mdi-pencil</v-icon>
+            <span class="text-[14px] ml-1">重命名模板</span>
+          </v-card-title>
+
+          <v-card-text>
+            <v-text-field
+              v-model="streamName"
+              clearable
+              hide-details="auto"
+              label="模板名称"
+              :rules="[streamNameRule]"
+              variant="outlined"
+              @keyup.enter="renameNode"
+            />
+
+            <div class="text-[12px] text-medium-emphasis mt-3">
+              建单按「组别 + 模板」精确查名字：改名后，建单表格里选的模板名要跟着改；
+              与现有模板重名会被拦下。
+            </div>
+          </v-card-text>
+
+          <template #actions>
+            <v-btn
+              class="ms-auto"
+              color="error"
+              size="small"
+              text="取消"
+              @click="dialog = false"
+            />
+
+            <v-btn
+              color="primary"
+              :loading="renaming"
+              size="small"
+              text="确认"
+              variant="tonal"
+              @click="renameNode"
             />
           </template>
         </v-card>
@@ -529,6 +716,14 @@
                   {{ importPayload.status ? '启用' : '未启用' }}
                 </v-chip>
 
+                <v-chip
+                  v-if="importBadgeMeta"
+                  :color="importBadgeMeta.color"
+                  label
+                  size="x-small"
+                  variant="tonal"
+                >{{ importBadgeMeta.label }}</v-chip>
+
                 <span v-if="importPayload.chain.chain.length > 0">{{ importPayload.chain.chain.length }} 个审批环节</span>
                 <span v-else-if="importPayload.chain.flow?.length">环节由流程结构展开</span>
                 <span v-if="importPayload.chain.flow?.length">{{ importPayload.chain.flow.length }} 个流程节点</span>
@@ -568,6 +763,67 @@
               text="确认导入"
               variant="tonal"
               @click="importNode"
+            />
+          </template>
+        </v-card>
+      </template>
+
+      <!-- 标志编辑：预设三选（正常审批流/弃置环节/模板流程）或自定义文本，可清除 -->
+      <template v-else-if="currentPanel == 'badge'">
+        <v-card width="400">
+          <v-card-title>
+            <v-icon size="18">mdi-tag-outline</v-icon>
+            <span class="text-[14px] ml-1">设置标志 · {{ badgeTarget?.name }}</span>
+          </v-card-title>
+
+          <v-card-text>
+            <!-- 预设候选：含「自定义…」，选中它才出现下面的文本框 -->
+            <v-select
+              v-model="badgeChoice"
+              clearable
+              density="compact"
+              hide-details="auto"
+              item-title="label"
+              item-value="value"
+              :items="badgeChoiceItems"
+              label="标志"
+              variant="outlined"
+            />
+
+            <v-text-field
+              v-if="badgeChoice === CUSTOM_BADGE"
+              v-model="badgeCustomText"
+              class="mt-3"
+              counter="30"
+              density="compact"
+              hide-details="auto"
+              label="自定义标志"
+              :rules="[badgeCustomRule]"
+              variant="outlined"
+            />
+
+            <div class="mt-2 text-[11px] text-medium-emphasis">
+              标志只是模板的分类标签（表格上以 chip 展示）。单据时间线的弃置段（「进入弃置流程」
+              标题与背景色）按流程结构自动识别 —— 审批真正走到弃置环节的那几环就会标出来。
+            </div>
+          </v-card-text>
+
+          <template #actions>
+            <v-btn
+              class="ms-auto"
+              color="error"
+              size="small"
+              text="取消"
+              @click="dialog = false"
+            />
+
+            <v-btn
+              color="primary"
+              :loading="badgeSaving"
+              size="small"
+              text="保存"
+              variant="tonal"
+              @click="saveBadge"
             />
           </template>
         </v-card>
@@ -656,21 +912,30 @@
 </template>
 
 <script lang="ts" setup>
-  import { useAppStore } from '@/stores/app'
-  import { errorMessage } from '@/utils/errorMessage'
-  import { devLog } from '@/utils/devLog'
   import type { ApprovalModal } from '@/types/approval'
   import type { ApprovalTypeOverrideMap } from '@/utils/approvalTypes'
-  import type { ApprovalTypeScope } from '@/utils/approvalTypeStore'
+  // 通用清单预览复用办理侧渲染器（radio / checkbox 同一份实现，预览即所得）
+  import OptionFormRenderer from '@/components/approval/OptionFormRenderer.vue'
   // 表格行（名称/状态/流程概览/操作）：正本按区块分节后有 N 张小表，行渲染统一抽到这里复用
   import TemplateModelRow from '@/components/approval/TemplateModelRow.vue'
   import FlowPreview from '@/components/FlowPreview.vue'
   // 表格空态/骨架：与 BI 数据表（workStream/setDatas）同一套三态形态
   import TableEmptyState from '@/components/TableEmptyState.vue'
-  // 「审批类型」页签：结论码清单与"选中后要填什么"的解析口径，与设置页共用同一份（见 utils/approvalTypes）
-  import { resolveTypeTemplates, typeCategoryOf, typeFieldsSummaryOf } from '@/utils/approvalTypes'
+  import { useAppStore } from '@/stores/app'
+  // 「审批类型」页签 = 通用结论清单：绑定码字典、生效态解析与草稿/落库的字段组法，全部复用 utils 的既有实现
+  import {
+    DEFAULT_TYPE_TEMPLATES,
+    resolveTypeTemplate,
+    UNIVERSAL_CODE,
+    universalConclusionsFromFields,
+    universalFieldsOf,
+  } from '@/utils/approvalTypes'
   import { approvalTypeWriteHint, loadApprovalTypeOverrides, saveApprovalTypeOverride } from '@/utils/approvalTypeStore'
-  import { addApproval, deleteApproval, findTemplatesUsing, getApproval, getApprovalOptions, updateApprovalModel } from '@/utils/collection'
+  import { addApproval, deleteApproval, findTemplatesUsing, getApproval, updateApprovalModel } from '@/utils/collection'
+  import { devLog } from '@/utils/devLog'
+  import { errorMessage } from '@/utils/errorMessage'
+  // 标志（badge）：预设字典与码/文案互转（编辑弹窗用），见 utils/templateBadge
+  import { badgeMetaOf, badgeTextOfValue, badgeValueOfText, TEMPLATE_BADGES } from '@/utils/templateBadge'
   // 正本 / 副本的名规约（判定、去标记、生成）：只此一处，别在本页再拼字符串
   import { copyNameOf, isTemplateCopy, primeNameOf } from '@/utils/templateCopy'
   // 模板 JSON 的导出 / 导入：文件格式、解析规则、重名处理都在里面（本页只负责按钮与提示）
@@ -746,11 +1011,12 @@
   const headers = [
     { title: '名称', key: 'name' },
     { title: '状态', key: 'status' },
+    { title: '标志', key: 'badge' },
     { title: '流程', key: 'chain' },
     { title: '创建时间', key: 'created' },
     { title: '操作', key: 'action', align: 'start' },
   ] as const
-  /** 组头行的 td colspan 用（表头与数据行都是 5 列） */
+  /** 组头行的 td colspan 用（表头与数据行都是 6 列） */
   const visibleColspan = headers.length
 
   /**
@@ -767,117 +1033,34 @@
     },
   }
 
-  /* ==================== 审批类型（第二页签） ==================== */
+  /* ==================== 审批类型（第二页签 = 通用结论清单，全局一份） ==================== */
 
-  /**
-   * 一行「审批类型」。列与审批模板那张表同一个形态：名称 / 状态 / 内容 / 操作。
-   *
-   * ⚠️ 这里**不存**字段本身：结论码清单与"没配就沿用上一层"的解析口径都在
-   * utils/approvalTypes 里（内置默认 → 全局 → 模板），本页只负责按作用域铺成表格。
+  /*
+   * 页签里不再有 22 码表格与「全局 / 模板」作用域体系：结论配置收敛为**一份通用清单**
+   * （见 utils/approvalTypes 的 UNIVERSAL_CODE 模块注释）。数据仍存 approval_types 集合
+   * 的特殊码覆盖行（只读写全局层），办理侧 / 建单快照 / 本页编辑器读同一份；
+   * 22 个内置结论码降级为「绑定结论码」下拉的候选字典（universalResultItems）。
    */
-  interface ApprovalTypeRow {
-    /** 结论码（= APPROVAL_RESULTS 的 value，也是选项树叶子的 link） */
-    code: string
-    name: string
-    /** 用途分组（常规 / 接收 / 弃置…，见 utils/approvalTypes 的 typeCategoryOf） */
-    category: string
-    enabled: boolean
-    /** 当前作用域**这一层**有没有覆盖：有才给「恢复默认」 */
-    overridden: boolean
-    /** 办理提示（给办理人的一句话，可为空） */
-    note: string
-    /** 选中这个结论后要填的东西（字段文案串，见 typeFieldsSummaryOf） */
-    summary: string
-  }
-
-  /** 模板列表：作用域下拉的候选（模板级覆盖就挂在 app_chain 的记录 id 上） */
-  const templates = ref<{ id: string, name: string }[]>([])
-  /** 作用域：'global' = 所有模板生效；否则是某张模板的 id */
-  const scopeKey = ref('global')
   const typeLoading = ref(false)
-  /** 全局层的覆盖：解析任何一层都要垫在最底下 */
+  /** 全局层的覆盖（清单只有这一层；历史模板级覆盖仍兼容生效，只是不再提供编辑入口） */
   const globalTypeOverrides = ref<ApprovalTypeOverrideMap>({})
-  /** 当前作用域的覆盖（「已自定义」标记与「恢复默认」都看它） */
-  const scopeTypeOverrides = ref<ApprovalTypeOverrideMap>({})
-  /** 当前作用域这一层是否有任何覆盖 */
-  const typeCustom = ref(false)
-  /** 类型数据读过了没有：切到页签时才读，打开页面不必多发两个请求 */
+  /** 类型数据读过了没有：切到页签时才读，打开页面不必多发请求 */
   const typeLoaded = ref(false)
-  /**
-   * 模板清单的版本号：每次重读单据列表 +1（见 getDatas）。
-   *
-   * 「审批类型」页签据此判断手上的作用域下拉是不是过期了 —— 在模板页签里
-   * 新建 / 复制 / 删除 / 移入正本之后切过去，下拉里必须能看到最新的那张模板。
-   */
-  const templatesVersion = ref(0)
-  /** 上次读类型时用的是哪一版模板清单 */
-  let typesTemplatesVersion = -1
-
-  const scopeItems = computed(() => [
-    { value: 'global', title: '默认（所有审批模板）' },
-    ...templates.value.map(t => ({ value: t.id, title: t.name || '(未命名模板)' })),
-  ])
-
-  const typeScope = computed<ApprovalTypeScope>(() => (scopeKey.value === 'global'
-    ? { kind: 'global' }
-    : { kind: 'template', templateId: scopeKey.value }))
-
-  /** 解析顺序：全局层永远在前，模板层叠在它上面（见 utils/approvalTypes 的文件头） */
-  const typeLayers = computed(() => (typeScope.value.kind === 'global'
-    ? [globalTypeOverrides.value]
-    : [globalTypeOverrides.value, scopeTypeOverrides.value]))
-
-  const typeRows = computed<ApprovalTypeRow[]>(() => resolveTypeTemplates(typeLayers.value).map(t => ({
-    code: t.code,
-    name: t.name,
-    category: typeCategoryOf(t.code),
-    enabled: t.enabled !== false,
-    overridden: scopeTypeOverrides.value[t.code] !== undefined,
-    note: String(t.note ?? ''),
-    summary: typeFieldsSummaryOf(t.fields),
-  })))
-
-  const typeHeaders = [
-    { title: '名称', key: 'name' },
-    { title: '分组', key: 'category' },
-    { title: '状态', key: 'enabled' },
-    { title: '需要填写', key: 'summary' },
-    { title: '办理提示', key: 'note' },
-    { title: '操作', key: 'action', align: 'start' },
-  ] as const
 
   /**
-   * 读当前作用域的审批类型。
+   * 读全局层的类型覆盖（现在只有通用清单这一个码有效）。
    *
-   * 全局层与作用域层是**两次读**（全局 = 'global'，模板 = 该模板 id），
-   * 作用域本来就是全局时只读一次 —— 别为了少写一个分支去读两遍同一层。
+   * 只读一层、一次请求：清单已收敛为全局一份，作用域体系随 22 码表格一起下线。
+   * 读到的 `overrides` 同时作为草稿源（铺进 universalDraft，见 reloadUniversalDraft）
+   * 与生效态判定源（universalEnabledNow）。
    */
   async function loadTypes () {
     typeLoading.value = true
     try {
-      // 每次都重读模板清单：在「审批模板」页签里增删过之后，作用域下拉必须跟着变
-      // （全量只有几十条，切页签 / 切作用域各读一次没有负担）
-      templates.value = await getApprovalOptions()
-      /*
-       * 作用域指向一张**已经被删掉**的模板：落回全局（否则下拉显示空白、
-       * 改出来的覆盖落在谁都不看的一层上）。改完 `scopeKey` 会触发 watch 再读一次。
-       */
-      if (scopeKey.value !== 'global' && !templates.value.some(t => t.id === scopeKey.value)) {
-        scopeKey.value = 'global'
-        return
-      }
       const globalRow = await loadApprovalTypeOverrides({ kind: 'global' })
       globalTypeOverrides.value = globalRow.overrides
-      if (typeScope.value.kind === 'global') {
-        scopeTypeOverrides.value = globalRow.overrides
-        typeCustom.value = globalRow.custom
-      } else {
-        const row = await loadApprovalTypeOverrides(typeScope.value)
-        scopeTypeOverrides.value = row.overrides
-        typeCustom.value = row.custom
-      }
       typeLoaded.value = true
-      typesTemplatesVersion = templatesVersion.value
+      reloadUniversalDraft()
     } catch (error) {
       console.error('[approvalModel] 读取审批类型失败:', error)
       appStore.notify('审批类型读取失败，请稍后重试', 'error')
@@ -886,32 +1069,240 @@
     }
   }
 
-  /**
-   * 编辑某一类结论：跳「审批类型」设置页，并把**当前作用域 + 结论码**带过去，
-   * 落地就直接停在这一条上（见 approvalTypeSetting 里对 query 的读取）。
-   *
-   * 为什么不把字段编排也搬进本页：那是"一条结论一套表单 + 实时预览"的深编辑，
-   * 表格里塞不下；而且它本来就只需要服务一条结论，放在独立页面里更好用。
+  /* ==================== 通用结论清单（草稿与存取，全局一份） ==================== */
+
+  /*
+   * 存的就是 approval_types 集合里特殊码 UNIVERSAL_CODE 的全局覆盖行（见 utils/approvalTypes）：
+   * fields 由 universalFieldsOf 组、enabled 是启用开关——办理侧、建单快照与本页编辑器读同一份。
+   * 编辑模型是**以结论码为主**的分组结构（universalGroups），落库前摊平成清单。
    */
-  function goTypeEdit (row: ApprovalTypeRow) {
-    router.push({
-      path: '/approvalTypeSetting',
-      query: {
-        code: row.code,
-        ...(scopeKey.value === 'global' ? {} : { scope: scopeKey.value }),
-      },
-    })
+
+  /** 草稿类型（universalControlItems 的 value 之一；radio 缺省） */
+  type UniversalControl = 'radio' | 'checkbox' | 'select' | 'chips'
+
+  /** 一个文案行（草稿）：文案 + 可选的输入框配置（选中这条时办理人要补填的信息） */
+  interface UniversalItemDraft {
+    label: string
+    input: { label: string, required: boolean } | null
   }
 
-  /** 恢复默认 = 删掉**当前层**对这一条结论的覆盖（回到上一层，不是删数据） */
-  async function resetType (row: ApprovalTypeRow) {
+  /** 一个结论码分组（草稿）：一个码 + 它名下的全部展示文案 */
+  interface UniversalGroupDraft {
+    code: string
+    items: UniversalItemDraft[]
+  }
+
+  /** 草稿：分组清单 + 展示方式 + 启用开关（进页签时从全局覆盖铺，见 reloadUniversalDraft） */
+  const universalDraft = ref<{ groups: UniversalGroupDraft[], control: UniversalControl, enabled: boolean }>({
+    groups: [],
+    control: 'radio',
+    enabled: false,
+  })
+  /** 有改动才允许保存（避免"什么都没改也写一层覆盖"） */
+  const universalDirty = ref(false)
+  /** 全局层是否已存过通用清单覆盖（「恢复默认」按钮的存在意义） */
+  const universalOverridden = ref(false)
+  const universalSaving = ref(false)
+  const universalResetting = ref(false)
+
+  /** 草稿分组（模板直接用） */
+  const universalGroups = computed(() => universalDraft.value.groups)
+
+  /** 页签计数徽标：全部码下的文案总数 */
+  const universalDraftList = computed(() => universalDraft.value.groups.reduce((n, g) => n + g.items.length, 0))
+
+  /**
+   * 通用清单当前是否「启用且成形状」（头部状态文案用）。
+   *
+   * 口径与 utils 的 universalEnabledOf 一致：启用 + 至少一条可用结论。
+   * 清单只有全局一层，直接对全局层解析即可。
+   */
+  const universalEnabledNow = computed(() => {
+    const row = resolveTypeTemplate(UNIVERSAL_CODE, [globalTypeOverrides.value])
+    if (!row || row.enabled === false) return false
+    const list = universalConclusionsFromFields(row.fields)
+    return !!list && list.length > 0
+  })
+
+  /** 草稿的启用开关（直接读写草稿对象） */
+  const universalRowEnabled = computed({
+    get: () => universalDraft.value.enabled,
+    set: (v: boolean) => {
+      universalDraft.value.enabled = v
+    },
+  })
+
+  /**
+   * 展示方式候选（radio 默认）。加候选时**两处同步**：
+   * utils/approvalTypes 的 UNIVERSAL_CONTROLS（读取侧认的形状）+ universalFieldsOf 签名。
+   */
+  const universalControlItems = [
+    { value: 'radio', title: '单选按钮（radio）' },
+    { value: 'select', title: '下拉（select）' },
+    { value: 'chips', title: '按钮组（chips）' },
+    { value: 'checkbox', title: '多选（checkbox）' },
+  ] as const
+
+  const universalControl = computed({
+    get: () => universalDraft.value.control,
+    set: (v: 'radio' | 'checkbox' | 'select' | 'chips') => {
+      universalDraft.value.control = v
+    },
+  })
+
+  /** 每种展示方式的一句话说明：办理人会看到什么、流程怎么走 */
+  const universalControlHint = computed(() => ({
+    radio: '一次只能选一个结论，流程按它的结论码走',
+    select: '选项收进下拉框，条目多时办理页不摊开',
+    chips: '色彩化按钮点击即选，一眼扫完所有结论',
+    checkbox: '勾选收集信息：勾了哪些记进结论明细，流程走向按第一个勾选项的结论码走',
+  }[universalDraft.value.control] ?? '一次只能选一个结论，流程按它的结论码走'))
+
+  /** 绑定码候选 = 22 个内置结论码（清单只是换文案与摆法，选路仍认现有码） */
+  const universalResultItems = computed(() => DEFAULT_TYPE_TEMPLATES.map(t => ({ value: t.code, label: `${t.name}（${t.code}）` })))
+
+  /**
+   * 把全局层的覆盖铺进草稿（loadTypes 后 / 操作条「重置」按钮共用）。
+   *
+   * 全局层存过 → 编辑那份（摊平的清单按码归组，保持原顺序）；没存过 → 空清单、单选、未启用。
+   */
+  function reloadUniversalDraft () {
+    const row = globalTypeOverrides.value[UNIVERSAL_CODE]
+    const parsed = row ? universalConclusionsFromFields(row.fields) : null
+    /*
+     * 展示方式原样铺回：只认候选里的四种，没配 / 存了老格式 / 存了别的东西 → 回 radio。
+     * （先前只有 radio/checkbox 两种时是二元判定，加新形态后必须查表，否则 select/chips
+     * 存进去再读回来会被折成 radio，用户看到"我明明配的下拉怎么变单选了"。）
+     */
+    const rawControl = String(row?.fields?.[0]?.control ?? 'radio')
+    const control: UniversalControl = (universalControlItems.some(i => i.value === rawControl)
+      ? rawControl
+      : 'radio') as UniversalControl
+    /* 摊平 → 分组：同一个码的文案归进同一组（首次出现的位置定组顺序，输入框配置原样带回） */
+    const groups: UniversalGroupDraft[] = []
+    for (const c of parsed ?? []) {
+      let g = groups.find(x => x.code === c.result)
+      if (!g) {
+        g = { code: c.result, items: [] }
+        groups.push(g)
+      }
+      g.items.push({ label: c.label, input: c.input ? { ...c.input } : null })
+    }
+    universalDraft.value = {
+      groups,
+      control,
+      enabled: row ? row.enabled !== false : false,
+    }
+    universalOverridden.value = row !== undefined
+    universalDirty.value = false
+    resetUniversalPreview()
+  }
+
+  function markUniversalDirty () {
+    universalDirty.value = true
+  }
+
+  /** 加一个结论码分组（默认绑第一个内置码，文案空着等用户填） */
+  function addUniversalGroup () {
+    universalDraft.value.groups.push({ code: DEFAULT_TYPE_TEMPLATES[0]?.code ?? '', items: [] })
+    markUniversalDirty()
+  }
+
+  /** 删一个结论码分组（连同它名下的全部文案） */
+  function removeUniversalGroup (index: number) {
+    universalDraft.value.groups.splice(index, 1)
+    markUniversalDirty()
+  }
+
+  /** 在某个码下加一条文案 */
+  function addUniversalItem (gi: number) {
+    universalDraft.value.groups[gi]?.items.push({ label: '', input: null })
+    markUniversalDirty()
+  }
+
+  /** 删某个码下的一条文案 */
+  function removeUniversal (gi: number, index: number) {
+    universalDraft.value.groups[gi]?.items.splice(index, 1)
+    markUniversalDirty()
+  }
+
+  /** 某个码下文案的上移 / 下移（delta = -1 | 1，越界不动） */
+  function moveUniversal (gi: number, index: number, delta: number) {
+    const items = universalDraft.value.groups[gi]?.items
+    if (!items) return
+    const to = index + delta
+    if (to < 0 || to >= items.length) return
+    const [item] = items.splice(index, 1)
+    items.splice(to, 0, item!)
+    markUniversalDirty()
+  }
+
+  /** 开/关某条文案的输入框：开着就给个默认配置（必填「补充说明」），关掉即整个配置丢弃 */
+  function toggleUniversalInput (gi: number, index: number) {
+    const item = universalDraft.value.groups[gi]?.items[index]
+    if (!item) return
+    item.input = item.input ? null : { label: '补充说明', required: true }
+    markUniversalDirty()
+  }
+
+  /** 分组草稿 → 摊平清单（落库 / 预览共用；文案空的条目直接滤掉，读取侧还会再兜一道） */
+  function universalFlatOfDraft () {
+    return universalDraft.value.groups.flatMap(g =>
+      g.items
+        .filter(it => it.label.trim() !== '')
+        .map(it => ({
+          label: it.label.trim(),
+          result: g.code,
+          ...(it.input ? { input: { label: it.input.label, required: it.input.required } } : {}),
+        })))
+  }
+
+  /** 草稿 → 落库形状（fields 由 universalFieldsOf 组） */
+  function universalOverrideOfDraft () {
+    return {
+      fields: universalFieldsOf(universalFlatOfDraft(), universalDraft.value.control),
+      note: '',
+      enabled: universalDraft.value.enabled,
+    }
+  }
+
+  /** 预览：把草稿组回 TypeField[] 直接喂渲染器（与办理侧同一份渲染实现） */
+  const universalPreviewFields = computed(() => universalFieldsOf(universalFlatOfDraft(), universalDraft.value.control))
+  const universalPreviewValues = ref<Record<string, unknown>>({})
+
+  function resetUniversalPreview () {
+    universalPreviewValues.value = {}
+  }
+
+  /** 保存通用清单：空清单也允许存（enabled 随开关）——办理侧对不成形状的行一律按未启用处理 */
+  async function saveUniversal () {
+    universalSaving.value = true
     try {
-      await saveApprovalTypeOverride(typeScope.value, row.code, null)
+      await saveApprovalTypeOverride({ kind: 'global' }, UNIVERSAL_CODE, universalOverrideOfDraft())
       await loadTypes()
-      appStore.notify(`「${row.name}」已恢复默认`, 'success')
+      appStore.notify(universalDraft.value.enabled
+        ? '通用结论清单已保存（启用后，办理选项摆清单条目）'
+        : '通用结论清单已保存（未启用，办理选项照旧）', 'success')
     } catch (error) {
-      console.error('[approvalModel] 恢复审批类型默认失败:', error)
+      console.error('[approvalModel] 保存通用结论清单失败:', error)
       appStore.notify(approvalTypeWriteHint(error), 'error')
+    } finally {
+      universalSaving.value = false
+    }
+  }
+
+  /** 通用清单的「恢复默认」：删掉全局层的特殊码行（回到未启用，办理选项照旧） */
+  async function resetUniversal () {
+    universalResetting.value = true
+    try {
+      await saveApprovalTypeOverride({ kind: 'global' }, UNIVERSAL_CODE, null)
+      await loadTypes()
+      appStore.notify('通用结论清单已恢复默认（未启用）', 'success')
+    } catch (error) {
+      console.error('[approvalModel] 恢复通用清单失败:', error)
+      appStore.notify(approvalTypeWriteHint(error), 'error')
+    } finally {
+      universalResetting.value = false
     }
   }
 
@@ -919,14 +1310,8 @@
     if (value !== 'type') {
       return
     }
-    // 第一次进类型页签才读；之后来回切不重复请求 —— 但模板清单变过（见 templatesVersion）就得重读
-    if (!typeLoaded.value || typesTemplatesVersion !== templatesVersion.value) {
-      void loadTypes()
-    }
-  })
-
-  watch(scopeKey, () => {
-    if (topTab.value === 'type') {
+    // 第一次进类型页签才读；之后来回切不重复请求
+    if (!typeLoaded.value) {
       void loadTypes()
     }
   })
@@ -962,12 +1347,12 @@
       return
     }
     try {
-      // 只取模板三要素，不整条拷贝：避免把 id / created 等源记录元数据带进新记录
+      // 只取模板三要素 + 标志，不整条拷贝：避免把 id / created 等源记录元数据带进新记录
       await addApproval(streamName.value.trim(), Number(status.value), {
         chain: currentNode.chain.chain,
         flow: currentNode.chain.flow,
         graph: currentNode.chain.graph,
-      })
+      }, currentNode.badge)
       appStore.notify('复制成功，已放进「副本」页签', 'success')
       dialog.value = false
       // 原页面不动：留在当前页签（正本列表刷新后视觉不变），不自动跳到「副本」；
@@ -984,8 +1369,6 @@
     try {
       const res = await getApproval()
       chians.value = res
-      // 清单换了版本：「审批类型」页签的作用域下拉与「已自定义」判定都要跟着重算（见 templatesVersion）
-      templatesVersion.value++
       fetchError.value = ''
       devLog(res)
     } catch (error) {
@@ -1071,6 +1454,64 @@
     dialog.value = false
     await getDatas()
   }
+
+  /** 改名提交中（按钮 loading，防连点重复提交） */
+  const renaming = ref(false)
+
+  /**
+   * 打开「重命名」：表格行名称旁的铅笔按钮触发，预填当前名。
+   *
+   * 每次打开都重置弹窗字段（同 copyParten 的习惯），否则会残留上一次的输入。
+   * 正本 / 副本都走这里：副本若保留「- 副本」标记就仍落在副本页签（规约见 utils/templateCopy）。
+   */
+  function openRename (item: ApprovalModal) {
+    streamName.value = String(item.name ?? '')
+    currentId.value = item.id
+    currentPanel.value = 'rename'
+    dialog.value = true
+  }
+
+  /**
+   * 重命名模板 = updateApprovalModel({ name })，与「移入正本」同一条落库路。
+   *
+   * 拦截口径（模板名会被按名字精确引用）：
+   *   ① 不能为空；
+   *   ② 正本改名不允许改出「- 副本」标记 —— 会整张掉进副本页签（副本随用户便，不拦）；
+   *   ③ 与其它模板重名 → 建单按 `<组别>模板` 按名字取（见 promoteNode 注释），直接拦下。
+   */
+  async function renameNode () {
+    const name = streamName.value.trim()
+    if (!name) {
+      appStore.notify('名称不能为空', 'error')
+      return
+    }
+    const node = chians.value.find(t => t.id === currentId.value)
+    if (node && !isTemplateCopy(node.name) && isTemplateCopy(name)) {
+      appStore.notify('正本名称里不能带「- 副本」标记，会掉进副本页签', 'error')
+      return
+    }
+    if (chians.value.some(t => t.id !== currentId.value && String(t.name ?? '').trim() === name)) {
+      appStore.notify(`已经有叫「${name}」的模板了，请换个名字`, 'error')
+      return
+    }
+    if (node && String(node.name ?? '').trim() === name) {
+      dialog.value = false
+      return
+    }
+    renaming.value = true
+    try {
+      const res = await updateApprovalModel(currentId.value, { name })
+      if (!res) {
+        appStore.notify('改名失败，请稍后重试', 'error')
+        return
+      }
+      appStore.notify(`已重命名为「${name}」`, 'success')
+      dialog.value = false
+      await getDatas()
+    } finally {
+      renaming.value = false
+    }
+  }
   async function removeNode () {
     const { code, message } = await deleteApproval(currentId.value)
     if (code === 0) {
@@ -1079,6 +1520,86 @@
     // 失败时也要走 error 样式：原先无论成败都用 success 绿色对勾，会误导操作者
     appStore.notify(message, code === 0 ? 'success' : 'error')
     dialog.value = false
+  }
+
+  /* ==================== 标志（badge）：表格 chip 的编辑弹窗 ==================== */
+
+  /*
+   * 「自定义」在下拉里的哨兵值：预设候选的 value 是存储码（normal/discard/ref），
+   * 自定义没有码 —— 用这个哨兵区分"选了自定义"，提交时以文本框内容为准。
+   * 见 utils/templateBadge（存储口径：预设存码、自定义存原文）。
+   */
+  const CUSTOM_BADGE = '__custom__'
+
+  /** 正在编辑标志的那张模板（null = 弹窗没开） */
+  const badgeTarget = ref<ApprovalModal | null>(null)
+  /** 下拉选中项：预设的存储码 / CUSTOM_BADGE（自定义）/ null（未选，保存即清除） */
+  const badgeChoice = ref<string | null>(null)
+  /** 自定义文本（仅 badgeChoice === CUSTOM_BADGE 时显示与生效） */
+  const badgeCustomText = ref('')
+  /** 保存中（按钮 loading，防连点） */
+  const badgeSaving = ref(false)
+
+  /** 下拉候选：预设三条 + 「自定义…」哨兵（顺序即展示顺序） */
+  const badgeChoiceItems = [
+    ...Object.entries(TEMPLATE_BADGES).map(([value, m]) => ({ value, label: m.label })),
+    { value: CUSTOM_BADGE, label: '自定义…' },
+  ]
+
+  /** 自定义文本校验：非空且不超过字段上限（pb_migrations 里 badge text max 30） */
+  const badgeCustomRule = (v: string) => (!!v && v.trim().length > 0) || '自定义标志不能为空'
+
+  /**
+   * 打开「设置标志」：表格行的标志 chip 触发。
+   * 回显口径：预设按存储码反查 label；自定义原文 → 哨兵 + 文本框；未设置 → 全空（保存即清除）。
+   */
+  function openBadge (item: ApprovalModal) {
+    badgeTarget.value = item
+    const raw = String(item.badge ?? '').trim()
+    if (!raw) {
+      badgeChoice.value = null
+      badgeCustomText.value = ''
+    } else if (TEMPLATE_BADGES[raw]) {
+      badgeChoice.value = raw
+      badgeCustomText.value = ''
+    } else {
+      badgeChoice.value = CUSTOM_BADGE
+      badgeCustomText.value = raw
+    }
+    currentPanel.value = 'badge'
+    dialog.value = true
+  }
+
+  /**
+   * 保存标志 = updateApprovalModel({ badge })（Partial 传什么存什么，画布保存链路不碰它）。
+   * 落库值：预设存码（渲染侧可读），自定义存原文，未选 / 清空 = 清除标志（空串）。
+   */
+  async function saveBadge () {
+    const target = badgeTarget.value
+    if (!target) {
+      dialog.value = false
+      return
+    }
+    if (badgeChoice.value === CUSTOM_BADGE && !badgeCustomText.value.trim()) {
+      appStore.notify('自定义标志不能为空', 'error')
+      return
+    }
+    const badge = badgeChoice.value === CUSTOM_BADGE
+      ? badgeValueOfText(badgeCustomText.value)
+      : badgeValueOfText(badgeChoice.value)
+    badgeSaving.value = true
+    try {
+      const res = await updateApprovalModel(target.id, { badge })
+      if (!res) {
+        appStore.notify('保存失败，请稍后重试', 'error')
+        return
+      }
+      appStore.notify(badge ? `标志已设为「${badgeTextOfValue(badge)}」` : '标志已清除', 'success')
+      dialog.value = false
+      await getDatas()
+    } finally {
+      badgeSaving.value = false
+    }
   }
 
   /* ==================== 区块集合（正本按区块分组：v-data-table 原生 group + 拖拽） ==================== */
@@ -1284,6 +1805,8 @@
    */
   const importFile = ref<File | File[] | null>(null)
   const importPayload = ref<TemplatePayload | null>(null)
+  /** 导入文件里带的标志（展示用；preset 查表、自定义原文，见 utils/templateBadge） */
+  const importBadgeMeta = computed(() => badgeMetaOf(importPayload.value?.badge))
   /** 导入后的模板名：预填文件里的名字，撞名时自动接「（导入）」（见 uniqueTemplateName） */
   const importName = ref('')
   const importError = ref('')
@@ -1352,7 +1875,7 @@
     }
     importing.value = true
     try {
-      const res = await addApproval(name, payload.status, { ...payload.chain })
+      const res = await addApproval(name, payload.status, { ...payload.chain }, payload.badge)
       if (res instanceof Error) {
         appStore.notify('导入失败，请稍后重试', 'error')
         return
@@ -1454,25 +1977,6 @@
 /* 选中项里的条数徽标跟着主色走（未选中仍是主题灰） */
 .top-tabs :deep(.v-tab--selected) .sheet-tab-count {
   background: rgba(var(--v-theme-primary), 0.14);
-}
-
-/*
- * 审批类型的作用域下拉：只定宽。
- * 高度与字号不在这里写 —— 交给全局 .filter-select（28px / 12px，与页面里其它筛选下拉同一档），
- * 展开的选项列表交给 .filter-menu（见 styles/main.scss），别在本页再抄一套数字。
- * 190px 刚好放得下最长那项「默认（所有审批模板）」，再窄就会被省略号吃掉。
- */
-.scope-select {
-  width: 190px;
-}
-
-/* 结论码：与「审批类型」设置页的 .field-key 同一套配色，读的人一眼知道是同一东西 */
-.type-code {
-  padding: 0 4px;
-  font-size: 11px;
-  color: rgb(var(--v-theme-primary));
-  background: rgba(var(--v-theme-primary), 0.08);
-  border-radius: 4px;
 }
 
 /*
@@ -1640,5 +2144,73 @@
   border-color: rgb(var(--v-theme-primary));
   color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.08);
+}
+
+/* ==================== 通用结论清单弹窗 ==================== */
+
+/* ==================== 「审批类型」页签 = 通用结论清单（内嵌编辑器） ==================== */
+
+/* 内嵌面板：与模板表格同一滚动容器，留白稍收紧 */
+.universal-panel {
+  padding: 4px 2px;
+}
+
+.universal-panel--loading {
+  padding: 24px 0;
+}
+
+/* 区块小标题（展示方式 / 结论清单 / 预览）：12px 加粗 */
+.universal-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/*
+ * 结论码分组卡片：一个码一张卡（淡底 + 圆角），码下文案行留进卡里，
+ * 组与组之间一眼可分。
+ */
+.universal-group {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.12);
+  border-radius: 8px;
+}
+
+/* 组头的结论码下拉：定宽（码候选文案短，190px 放得下最长项） */
+.universal-code-select {
+  max-width: 220px;
+}
+
+/*
+ * 结论行：一行 = 文案输入 + 绑定码下拉 + 上移 + 下移 + 删除。
+ * 文案与绑定码 1:1.4 分宽（码候选文案更长），动作按钮按内容收紧。
+ */
+.universal-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto auto 32px;
+  gap: 6px;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+/* 展示方式下拉 */
+.universal-control-select {
+  max-width: 260px;
+}
+
+/* 空清单占位 */
+.universal-empty {
+  padding: 18px 12px;
+  border: 1px dashed rgba(var(--v-theme-on-surface), 0.25);
+  border-radius: 8px;
+  color: rgba(var(--v-theme-on-surface), 0.5);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* 预览盒：淡一层底色与编辑区隔开 */
+.universal-preview {
+  background: rgba(var(--v-theme-on-surface), 0.04);
 }
 </style>

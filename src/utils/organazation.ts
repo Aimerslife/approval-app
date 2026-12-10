@@ -147,6 +147,59 @@ export function teamRowsForReceiver (dept?: string): TeamGroupRow[] {
 
 /* ==================== 团队负责人 / 部门负责人（动态审批人的取值口径） ==================== */
 
+/*
+ * ===== 审批人覆盖值（角色设置「更换」的同步口） =====
+ *
+ * 「角色设置 → 人员配置」里通过通讯录**换过**的审批人存在 PocketBase
+ * （group_approvers / dept_approvers，按团队 / 部门各一行）。以前它只在角色设置页展示，
+ * 动态审批人解析并不读它 —— 表上标着「已改」，模板里「团队负责人审批」建单时
+ * 仍按文件默认值取人（界面承诺与真实取人不一致）。
+ * 现在取人函数**先查覆盖值**（与页面"custom 顶掉 default"的展示口径一致），默认值兜底。
+ *
+ * 灌入口：
+ *   · utils/peopleOverrides 的 hydrateApproverOverrides —— 启动（已登录）/ 登录成功后拉一次；
+ *   · roleSetting 的 loadApprovers —— 页面本来就要拉这两张表，顺手灌（数据在手，不多发请求）。
+ *
+ * 为什么是**运行期合并**而不是把覆盖值写回 data/people.json：
+ *   文件是「恢复默认」的基准 —— 覆盖值写进去，恢复默认就没有意义了；
+ *   两层分开，恢复默认 = 删掉 PB 那行覆盖记录，文件始终是业务维护的默认口径。
+ */
+
+/** 团队覆盖值（squash 后的团队名 → 审批人姓名）；applyApproverOverrides 整表刷新 */
+const groupManagerOverrides = new Map<string, string>()
+/** 部门覆盖值（squash 后的部门名 → 负责人姓名）；applyApproverOverrides 整表刷新 */
+const deptManagerOverrides = new Map<string, string>()
+
+/**
+ * 用角色设置页拉到的覆盖记录**整表替换**内存里的覆盖状态。
+ *
+ * 只收团队/部门名与 manager 都非空的行：空 manager 的覆盖行没有意义
+ * （顶掉默认值等于让那一环没人办）。键统一去空白（squash），
+ * 与 teamManagerOf / parentManagerOf 的比较口径一致。
+ * 参数放宽到 { group/dept?, manager? }：调用方传 PB 原始行即可，不必先规范化。
+ */
+export function applyApproverOverrides (
+  groups: ReadonlyArray<{ group?: unknown, manager?: unknown }>,
+  depts: ReadonlyArray<{ dept?: unknown, manager?: unknown }>,
+): void {
+  groupManagerOverrides.clear()
+  for (const g of groups) {
+    const key = String(g.group ?? '').replace(/\s+/g, '')
+    const manager = String(g.manager ?? '').trim()
+    if (key && manager) {
+      groupManagerOverrides.set(key, manager)
+    }
+  }
+  deptManagerOverrides.clear()
+  for (const d of depts) {
+    const key = String(d.dept ?? '').replace(/\s+/g, '')
+    const manager = String(d.manager ?? '').trim()
+    if (key && manager) {
+      deptManagerOverrides.set(key, manager)
+    }
+  }
+}
+
 /**
  * 某个**团队**的负责人（表里的 `manager` 列）。
  *
@@ -158,6 +211,11 @@ export function teamRowsForReceiver (dept?: string): TeamGroupRow[] {
  * 名字比较去掉空白：数据与表里常有多余空格。表里没有 / 没维护 → undefined。
  */
 export function teamManagerOf (team: string): string | undefined {
+  // 覆盖值优先（角色设置里换过的人；与页面 "custom 顶掉 default" 的展示口径一致），默认值兜底
+  const ov = groupManagerOverrides.get(String(team ?? '').replace(/\s+/g, ''))
+  if (ov) {
+    return ov
+  }
   const key = String(team ?? '').replace(/\s+/g, '')
   if (!key) {
     return undefined
@@ -181,6 +239,11 @@ export function teamManagerOf (team: string): string | undefined {
  * 表里没填 → 返回 undefined（调用方应当据此提示"该部门还没维护负责人"，不要静默留空）。
  */
 export function parentManagerOf (dept: string): string | undefined {
+  // 覆盖值优先（同 teamManagerOf）：部门审批人在角色设置里换过就取换后的人
+  const ov = deptManagerOverrides.get(String(dept ?? '').replace(/\s+/g, ''))
+  if (ov) {
+    return ov
+  }
   const key = String(dept ?? '').replace(/\s+/g, '')
   if (!key) {
     return undefined

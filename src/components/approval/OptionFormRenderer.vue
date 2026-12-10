@@ -47,8 +47,12 @@
         />
       </div> -->
 
-      <!-- 下拉 / 单选（auto = 选项 ≤ 3 用单选，与办理页同口径） -->
-      <div v-else-if="field.control === 'select' || field.control === 'radio' || field.control === 'auto'" class="field-row">
+      <!--
+        下拉 / 单选（auto = 选项 ≤ 3 用单选，与办理页同口径）。
+        通用清单的文案若配了输入框（opt.data.input），选中后在该行下方出补充输入
+        （值落 UNIVERSAL_INPUT_KEY；配置语义与办理侧 ApprovalHandleForm 一致）。
+      -->
+      <div v-else-if="field.control === 'select' || field.control === 'radio' || field.control === 'auto'" class="field-row field-row--column">
         <v-select
           v-if="useSelect(field)"
           class="field-select"
@@ -73,9 +77,83 @@
           :rules="rulesFor(field)"
           @update:model-value="v => setValue(field.key, v)"
         >
-          <v-radio v-for="opt in field.options ?? []" :key="opt.value" class="text-[14px]" :label="opt.label" :value="opt.value" />
+          <v-radio
+            v-for="opt in field.options ?? []"
+            :key="opt.value"
+            class="text-[14px]"
+            :label="opt.label"
+            :value="opt.value"
+          />
         </v-radio-group>
+
+        <!-- 选中项配了输入框：出补充输入（必填 rules 与其它字段同一档） -->
+        <v-text-field
+          v-if="inputCfgOf(field)"
+          v-model="inputValues[field.key]"
+          class="field-input"
+          density="compact"
+          hide-details="auto"
+          :label="inputCfgOf(field)!.label"
+          :rules="inputCfgOf(field)!.required
+            ? [v => String(v ?? '').trim() !== '' || `请填写${inputCfgOf(field)!.label}`]
+            : []"
+          variant="outlined"
+          @update:model-value="v => emitInputValue(field, v)"
+        />
       </div>
+
+      <!--
+        多选（checkbox）：值是**文案数组**（勾了哪些），候选项的 data 不并入 ——
+        多选时"一项带出多个键"没有唯一选中项作依据，语义不明；需要这类信息的用单选 / 下拉。
+      -->
+      <div v-else-if="field.control === 'checkbox'" class="field-row">
+        <div class="field-checks">
+          <v-checkbox
+            v-for="opt in field.options ?? []"
+            :key="opt.value"
+            class="text-[14px]"
+            color="primary"
+            density="compact"
+            hide-details
+            :label="opt.label"
+            :model-value="checkedOf(field.key, opt.value)"
+            @update:model-value="() => toggleChecked(field, opt.value)"
+          />
+        </div>
+      </div>
+
+      <!--
+        按钮组（chips）：单选语义的**色彩化按钮**，点击即选、再点取消。
+        值 = 选中项的 value（与 radio / select 同一载体，data 照并入，见 setValue）。
+        选中项配了输入框（data.input）时同样出补充输入（与 radio/select 分支同一语义）。
+      -->
+      <div v-else-if="field.control === 'chips'" class="field-row field-row--column">
+        <div class="field-chips">
+          <v-chip
+            v-for="opt in field.options ?? []"
+            :key="opt.value"
+            class="field-chip text-[13px]"
+            :color="valueOf(field.key) === opt.value ? 'primary' : undefined"
+            :variant="valueOf(field.key) === opt.value ? 'flat' : 'outlined'"
+            @click="setValue(field.key, valueOf(field.key) === opt.value ? '' : opt.value)"
+          >{{ opt.label }}</v-chip>
+        </div>
+
+        <v-text-field
+          v-if="inputCfgOf(field)"
+          v-model="inputValues[field.key]"
+          class="field-input"
+          density="compact"
+          hide-details="auto"
+          :label="inputCfgOf(field)!.label"
+          :rules="inputCfgOf(field)!.required
+            ? [v => String(v ?? '').trim() !== '' || `请填写${inputCfgOf(field)!.label}`]
+            : []"
+          variant="outlined"
+          @update:model-value="v => emitInputValue(field, v)"
+        />
+      </div>
+
       <div v-else-if="field.control === 'team'" class="field-row field-team">
         <template v-if="qtyEditableOf(field)">
           <div class="team-matrix">
@@ -150,8 +228,6 @@
             variant="tonal"
             @click:close="removePicked(field.key, i)"
           >{{ pickedTextOf(m) }}</v-chip>
-
-          <span v-if="pickedList(field.key).length === 0" class="field-side">还没有选部门</span>
         </template>
       </div>
 
@@ -268,6 +344,51 @@
     if (field.control === 'select') return true
     if (field.control === 'radio') return false
     return (field.options?.length ?? 0) > RADIO_MAX
+  }
+
+  /*
+   * checkbox 的值 = **文案数组**（勾了哪些）。v-checkbox 逐个绑会很折腾（单值 model + 数组容器
+   * 两套语义），这里自己管：勾选状态按"数组里有没有它"算，切换时整组写回。
+   * 全不勾时写 `[]`（空数组也是"填过了"—— 与「一个都没选」区分开，必填校验按长度判）。
+   */
+  function checkedOf (key: string, value: string): boolean {
+    const v = values.value[key]
+    return Array.isArray(v) && v.includes(value)
+  }
+
+  function toggleChecked (field: TypeField, value: string) {
+    const cur = values.value[field.key]
+    const list: unknown[] = Array.isArray(cur) ? [...cur] : []
+    const i = list.indexOf(value)
+    if (i === -1) {
+      list.push(value)
+    } else {
+      list.splice(i, 1)
+    }
+    emit('update:model-value', { ...values.value, [field.key]: list })
+  }
+
+  /* ==================== 选项自带输入框（通用清单文案上的 data.input） ==================== */
+
+  /*
+   * 输入框的值**不进表单主值**（values）：主值承担 showWhen 联动与 setValue 的 data 并入，
+   * 输入内容属于"对选中项的补充"，由消费方（办理页 collectResult / 预览展示）按
+   * update 事件自取 —— 谁要谁接，渲染器不越权替表单决定往哪个键写。
+   */
+  const inputValues = reactive<Record<string, string>>({})
+
+  /** 选中项的输入框配置（没选中 / 选中项没配 = undefined，整块不渲染） */
+  function inputCfgOf (field: TypeField): { label: string, required: boolean } | undefined {
+    const hit = (field.options ?? []).find(o => o.value === valueOf(field.key))
+    const raw = (hit?.data as Record<string, unknown> | undefined)?.input as Record<string, unknown> | undefined
+    if (!raw) return undefined
+    const label = String(raw.label ?? '').trim()
+    return label ? { label, required: raw.required === true } : undefined
+  }
+
+  /** 输入框输入：只发值（键 = 字段键），由外层决定怎么落（办理页写 extra.universal_input） */
+  function emitInputValue (field: TypeField, v: unknown) {
+    inputValues[field.key] = String(v ?? '')
   }
 
   /** 下拉条目：有分组时插 subheader（与办理页的原因下拉同一套展示） */
@@ -737,6 +858,15 @@
 }
 
 /*
+ * 带选项输入框的行（radio/select/chips 选中后要补填）：改纵向排 ——
+ * 选项在上、输入框在下，跟办理页「选项区 → 输入框」的视觉顺序一致。
+ */
+.field-row--column {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/*
  * 控件里的字号统一 12px（= 这一页其它小字）：
  * Vuetify 默认 1rem（16px）在这套 12-13px 的界面里明显偏大，也会把旁注挤成"两块不同大小的字"。
  * 输入框里的文字是 .v-field__input（下拉显示已选项用的也是它），标签是 .v-label，后缀是 .v-text-field__suffix。
@@ -868,6 +998,40 @@
 
 .field-radios {
   width: 100%;
+}
+
+/*
+ * 多选（checkbox）勾选列表：横向铺开可换行（与办理页 radio 的 inline 同一观感）。
+ * v-checkbox 自带的下边距会把整块撑得比 radio 高一截，这里收掉（density=compact 之外的对齐兜底）。
+ */
+.field-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  gap: 2px 12px;
+}
+
+.field-checks :deep(.v-checkbox) {
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+
+/*
+ * 按钮组（chips）：横向铺开可换行。选中 = 主色实底（flat），未选 = 描边（outlined），
+ * 状态一眼可辨；点击切换由模板直接走 setValue（空串 = 取消选择）。
+ */
+.field-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  gap: 6px;
+}
+
+.field-chip {
+  cursor: pointer;
+  user-select: none;
 }
 
 /* 旁注与提示：跟着控件一起 12px，别一个 11 一个 16 */
