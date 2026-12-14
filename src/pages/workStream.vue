@@ -184,9 +184,9 @@
         @update:options="onTableOptions"
       >
         <!-- 取数中：骨架占位（Vuetify 4 的 loading 行与空态行互斥，loading 态走 #loading 插槽） -->
-        <template #loading>
+        <!-- <template #loading>
           <TableEmptyState skeleton />
-        </template>
+        </template> -->
         <!-- 空态：读取失败可重试 / 筛选无结果可一键清空 / 纯空给提示，替代默认一行灰字 -->
         <template #no-data>
           <TableEmptyState

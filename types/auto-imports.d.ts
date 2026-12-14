@@ -209,6 +209,7 @@ declare global {
   const useEyeDropper: typeof import('@vueuse/core').useEyeDropper
   const useFavicon: typeof import('@vueuse/core').useFavicon
   const useFetch: typeof import('@vueuse/core').useFetch
+  const useFieldVisibilityStore: typeof import('../src/stores/fieldVisibility').useFieldVisibilityStore
   const useFileDialog: typeof import('@vueuse/core').useFileDialog
   const useFileSystemAccess: typeof import('@vueuse/core').useFileSystemAccess
   const useFocus: typeof import('@vueuse/core').useFocus
@@ -270,6 +271,7 @@ declare global {
   const useResizeObserver: typeof import('@vueuse/core').useResizeObserver
   const useResponsibilityStore: typeof import('../src/stores/responsibility').useResponsibilityStore
   const useRoute: typeof import('vue-router').useRoute
+  const useRouteAccessStore: typeof import('../src/stores/routeAccess').useRouteAccessStore
   const useRouter: typeof import('vue-router').useRouter
   const useSSRWidth: typeof import('@vueuse/core').useSSRWidth
   const useSandbox: typeof import('../src/composables/useSandbox').useSandbox

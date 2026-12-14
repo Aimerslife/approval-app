@@ -60,6 +60,8 @@ export const ESCALATE_HOURS = 5 * 24
 export interface ChainMember {
   name?: string
   email?: string
+  /** 飞书 open_id：新单成员瘦身后链条里只剩它 + 姓名（发催办优先用它） */
+  open_id?: string
   type?: string
   result?: string
   /** 转办：被接替的人会被打上这个（仅展示字段，见 mergeExtraMembers） */

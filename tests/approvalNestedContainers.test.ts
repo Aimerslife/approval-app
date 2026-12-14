@@ -114,10 +114,10 @@ describe('嵌套容器（容器套容器）', () => {
   })
 
   /*
-   * **分支轮次门控**（2026-12-08 更新为全并行口径：只保留**分支选择**门控）。
+   * **分支轮次门控**（2026-12-11 恢复游标口径：分支**选择**门控 + **轮次**门控）。
    * 实测故障背景（真实订单 558dvlsorhumdpa）：外层串行容器 s202 的子链按二级原因 s3
    * 分 16+ 条支线，每条支线各挂一张「部门责任确认」——reached 编码分支选择，
-   * 只有命中分支的内层容器点亮；轮次之间不再等待（各轮环节同时出现、各办各的）。
+   * 只有命中分支的内层容器点亮；轮次之间恢复等待（第一轮全员收齐才点亮第二轮）。
    */
   describe('分支轮次门控', () => {
     /** 支线里的内层并行容器（引用模板展开形态：一张「部门责任确认」单环卡） */
@@ -191,24 +191,25 @@ describe('嵌套容器（容器套容器）', () => {
     })
 
     /*
-     * 【全并行口径，2026-12-08 更新】分支**选择**门控保留（只有命中分支的容器点亮），
-     * 但**轮次**门控已退役：各轮环节（部门责任确认 → 财务判责）随容器拍平同时出现，
-     * 各办各的互不等待（旧行为是第一轮全员办完才点亮第二轮）。
+     * 【2026-12-11 恢复游标门控】分支**选择**门控保留（只有命中分支的容器点亮），
+     * **轮次**门控也恢复：第一轮（部门责任确认，内层并行环）**全员收齐**前，
+     * 第二轮（财务判责）不出现 ——「前面的环节还没收集完，后面的环节不该出现」
+     * 跨容器成立（内层并行环全部收齐 = 第一轮完成，与并行容器老口径一致）。
      */
-    it('命中分支的容器点亮；后续轮次环节同时出现（全并行不等待第一轮办完）', () => {
+    it('第一轮全员收齐前，后续轮次环节不出现（游标跨容器门控）', () => {
       const flow = buildOuterFlow()
-      // 第一轮还没交：财务判责环已拍出、已到达（全并行，不再等第一轮全员办完）
+      // 第一轮还没交：只有第一轮的部门责任确认点亮，财务判责未到达（页面会过滤 reached=false）
       const states0 = subApprovalStateOf(flow, patentHit, new Set(rebuildChain(flow, patentHit).stepIds))
       expect(states0.find(s => s.nodeId === 'dept-p')?.reached).toBe(true)
-      expect(states0.find(s => s.nodeId === 'finance')?.reached).toBe(true)
-      // 第一轮只交了「甲」（乙未交）：财务判责照样已到达 —— 人人互不等待
+      expect(states0.find(s => s.nodeId === 'finance')?.reached).toBe(false)
+      // 第一轮只交了「甲」（乙未交）：财务判责仍未到达
       const partial = [
         ...patentHit,
         decisionOf(subId('dept-p', 'dept-p'), '甲'),
       ]
       const statesPartial = subApprovalStateOf(flow, partial, new Set(rebuildChain(flow, partial).stepIds))
-      expect(statesPartial.find(s => s.nodeId === 'finance')?.reached).toBe(true)
-      // 第一轮全员交完：财务判责到达不变（行为一致）
+      expect(statesPartial.find(s => s.nodeId === 'finance')?.reached).toBe(false)
+      // 第一轮全员交完：财务判责拍平并解锁
       const round1 = [
         ...patentHit,
         decisionOf(subId('dept-p', 'dept-p'), '甲'),
@@ -216,6 +217,7 @@ describe('嵌套容器（容器套容器）', () => {
       ]
       const states1 = subApprovalStateOf(flow, round1, new Set(rebuildChain(flow, round1).stepIds))
       expect(states1.find(s => s.nodeId === 'finance')?.reached).toBe(true)
+      expect(states1.find(s => s.nodeId === 'finance')?.steps?.[0]?.unlocked).toBe(true)
     })
   })
 })

@@ -1,10 +1,16 @@
 import type { ApprovalAttachment, ApprovalChain, ApprovalFlow, ApprovalModal, ApprovalOrder, FlowGraph } from '@/types/approval'
+// 部门 → 数据字段显隐（「规则设置 → 数据字段显示」）；清洗口径是纯逻辑，见 utils/fieldVisibility
+import type { FieldVisibilityRule } from '@/utils/fieldVisibility'
 // 只要类型：团队/部门 → 默认审批人的"覆盖记录"形状（合并口径见 utils/groupApprovers）
 import type { DeptApproverOverride, GroupApproverOverride } from '@/utils/groupApprovers'
+import type { AppRole } from '@/utils/permissions'
 import type { ResponsibilityDept, ResponsibilityOwner, ResponsibilityRow, RespOwnerEntry } from '@/utils/responsibility'
+// 角色 → 可访问页面（「规则设置 → 权限设置」）；清洗口径是纯逻辑，见 utils/routeAccess
+import type { RouteAccessRule } from '@/utils/routeAccess'
 import type { WarehouseRow } from '@/utils/warehouse'
 import pb from '@/pocketbase.ts'
 import { APPROVAL_STATUS, branchTerminalMapOf, rebuildChain } from '@/types/approval'
+import { normalizeDeptPath, normalizeFieldVisibilityRule, normalizeHiddenFields } from '@/utils/fieldVisibility'
 // 流程快照层（模板版本化）：写侧引用化 + 读侧解包，见 utils/flowSnapshot 的文件头
 import { chainFlowRefForStore, materializeOrders } from '@/utils/flowSnapshot'
 import { sendArrivedNotifies } from '@/utils/notifySteps'
@@ -13,7 +19,10 @@ import { sendArrivedNotifies } from '@/utils/notifySteps'
  * （默认键不含查询串，见 pbRequestKeys 的文件头）。
  */
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
+import { normalizeRole } from '@/utils/permissions'
 import { cleanOwners, emptyRespOwnerEntries, normalizeResponsibilities, normalizeRespOwnerEntries, resolveResponsibilities } from '@/utils/responsibility'
+// 覆盖规则的落库清洗：role 必须是三档之一、paths 只留合法路由（纯逻辑，见 utils/routeAccess）
+import { normalizeRouteAccessRule } from '@/utils/routeAccess'
 // 「引用模板」的引用关系收集（纯逻辑，只依赖类型）：删除模板前查"有没有别的模板引用了它"
 import { collectTemplateRefs } from '@/utils/templateRef'
 // 仓库清单的取舍口径是纯逻辑（PB 有记录就全用它，否则回落默认值），放在 utils/warehouse 里
@@ -883,12 +892,16 @@ type GroupApproverRecord = GroupApproverOverride & { id: string }
  *
  * ⚠️ 失败时返回**空数组**而不是抛错：集合可能还没建（PB 没应用 1789700000 迁移），
  * 那种情况下页面应当照常显示文件里的默认值，而不是整页报错。
+ *
+ * `requestKey` 必须与 `peopleOverrides.hydrateApproverOverrides` 分开（见 pbRequestKeys）：
+ * 两者会并发读同一张表，同键会被 SDK 互相 abort —— 而被取消的正是这个"失败就返回空数组"的入口，
+ * 于是页面静默显示默认审批人。
  */
 export async function getGroupApproverOverrides (): Promise<GroupApproverOverride[]> {
   try {
     return await pb
       .collection(GROUP_APPROVER_COLLECTION)
-      .getFullList<GroupApproverRecord>({ sort: 'group' })
+      .getFullList<GroupApproverRecord>({ sort: 'group', requestKey: PB_REQUEST_KEY.groupApproversList })
   } catch (error) {
     console.warn('[groupApprovers] 读取覆盖记录失败（多半是还没应用迁移）:', error)
     return []
@@ -951,12 +964,14 @@ type DeptApproverRecord = DeptApproverOverride & { id: string }
  *
  * ⚠️ 失败时返回**空数组**而不是抛错：集合可能还没建（PB 没应用 1792200000 迁移），
  * 那时页面照常显示文件里的默认值，只是换不了人。
+ *
+ * `requestKey` 口径同团队表：与 hydrate 的读入口分开，理由见 pbRequestKeys 的 deptApproversList。
  */
 export async function getDeptApproverOverrides (): Promise<DeptApproverOverride[]> {
   try {
     return await pb
       .collection(DEPT_APPROVER_COLLECTION)
-      .getFullList<DeptApproverRecord>({ sort: 'dept' })
+      .getFullList<DeptApproverRecord>({ sort: 'dept', requestKey: PB_REQUEST_KEY.deptApproversList })
   } catch (error) {
     console.warn('[groupApprovers] 读取部门审批人覆盖记录失败（多半是还没应用 1792200000 迁移）:', error)
     return []
@@ -1291,5 +1306,243 @@ export async function resetRespOwners (): Promise<void> {
     }
   } catch (error) {
     throw respOwnersWriteError(error)
+  }
+}
+
+/* ==================== 部门 → 数据字段显隐 ==================== */
+
+/**
+ * 「规则设置 → 数据字段显示」维护的部门级字段显隐（一行一个部门）。
+ *
+ * 与「部门审批人」同构（按部门 upsert），差别是**只存隐藏项**：
+ * 一条都不隐藏 = 不限制，所以那种情况直接删掉该行，让库里的状态和"没有配置"完全一致
+ * （否则残留一行空数组，之后部门改名/删部门时会留下永远命不中的孤儿行）。
+ *
+ * 读失败回落**空表**（未应用 1797000000 迁移时页面照常显示"全部可见"）；
+ * 写失败向上抛 —— 这是"改数据"，静默失败会让管理员以为配好了。
+ */
+const FIELD_VISIBILITY_COLLECTION = 'field_visibility_rules'
+
+type FieldVisibilityRecord = FieldVisibilityRule & { id: string }
+
+/** 写失败且是"集合还没建"时打的标记：界面据此把原因原样展示，而不是笼统的"保存失败" */
+export const FIELD_VISIBILITY_SETUP_ERROR = 'FieldVisibilitySetupError'
+
+function fieldVisibilityWriteError (error: unknown): Error {
+  const status = (error as { status?: number } | null)?.status
+  if (status === 404) {
+    const e = new Error('字段显示规则表还没建：请重启 PocketBase 以应用迁移 1797000000_created_field_visibility_rules')
+    e.name = FIELD_VISIBILITY_SETUP_ERROR
+    return e
+  }
+  // 只有管理员及以上能写（集合的 create/update/delete 规则）：普通账号撞上来时给一句能看懂的话
+  if (status === 403) {
+    const e = new Error('没有修改字段显示设置的权限（需要管理员及以上）')
+    e.name = FIELD_VISIBILITY_SETUP_ERROR
+    return e
+  }
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+/** 按部门的"有没有旧行"取记录（唯一索引只兜底，不吃它的报错） */
+function findFieldVisibilityRecord (deptPath: string) {
+  return pb
+    .collection(FIELD_VISIBILITY_COLLECTION)
+    .getFirstListItem<FieldVisibilityRecord>(pb.filter('dept_path = {:p}', { p: deptPath }))
+    .catch(() => null)
+}
+
+/** 读全部部门规则（清洗过、按路径排序；脏记录直接丢弃） */
+export async function loadFieldVisibilityRules (): Promise<FieldVisibilityRule[]> {
+  let records: FieldVisibilityRecord[]
+  try {
+    records = await pb
+      .collection(FIELD_VISIBILITY_COLLECTION)
+      .getFullList<FieldVisibilityRecord>({
+        sort: 'dept_path',
+        requestKey: PB_REQUEST_KEY.fieldVisibilityList,
+      })
+  } catch (error) {
+    console.warn('[fieldVisibility] 读取部门字段显示规则失败（多半是还没应用 1797000000 迁移），按全部可见处理:', error)
+    return []
+  }
+
+  const out: FieldVisibilityRule[] = []
+  for (const rec of records) {
+    const rule = normalizeFieldVisibilityRule(rec)
+    if (rule) {
+      out.push(rule)
+    }
+  }
+  return out
+}
+
+/**
+ * 保存某部门的隐藏字段（同部门 upsert）。
+ *
+ * `hidden` 为空 = 该部门不限制 → 删掉该行（见上面的口径说明）。
+ * 返回值是落库后的规则；返回 null 表示"该部门已恢复成不限制"。
+ */
+export async function saveFieldVisibilityRule (rule: FieldVisibilityRule): Promise<FieldVisibilityRule | null> {
+  const deptPath = normalizeDeptPath(rule.dept_path)
+  if (!deptPath) {
+    throw new Error('缺少部门路径，无法保存字段显示规则')
+  }
+  const hidden = normalizeHiddenFields(rule.hidden_fields)
+
+  try {
+    const existing = await findFieldVisibilityRecord(deptPath)
+
+    if (hidden.length === 0) {
+      if (existing) {
+        await pb.collection(FIELD_VISIBILITY_COLLECTION).delete(existing.id)
+      }
+      return null
+    }
+
+    const body = {
+      dept_id: String(rule.dept_id ?? '').trim(),
+      dept: String(rule.dept ?? '').trim() || deptPath.split(' / ').at(-1) || deptPath,
+      dept_path: deptPath,
+      hidden_fields: hidden,
+    }
+
+    const saved = existing
+      ? await pb.collection(FIELD_VISIBILITY_COLLECTION).update<FieldVisibilityRecord>(existing.id, body)
+      : await pb.collection(FIELD_VISIBILITY_COLLECTION).create<FieldVisibilityRecord>(body)
+
+    return normalizeFieldVisibilityRule(saved)
+  } catch (error) {
+    throw fieldVisibilityWriteError(error)
+  }
+}
+
+/** 恢复默认：删掉该部门的规则行（本来就没有则什么都不做） */
+export async function resetFieldVisibilityRule (deptPath: string): Promise<void> {
+  const path = normalizeDeptPath(deptPath)
+  if (!path) {
+    return
+  }
+  try {
+    const existing = await findFieldVisibilityRecord(path)
+    if (existing) {
+      await pb.collection(FIELD_VISIBILITY_COLLECTION).delete(existing.id)
+    }
+  } catch (error) {
+    throw fieldVisibilityWriteError(error)
+  }
+}
+
+/* ==================== 角色 → 可访问页面 ==================== */
+
+/**
+ * 「规则设置 → 权限设置」维护的角色级页面授权（一行一个角色）。
+ *
+ * 与「部门字段显示」同构（按唯一键 upsert），差别有两点：
+ *   · 存的是**允许**的清单（不是隐藏清单），且语义是**翻转**——
+ *     保存过勾选的角色判定改为「勾了才放行」（见 utils/routeAccess 的口径说明），
+ *     所以界面侧必须强制保留保底页（入口页 + 权限管理页），这里再兜一道；
+ *   · 读失败**也回落静态权限表**而不是空授权：这是权限本身，读不到配置时
+ *     宁可沿用旧口径，绝不能把人全锁在门外。
+ *
+ * 写失败向上抛（改权限静默失败会让管理员以为配好了）。
+ */
+const ROLE_ROUTE_COLLECTION = 'role_route_rules'
+
+type RoleRouteRecord = RouteAccessRule & { id: string }
+
+/** 写失败且是"集合还没建/权限不够"时打的标记：界面据此原样展示原因 */
+export const ROLE_ROUTE_SETUP_ERROR = 'RoleRouteSetupError'
+
+function roleRouteWriteError (error: unknown): Error {
+  const status = (error as { status?: number } | null)?.status
+  if (status === 404) {
+    const e = new Error('页面权限表还没建：请重启 PocketBase 以应用迁移 1797100000_created_role_route_rules')
+    e.name = ROLE_ROUTE_SETUP_ERROR
+    return e
+  }
+  // 只有超级管理员能写（集合的 create/update/delete 规则）：普通账号撞上来时给一句能看懂的话
+  if (status === 403) {
+    const e = new Error('没有修改页面权限的权限（需要超级管理员）')
+    e.name = ROLE_ROUTE_SETUP_ERROR
+    return e
+  }
+  return error instanceof Error ? error : new Error(String(error))
+}
+
+/** 按角色的"有没有旧行"取记录（唯一索引只兜底，不吃它的报错） */
+function findRoleRouteRecord (role: AppRole) {
+  return pb
+    .collection(ROLE_ROUTE_COLLECTION)
+    .getFirstListItem<RoleRouteRecord>(pb.filter('role = {:r}', { r: role }))
+    .catch(() => null)
+}
+
+/** 读全部角色覆盖（清洗过；脏行直接丢弃）。读失败回落**空表** = 全员走静态权限表 */
+export async function loadRoleRouteRules (): Promise<RouteAccessRule[]> {
+  let records: RoleRouteRecord[]
+  try {
+    records = await pb
+      .collection(ROLE_ROUTE_COLLECTION)
+      .getFullList<RoleRouteRecord>({
+        sort: 'role',
+        requestKey: PB_REQUEST_KEY.roleRoutesList,
+      })
+  } catch (error) {
+    console.warn('[routeAccess] 读取角色页面授权失败（多半是还没应用 1797100000 迁移），按静态权限表处理:', error)
+    return []
+  }
+
+  const out: RouteAccessRule[] = []
+  for (const rec of records) {
+    const rule = normalizeRouteAccessRule(rec)
+    if (rule) {
+      out.push(rule)
+    }
+  }
+  return out
+}
+
+/**
+ * 保存某角色的可访问页面（同角色 upsert）。
+ *
+ * `paths` 应是页面侧清洗过的清单（sanitizeRouteAccessPaths：只留真实路由 + 保底页），
+ * 这里只做结构兜底（合法路径形态、去重）——路由清单在 router 手里，utils 层不反向依赖它。
+ *
+ * `paths` 传空数组 = 该角色被明确配置为"除保底页外全部禁访"——与字段显示
+ * "空 = 删行恢复默认"不同：这里**空也是有效配置**（故意收干净一个角色的页面），
+ * 仍要落库成一行 paths=[]；「恢复默认」（删行回静态表）走下面的 resetRoleRouteRule。
+ */
+export async function saveRoleRouteRule (rule: RouteAccessRule): Promise<RouteAccessRule> {
+  const role = normalizeRole(rule.role)
+  const paths = [...new Set(
+    rule.paths
+      .map(p => String(p ?? '').trim())
+      .filter(p => p.startsWith('/') && !p.startsWith('//')),
+  )]
+
+  try {
+    const existing = await findRoleRouteRecord(role)
+    const body = { role, paths }
+
+    const saved = existing
+      ? await pb.collection(ROLE_ROUTE_COLLECTION).update<RoleRouteRecord>(existing.id, body)
+      : await pb.collection(ROLE_ROUTE_COLLECTION).create<RoleRouteRecord>(body)
+
+    return normalizeRouteAccessRule(saved) ?? { role, paths: [] }
+  } catch (error) {
+    throw roleRouteWriteError(error)
+  }
+}
+
+/** 恢复默认：删掉该角色的覆盖行（= 回静态权限表；本来就没有则什么都不做） */
+export async function resetRoleRouteRule (role: AppRole): Promise<void> {
+  try {
+    const existing = await findRoleRouteRecord(normalizeRole(role))
+    if (existing) {
+      await pb.collection(ROLE_ROUTE_COLLECTION).delete(existing.id)
+    }
+  } catch (error) {
+    throw roleRouteWriteError(error)
   }
 }

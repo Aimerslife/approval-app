@@ -524,10 +524,9 @@ export interface ApprovalFlowStep {
   /**
    * type='independent' 的**并行会签**开关（与 ApprovalFlowIndependentNode.parallel 同一字段）：
    * 顶层独立审批节点在快照里就是这个形状（"步骤与节点同一形状"），分支里的容器同样经它透传。
-   * 【运行期语义已退役，2026-12-08 全并行改造】所有独立审批（带不带它）行为一致：
-   * 环节同时解锁、容器不阻塞主链、人人各自办理互不等待 —— 现在只作为**编辑器标记**
-   * （画布卡片模式切换 / 内部流程编辑器的文案分叉）。快照压缩 compactStep 仍按字段名
-   * 透传（白名单依据），保证老单据数据不丢。
+   * 【运行期语义已恢复，2026-12-11】true = 并行容器：环节同时拍平同时解锁；
+   * false / 缺省 = 串行会签（游标逐环点亮）。
+   * 快照压缩 compactStep 按字段名透传（该类型是它的白名单依据），改名会让已落库单据丢标记。
    */
   parallel?: boolean
   /**
@@ -1228,13 +1227,11 @@ export interface ApprovalFlowIndependentNode {
   options?: string[]
   /**
    * **内部子流程**（子流程模式）：一条线性子链，每个审批环节各配成员。
-   * 全并行（2026-12-08 用户口径「每个人都有独立的审批」）：全部环节**同时解锁**、
-   * 各办各的互不等待 —— 既没有"上一环全员提交才解锁下一环"，也没有
-   * "全员办完主链才走唯一出口"（容器恒不阻塞主链）。全员办完仍只是**展示口径**的完成。
-   *
-   * 历史口径（2026-12-04 引入、12-08 退役的 parallel 开关）：串行逐环游标 /
-   * 并行整链拍平但阻塞主链 —— 两者的门控行为都已拆除，编辑器里的「依次办理 /
-   * 同时办理」切换只剩文案差异。
+   * 串行容器（缺省）：上一环**全员**提交后才解锁下一环（会签游标；2026-12-11
+   * 按用户口径「前面的环节还没收集完，后面的环节不该出现」恢复，回退 12-08 短暂的
+   * 全并行）。`parallel: true`（并行会签模式，2026-12-04）：内部环节**不需要连线、
+   * 没有先后** —— 所有环节到达时**同时解锁**（成员全部同时收到待办），各办各的
+   * 互不等待；全员办完只是展示口径的完成（容器不阻塞主链的口径不变）。
    *
    * 数据来自画布卡片点「编辑内部流程」画的那张小图（`data.graph`，与轮询卡片同一套
    * LoopCardDialog / LoopCardCanvas 编辑器），保存期由 cardGraphToSteps 编译而来；
@@ -1249,11 +1246,11 @@ export interface ApprovalFlowIndependentNode {
    */
   steps?: ApprovalFlowStep[]
   /**
-   * 仅子流程模式（`steps` 非空）有意义：**并行会签**模式开关（编辑器标记）。
-   * 【运行期语义已退役，2026-12-08 全并行改造】所有容器（带不带它）行为一致：
-   * 环节同时解锁、容器不阻塞主链、人人各自办理互不等待 ——
-   * 此字段现在只影响**编辑器文案**（画布卡片 / 内部流程编辑器的模式提示）。
-   * 画布数据在 `ApprovalNodeData.parallel`，编译期透传；老单据无影响、零迁移。
+   * 仅子流程模式（`steps` 非空）有意义：**并行会签**模式开关。
+   * 【运行期语义已恢复，2026-12-11】true = 并行容器：内部环节不需要连线、
+   * 同时解锁、各办各的（游标不因环未收齐而停）；false / 缺省 = 串行容器：
+   * 上一环全员提交才解锁下一环（见 flattenIndependentChain / subApprovalStateOf）。
+   * 画布数据在 `ApprovalNodeData.parallel`，编译期透传；老单据缺省 = 串行，天然兼容。
    */
   parallel?: boolean
 }
@@ -1505,10 +1502,10 @@ export interface ApprovalNodeData {
   graph?: { nodes: any[], edges: any[], viewport?: { x: number, y: number, zoom: number } }
   /**
    * 仅 independent 节点用（子流程模式）：**并行会签**开关（画布编辑入口见
-   * components/flow/ApprovalNode 卡片上的模式切换）。【编辑器标记】——
-   * 运行期（2026-12-08 全并行改造后）所有独立审批行为一致：内部环节不需要连线、
-   * 同时解锁、容器不阻塞主链；此字段只影响编辑器文案（并行 / 依次的模式提示）。
-   * 编译期仍透传成 flow 节点的 parallel（快照数据不丢）；缺省 = 老卡片行为一致。
+   * components/flow/ApprovalNode 卡片上的模式切换）。
+   * 【运行期语义已恢复，2026-12-11】true = 并行容器：环节不需要连线、同时解锁；
+   * false / 缺省 = 串行容器：上一环全员提交才解锁下一环（见 flattenIndependentChain）。
+   * 编译期透传成 flow 节点的 parallel；缺省 = 串行，老卡片行为不变。
    */
   parallel?: boolean
 }
@@ -1737,17 +1734,22 @@ function evalCondition (c: BranchCondition, raw: unknown, form: Record<string, u
   const exprValue = exprText ? evalArithmetic(exprText, form) : null
   /*
    * 「办理时选择的原因分类」（field=reason_belong）的兼容口径：
-   * reason_belong 本是审批类型表单「原因」项带出的**分类名**（见 approvalTypes 的 REASON_OPTIONS），
-   * 只有走老表单的决策才会写进 extra；环节级办理选项树落库的是 option_group/option_link/option_text，
-   * 没有 reason_belong —— 模板按「办理时选择的原因分类」配的条件会在选项树单据上永远取不到值。
-   * 口径：决策里真有 reason_belong（老表单）时原样参与比较（语义不变）；取不到时回落到选项树两键，
-   * **任一候选命中即算命中**——完整叶子文案比 option_text、分类名比 option_group，都能对上。
+   * reason_belong 在选项树单据上是**分类名**（见 approvalTypes 的 REASON_OPTIONS.data.reason_belong），
+   * 而模板分支条件按「原因」配时，存下来的是**叶子原因文案**（实测线上 22 个模板全部如此，
+   * 如 `reason_belong eq 销量预测偏差`）。选项树落库的 extra 同时带 option_text（叶子文案）、
+   * option_group / reason_belong（分类名），所以候选值必须三处一起看：
+   * **任一命中即算命中**。不能只在 reason_belong 取不到时才回落 —— 选项树单据现在
+   * 也会把分类名写进 reason_belong（见 ApprovalHandleForm 的叶子原因种子），只判它会让
+   * 「按叶子配」的分支永远不命中：独立审批容器内部首层分支按原因分流 → 拍平 0 环被跳过，
+   * 用户看到的就是「责任审批没有开启」（实测：产品侵权单据 s202 容器整条未发起）。
    * 仅 eq / ne 参与（分类与文案都是字符串比较）；其余 op 与空值短路同口径判不命中。
    */
-  const fallbackRaws = (c.field === 'reason_belong' && !exprText && (raw === undefined || raw === null || raw === ''))
-    ? [form.option_text, form.option_group].filter(v => v !== undefined && v !== null && v !== '')
-    : []
-  if (fallbackRaws.length > 0) {
+  if (c.field === 'reason_belong' && !exprText && (c.op === 'eq' || c.op === 'ne')) {
+    const candidates = [raw, form.reason, form.option_text, form.option_group]
+      .filter(v => v !== undefined && v !== null && v !== '')
+    if (candidates.length === 0) {
+      return false
+    }
     let expectV: unknown = c.value
     const rf = conditionRefField(c)
     if (rf) {
@@ -1757,12 +1759,9 @@ function evalCondition (c: BranchCondition, raw: unknown, form: Record<string, u
       return false
     }
     if (c.op === 'eq') {
-      return fallbackRaws.some(v => String(v) === String(expectV))
+      return candidates.some(v => String(v) === String(expectV))
     }
-    if (c.op === 'ne') {
-      return fallbackRaws.every(v => String(v) !== String(expectV))
-    }
-    return false
+    return candidates.every(v => String(v) !== String(expectV))
   }
   if (raw === undefined || raw === null || raw === '') {
     return false
@@ -2499,12 +2498,12 @@ export interface IndependentStepInfo {
 /** 「独立审批」结论选项的内置默认：没在卡片上配置时用它 */
 export const INDEPENDENT_DEFAULT_OPTIONS: readonly string[] = ['pass', 'reject']
 
-/** flattenIndependentChain 的产物：容器的**全部审批环节**（全并行，一次性拍平） */
+/** flattenIndependentChain 的产物：**游标已到达**的子链审批环节 */
 export interface FlattenedSubChain {
   /**
-   * 容器子链里全部审批环节（按子链定义顺序）。branch 命中分支里的环节是
-   * **求值后**才动态出现的；没命中的分支里的环节不会出现在这里。
-   * 全并行后没有「游标已到达」的概念 —— 这里就是全部环节（成员同时收到待办）。
+   * 已到达的审批环节（按推进顺序）。**游标停在第一个未全员收齐的环上**——
+   * 它后面的步骤（不管什么类型）都还没到，所以不会出现在这里。
+   * 并行容器（parallel）没有先后：全部环节一次性拍平。
    */
   rings: Array<{ step: ApprovalFlowStep, key: string, name: string, index: number }>
   /** 已到达段里穿过的「飞书提醒」stepId（摆时间线用，见 pushIndependentChain） */
@@ -2571,13 +2570,12 @@ export function mainChainFormOf (
 }
 
 /**
- * 把「独立审批」子流程拍平成**全部审批环节**的序列（branch 按当前流水求值）。
+ * 把「独立审批」子流程按**游标重放**拍平成已到达的审批环节（branch 按当前流水求值）。
  *
- * 子链支持全部节点类型后（见 approvalFlow 独立编译分支），遍历规则（全并行，
- * 2026-12-08 用户口径「每个人都有独立的审批，而不是一个审批全部通过」）：
- *   · approval：审批环节 —— **直接拍平**，环办没办完都不挡后面的遍历；
- *     环有结论时把**最后一条**并进分支求值上下文（与主链 formOf 同口径：result + extra），
- *     没结论时保持承接的主链上下文（分支照样按现状求值）；
+ * 子链支持全部节点类型后（见 approvalFlow 独立编译分支），遍历规则（2026-12-11
+ * 用户口径「前面的环节还没收集完，后面的环节不该出现」——环间恢复串行游标）：
+ *   · approval：审批环节 —— 拍平后若**全员没收齐**，游标停在这，后面的步骤不可见；
+ *     全员收齐时把**最后一条**结论并进分支求值上下文（与主链 formOf 同口径：result + extra）；
  *   · notify：穿过（记录，时间线上摆一行提醒；真实发送走 NotifyPlan 的"新到达环节"链路）；
  *   · branch：用**子链已产出的结论**（有就覆盖）+ 主链承接上下文求值
  *     （matchBranch，与主链 walkSteps 同一个函数），命中哪条分支就递归拍平哪条 ——
@@ -2587,9 +2585,9 @@ export function mainChainFormOf (
  *   · probe/ref：建单期必须已展开（expandProbes / expandInside 下钻子链）；
  *     万一旧快照残留，跳过不抛错 —— 别让一个坏数据炸掉整张单的重算。
  *
- * ⚠️ 历史语义（2026-12-08 改全并行前）：本函数按「游标重放」拍平 —— approval 环
- * 全员办完才继续拍后面的步骤（parallel 容器整链一次拍平但全员办完前主链阻塞）。
- * 现在全员等待门槛全部拆除，`parallel` 形参已移除（老调用传 `true` 处同步清掉）。
+ * **parallel 会签容器**恢复运行期语义（2026-12-04 引入、12-08 曾短暂改成全并行后
+ * 按用户反馈回退）：全部环节**同时拍平、同时解锁**，环间不互相门控（各办各的，
+ * 全员办完只是展示口径的完成）。串行容器（缺省）按游标重放逐环点亮。
  *
  * **承接主链结论**：baseForm 是主链上下文（mainChainFormOf 的产物 —— 订单字段 +
  * 前面卡片的审批结论）。求值上下文从它起步，子链环有结论用子链结论覆盖 ——
@@ -2601,25 +2599,29 @@ export function flattenIndependentChain (
   decisions: NodeDecision[] = [],
   /** 主链上下文（mainChainFormOf）：子链分支求值的起步 form，承接主链前面卡片的结论 */
   baseForm: Record<string, unknown> = {},
-): FlattenedSubChain {
-  /*
-   * ⚠️ 全并行语义（2026-12-08 用户口径「每个人都有独立的审批，而不是一个审批全部通过」）：
-   * 环内 / 环间 / 主链的全员等待门槛全部拆除 —— 环节一次性全部拍平、同时可办，
-   * 各办各的、互不等待。曾有的 parallel 参数（并行会签开关）与「游标重放」一起退役：
-   * 旧行为是 approval 环全员办完才继续拍后面的步骤（parallel 容器整链一次拍平但
-   * 全员办完前主链阻塞在容器上）；现在任何容器都全量拍平，parallel 字段退化为
-   * 纯编辑器标记（画布文案用），老单据带不带它行为一致、零迁移。
+  /**
+   * **并行会签模式**（ApprovalFlowIndependentNode.parallel）：没有先后 ——
+   * 全部环节一次性拍平（游标永不因「没办完」停住）。串行模式（缺省）按游标重放。
    */
+  parallel = false,
+): FlattenedSubChain {
   const rings: FlattenedSubChain['rings'] = []
   const notifies: string[] = []
   let form: Record<string, unknown> = { ...baseForm }
   /** 防环：同一容器无限递归（数据被改坏时兜底） */
   let guard = 0
 
+  /** 一环是否全员收齐（total>0 且结论数 ≥ 成员数；游标推进与嵌套容器判定共用） */
+  const ringSettled = (key: string, total: number) => {
+    const subs = decisions.filter(d => d.stepId === key && d.result)
+    return total > 0 && subs.length >= total
+  }
+
   /*
-   * 返回 true = 撞上了防环 guard（数据被改坏时兜底中断，正常数据不会走到）。
-   * 全并行后遍历不再有「停」的语义：环节一次性全部拍平，branch 命中的分支里的
-   * 环节连同分支后面的步骤全部拍出（不再等分支前的环办完才可见）。
+   * 返回 true = **游标已停**（撞上了没全员收齐的环节）。必须把"停"贯穿递归：
+   * branch 命中分支里停在半路的环时，**外层**后面的步骤（提醒/下一环）同样不可达 ——
+   * 只退出内层递归的话，分支后面的环节会被错误地拍平出来（引擎探针抓到过）。
+   * 并行模式不走这个口径：没有游标概念，环节间不互相门控。
    */
   const walk = (list: ApprovalFlowStep[]): boolean => {
     for (const s of list) {
@@ -2632,9 +2634,17 @@ export function flattenIndependentChain (
         const key = `${containerId}:${s.id}`
         const index = rings.length
         rings.push({ step: s, key, name: s.name?.trim() || `环节${index + 1}`, index })
-        // 环有结论就把最后一条并进分支求值上下文（后面可能还有分支要用它）；
-        // 没结论时 form 保持承接的主链上下文 —— 全并行下分支照常按现状求值
-        // eslint-disable-next-line unicorn/prefer-array-find -- findLast 本项目不可用（见既往轮次），手写取最后一条
+        if (parallel) {
+          // 并行会签：环节同时可见同时办，本环节办没办完**不影响**后面环节的可见性 ——
+          // 继续拍平（不把结论并进 form：并行没有"上一环结论"可言，
+          // 编译期已拦并行容器内部不放条件分支）
+          continue
+        }
+        // 全员办完才继续走后面的步骤；否则游标停在这，后面的都不可见
+        if (!ringSettled(key, stepMembersOf(s).length)) {
+          return true
+        }
+        // eslint-disable-next-line unicorn/prefer-array-find -- findLast 需要 lib es2023，维持 filter+at(-1)
         const last = decisions.filter(d => d.stepId === key && d.result).at(-1)
         if (last) {
           form = { ...form, result: last.result, ...last.extra }
@@ -2660,20 +2670,24 @@ export function flattenIndependentChain (
        * 跳过 = 内层容器整链凭空消失（外层容器拍平 0 环被 pushIndependentChain 整个略过）。
        *   · 环 key 用**内层容器自己的组合 id**（`${内层容器id}:${环id}`）——
        *     与「内层容器直接挂在主链上」完全一致，页面/提交/待办的既有消费方零改动。
-       *   · **全并行语义**（2026-12-08 用户口径）：内层环拍平后外层遍历**立即继续**，
-       *     不再等内层环全员办完（旧行为是外层游标停在嵌套容器上，第一轮全员办完
-       *     才点亮第二轮 —— 全并行后各轮环节同时出现、各办各的）。
+       *   · 内层整链全员收齐前，外层游标停（返回 true 贯穿递归）——
+       *     「前面的环节还没收集完，后面的环节不该出现」对嵌套容器同样成立
+       *     （内层并行 = 全部环同时收集中，任一环没收齐都算没收齐）。
+       *   · 内层带成员无子链 = 伪环，按普通审批环拍平（成员在容器上）。
        *   · 内层容器的提醒（notifies）并入本容器的提醒清单。
        */
       if (s.type === 'independent') {
         const inner = s as ApprovalFlowIndependentNode
+        // 内层带成员无子链：伪环按普通审批环拍平（成员在容器上）
         if (!inner.steps?.length) {
-          // 带成员的简单模式环（无子链）：按普通审批环拍平（成员在容器上）
           const key = `${containerId}:${s.id}`
           const pseudo: ApprovalFlowStep = { id: s.id, type: 'approval', name: inner.name, members: inner.members ?? [] }
           const index = rings.length
           rings.push({ step: pseudo, key, name: inner.name?.trim() || `环节${index + 1}`, index })
-          // eslint-disable-next-line unicorn/prefer-array-find -- findLast 本项目不可用（见既往轮次），手写取最后一条
+          if (!parallel && !ringSettled(key, (inner.members ?? []).length)) {
+            return true
+          }
+          // eslint-disable-next-line unicorn/prefer-array-find -- findLast 需要 lib es2023，维持 filter+at(-1)
           const last = decisions.filter(d => d.stepId === key && d.result).at(-1)
           if (last) {
             form = { ...form, result: last.result, ...last.extra }
@@ -2685,6 +2699,7 @@ export function flattenIndependentChain (
           inner.steps,
           decisions,
           form,
+          inner.parallel === true,
         )
         notifies.push(...innerFlat.notifies)
         // 内层容器拍平 0 环（全是提醒/数据坏）：不留痕直接跳过，别让它炸掉外层重算
@@ -2692,7 +2707,18 @@ export function flattenIndependentChain (
           continue
         }
         rings.push(...innerFlat.rings)
-        // 内层最后结论并进分支求值上下文（内层后面可能还有分支；没结论保持承接）
+        /*
+         * 游标判定（外层并行模式不判定 —— 并行没有先后）：内层**已到达段全部收齐**
+         * 才继续外层 ——「前面的环节还没收集完，后面的环节不该出现」跨容器同样成立：
+         *   · 内层串行：已到达段 = 前缀，全部收齐 ⟺ 内层整链办完；
+         *   · 内层并行：全部环同时收集中，任一环没收齐都算没收齐
+         *     （与并行容器"全员办完才走唯一出线"的老口径一致）。
+         * 没收齐 = 外层游标停：内层这些环保持可见可办，外层后面的环/步骤不出现。
+         */
+        if (!parallel && !innerFlat.rings.every(r => ringSettled(r.key, stepMembersOf(r.step).length))) {
+          return true
+        }
+        // 内层整链收齐：内层最后结论并进分支求值上下文（内层后面可能还有分支；没结论保持承接）
         const lastRing = innerFlat.rings.at(-1)
         if (lastRing) {
           // findLast 需要 lib es2023，build 的 type-check 目标更老 —— 这里维持 filter+at(-1)
@@ -2753,7 +2779,8 @@ export function collectIndependentSteps (
           // flatten 会**递归拍平嵌套容器**（容器套容器），返回的 rings 已含内层环
           // （key = 内层容器自己的组合 id）—— 这里统一按 ring.key 注册即可，
           // 不要再单独下钻内层容器重复注册（会覆盖出「内层名 · 内层名」的怪名字）。
-          for (const ring of flattenIndependentChain(s.id, s.steps, decisions, baseForm).rings) {
+          // parallel 透传：并行容器全部环节一次性拍平（见 flattenIndependentChain）
+          for (const ring of flattenIndependentChain(s.id, s.steps, decisions, baseForm, s.parallel === true).rings) {
             out[ring.key] = {
               name: `${s.name} · ${ring.name}`,
               members: stepMembersOf(ring.step),
@@ -2777,8 +2804,8 @@ export function collectIndependentSteps (
       // branch 求值后新出现的环会自然进来；容器本身不产生办理环节
       if (node.steps?.length) {
         // flatten 递归拍平嵌套容器：rings 已含内层环（key = 内层组合 id），统一注册。
-        // （旧代码在此透传 node.parallel 给 flatten；全并行后参数已移除，行为对所有容器一致。）
-        for (const ring of flattenIndependentChain(node.id, node.steps, decisions, baseForm).rings) {
+        // parallel 透传：并行容器全部环节一次性拍平（见 flattenIndependentChain）。
+        for (const ring of flattenIndependentChain(node.id, node.steps, decisions, baseForm, node.parallel === true).rings) {
           out[ring.key] = {
             name: `${node.name} · ${ring.name}`,
             members: stepMembersOf(ring.step),
@@ -2820,8 +2847,8 @@ export interface IndependentContainerStep {
  * 必然子链非空且至少一环审批）。消费方：rebuildChain 的 pushIndependentChain
  * （按子链写时间线环）与 subApprovalStateOf（按子链派生进度）。
  *
- * `parallel` 字段（运行期）：全并行改造后**恒 false**（所有容器行为一致），
- * 仅为兼容 pushIndependentChain / subApprovalStateOf 的旧消费面保留占位；
+ * `parallel` 字段（运行期）：**已恢复运行期语义**（2026-12-11，回退 12-08 全并行）——
+ * true = 并行容器（环节同时拍平同时解锁）、false = 串行游标；与 flatten/页面/提交护栏一致。
  * 编辑器侧的并行文案分叉用的是**画布节点**的 data.parallel，不受影响。
  */
 export function collectIndependentContainers (
@@ -2837,7 +2864,7 @@ export function collectIndependentContainers (
   const putContainer = (
     // steps 可选（ApprovalFlowIndependentNode 的 steps 就是可选的；调用点都先判了非空），
     // flatten 处兜底空数组只是类型兜底，运行时不会走到
-    node: { id: string, name?: string, options?: string[], steps?: ApprovalFlowStep[] },
+    node: { id: string, name?: string, options?: string[], steps?: ApprovalFlowStep[], parallel?: boolean },
     /**
      * **嵌套容器**标记：它自己是被外层容器的子链拍出来的（「容器套容器」，引用模板
      * 展开后的真实数据形态）。主链 stepIds 永远不含它的 id，reached 判定改按
@@ -2845,10 +2872,10 @@ export function collectIndependentContainers (
      */
     parentId?: string,
   ) => {
-    // 全并行（2026-12-08 用户口径）：全部环节一次性拍平，不再透传 node.parallel
-    // （旧行为按它区分游标门控 / 整链拍平；现在所有容器行为一致）。
-    // 子链拍平：branch 求值后命中分支里的环节进子链；提醒/查询/引用被穿过或已展开
-    const flat = flattenIndependentChain(node.id, node.steps ?? [], decisions, baseForm)
+    // 子链拍平：branch 求值后命中分支里的环节进子链；提醒/查询/引用被穿过或已展开。
+    // parallel 透传（2026-12-11 恢复运行期语义）：并行容器全部环节一次性拍平，
+    // 串行容器按游标重放逐环点亮（见 flattenIndependentChain）。
+    const flat = flattenIndependentChain(node.id, node.steps ?? [], decisions, baseForm, node.parallel === true)
     out[node.id] = {
       name: node.name ?? '',
       options: node.options?.length ? node.options : [...INDEPENDENT_DEFAULT_OPTIONS],
@@ -2860,11 +2887,12 @@ export function collectIndependentContainers (
       // 拍平段穿过的提醒：pushIndependentChain 据此往时间线摆提醒行
       notifies: flat.notifies,
       /*
-       * 并行会签开关：**运行期语义已退役**（全并行后所有容器行为一致，此字段恒 false，
-       * 仅为兼容 pushIndependentChain / subApprovalStateOf 的旧消费面保留占位）。
-       * 编辑器（画布卡片 / LoopCardDialog）的文案分叉仍用它 —— 那是纯展示行为。
+       * 并行会签开关：**运行期语义已恢复**（2026-12-11，按用户口径「前面的环节还没
+       * 收集完，后面的环节不该出现」回退 12-08 的全并行）：true = 并行容器，
+       * 内部环节同时拍平同时解锁；false / 缺省 = 串行游标逐环点亮。
+       * 编辑器（画布卡片 / LoopCardDialog）的文案分叉仍用它 —— 与运行期口径一致。
        */
-      parallel: false,
+      parallel: node.parallel === true,
       // 嵌套容器：记录宿主容器 id（reached 按宿主到达兜）
       ...(parentId ? { parentIds: [parentId] } : {}),
     }
@@ -2958,8 +2986,9 @@ export interface SubApprovalState {
     doneCount: number
     done: boolean
     /**
-     * 是否可办理。全并行后**恒 true**（环节到达即解锁，每人各自办理互不等待）；
-     * 字段保留为兼容提交护栏（useIndependentSubmit / mockRun）与页面/待办的消费面。
+     * 是否可办理。并行容器：恒 true（环节同时解锁）；串行容器：第一环恒解锁、
+     * 后面每一环等前一环**全员**提交（会签游标，2026-12-11 恢复）——
+     * 没解锁的环即使成员是自己也不出办理入口（页面/待办/提交护栏同一口径）。
      */
     unlocked: boolean
   }>
@@ -3044,13 +3073,21 @@ export function subApprovalStateOf (
     const ownSteps = nestedIds.size > 0
       ? c.steps.filter(s => !nestedIds.has(s.key.slice(0, s.key.indexOf(':'))))
       : c.steps
-    const stepStates = ownSteps.map((s, _i) => {
+    const stepStates = ownSteps.map((s, i) => {
       containerKeys.add(s.key)
       const { handled, doneCount } = handledOf(s.members, s.key)
-      // 全并行（2026-12-08 用户口径「每个人都有独立的审批」）：**全部环节恒解锁** ——
-      // 每人各自办理、互不等待。旧口径（第一环恒解锁、后面每一环等前一环全员提交，
-      // parallel 容器整链恒解锁）已退役：容器拍平本身就是"已到达 = 已解锁"。
-      const unlocked = true
+      /*
+       * 解锁口径（2026-12-11 恢复运行期门控，回退 12-08 全并行）：
+       * 并行容器（c.parallel）没有先后 —— 全部环节恒解锁、各办各的；
+       * 串行容器按游标：第一环恒解锁，后面每一环要等**前一环全员**提交
+       * （会签口径，「前面的环节还没收集完，后面的环节不该出现」）。
+       * 与 flatten 的游标一致：串行容器后面没到的环**根本不在 ownSteps 里**，
+       * 这里的 unlocked 兜的是「拍平了但前一环刚好在同一批重算里刚收齐」的展示放行，
+       * 以及提交护栏（useIndependentSubmit / mockRun）的旧页面防绕。
+       */
+      const prev = i > 0 ? ownSteps[i - 1] : undefined
+      const unlocked = c.parallel === true || i === 0 || (prev != null && prev.members.length > 0
+        && decisions.filter(d => d.stepId === prev.key && d.result).length >= prev.members.length)
       return {
         id: s.key,
         name: s.name,
@@ -3064,7 +3101,7 @@ export function subApprovalStateOf (
     })
     // 容器级"当前环" = 第一个未办完的环（全办完 = 最后一环），只影响
     // 容器级 handled/members 的兜底展示；办理入口按 stepStates 的 unlocked 各自放行
-    // （全并行后每环恒解锁，这个口径只服务展示，不再有门控意义）。
+    // （并行容器全环解锁，串行容器按游标逐环放行）。
     const active = stepStates.find(s => !s.done) ?? stepStates.at(-1)
     // 子链拍平后一环不剩（子链全是提醒/引用未展开等）：跳过这个容器，别让一张坏单炸掉整个派生
     if (!active) {
@@ -4543,8 +4580,8 @@ export function compactFlowSnapshot (flow: ApprovalFlow): CompactFlowSnapshotRes
       ...(s.steps?.length ? { steps: s.steps.map(compactStep) } : {}),
       ...(s.optionGroups?.length ? { optionGroups: s.optionGroups } : {}),
       // 独立审批容器并行会签标记（子环节白名单不认识该字段，会静默丢掉）——
-      // 运行期门控已退役（全并行），此字段现在只作编辑器标记 + 保老单据数据；
-      // 快照压缩丢字段会让老单据的编辑器模式提示错位，必须透传
+      // 运行期语义已恢复（2026-12-11）：true=并行容器同时解锁 / false=串行游标，
+      // 快照压缩丢字段会让并行单据退化成串行、编辑器模式提示错位，必须透传
       ...(s.parallel === undefined ? {} : { parallel: s.parallel }),
       // 弃置段烙印（保存模板时 markDiscardSegments 写入，见本字段的说明）：不透传的话
       // 新建单据的运行期就得退回推测口径，编译期判定形同虚设

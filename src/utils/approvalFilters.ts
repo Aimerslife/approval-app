@@ -1,4 +1,6 @@
 import { APPROVAL_STATUS, type FlowEndInfo, LEGACY_CLOSE_FLOW_RESULTS, PENDING_RESULT } from '@/types/approval'
+import { APPROVAL_PROGRESS_ORDER } from '@/utils/approvalProgress'
+import { PRODUCT_FIELDS } from '@/utils/productFields'
 
 /** 行里**可被筛选**的字段（页面的 ApprovalRow 是它的超集） */
 export interface FilterableRow {
@@ -10,8 +12,27 @@ export interface FilterableRow {
   部门: string
   approver: string
   created: string
+  /** 本环节时效档文案（正常 / 超时 / 滞留；已办结为 '—'）—— 筛选「时效档」用。
+   *  可选：`mine.vue` 的行对象由本页自己组装，历史上的行不带这一列时只是筛不出选项，不影响其余筛选。 */
+  progressText?: string
   /** 来自**建单时的数据快照**（`chain.context`），没有快照的旧单是 '—' */
   平台: string
+  /** 流转范围（内部 / 外部流转，见 utils/approvalRuntime 的 flowScopeOf）—— 筛选「流转范围」用。
+   *  可选：没带这个字段的行只是筛不出选项。null = 识别不出团队信息（不显示标识，也不进选项）。 */
+  flowScope?: string | null
+  /** 责任划分摊责文案（页面层回填，见 approvalRows 的 respText 说明）—— 筛选「责任划分」用。
+   *  可选：没回填的行（首页筛选在装饰前进行）只是筛不出选项，不影响其余筛选。 */
+  respText?: string
+  /** 最后的审批结论（只对**走完流程**的单有意义，还在流转的是 '—'）—— 筛选「审批结论」用。
+   *  可选：没带这个字段的行只是筛不出选项。 */
+  conclusion?: string
+  /**
+   * 产品数据快照（键 = PRODUCT_FIELDS 的字段名，只收非空值）—— `goods.<字段名>` 筛选用。
+   * 可选：没带的行只是产品字段筛不出选项。mine.vue 的行已挂 goods（列设置同源）；
+   * home.vue 的行（approvalRows.toApprovalRow）没有 —— 首页勾了产品字段也只是空下拉，
+   * 页面侧需在 selectKeys 排除（见 home.vue）。
+   */
+  goods?: Record<string, unknown>
 }
 
 /** 缺失值的展示口径（与表格里一致）：筛选选项会把它们排除掉 */
@@ -104,13 +125,27 @@ export function approvalStageOf (
   return last?.result === PENDING_RESULT ? APPROVAL_STAGE.HELD : APPROVAL_STAGE.APPROVED
 }
 
-/** 下拉型筛选的键 */
+/** 下拉型筛选的键：基础维度是固定联合类型（类型安全）；产品字段用 `goods.<字段名>` 动态键 */
 export type SelectFilterKey
   = | 'statusText'
+    | 'progressText'
+    | 'sku'
     | '主MODEL'
     | '部门'
     | 'approver'
     | '平台'
+    | 'flowScope'
+    | 'respText'
+    | 'conclusion'
+    | (string & {})
+
+/** 产品字段筛选键的前缀（与表格列同前缀，见 mine.vue 的 GOODS_KEY_PREFIX）：`goods.<字段名>` */
+export const GOODS_FILTER_PREFIX = 'goods.'
+
+/** 从产品字段筛选键里取字段名；非产品键返回 undefined */
+export function goodsFieldOf (key: string): string | undefined {
+  return key.startsWith(GOODS_FILTER_PREFIX) ? key.slice(GOODS_FILTER_PREFIX.length) : undefined
+}
 
 export interface SelectFilterDef {
   key: SelectFilterKey
@@ -118,21 +153,42 @@ export interface SelectFilterDef {
 }
 
 /**
- * 下拉筛选定义表：**控件长什么样、按哪个字段取值**都写在这里，页面只负责 `v-for` 渲染。
- * 以后再加一个筛选条件是"加一行"的事，不用同时改模板与过滤逻辑
- * （与 setDatas / workStream 的 SELECT_CONFIGS 同一套思路）。
+ * 下拉筛选定义表：**基础维度**写死在这里，页面只负责 `v-for` 渲染。
+ * 现为：状态 / 时效档 / SKU / 主MODEL / 部门 / 审批人 / 平台 / 流转范围 / 责任划分 / 审批结论。
+ * 「主MODEL」是核对呆滞单最常用的那一维（同一个型号的单一眼聚在一起）。
  *
- * 现为：状态 / 主MODEL / 部门 / 审批人 / 平台。
- * 「主MODEL」是核对呆滞单最常用的那一维（同一个型号的单一眼聚在一起）；
- * 原先的「一级品类」已按需求去掉，关键字搜索也不再覆盖它（见 SEARCH_FIELDS）。
+ * **产品字段**（销售状态、一级品类等 70 列）不在这里 —— 它们以 `goods.<字段名>` 动态键
+ * 参与筛选（见 goodsFilterDefs / filterValueOf / filterOptions 的 goods. 分支），
+ * 齿轮菜单按「基础维度 + 产品字段」两组渲染（见 ApprovalFilterBar）。
  */
 export const SELECT_FILTERS: readonly SelectFilterDef[] = [
   { key: 'statusText', label: '状态' },
+  // 时效档（正常 / 超时 / 滞留）：管理员按"压了多久"挑单，最常用的那一维
+  { key: 'progressText', label: '时效档' },
+  { key: 'sku', label: 'SKU' },
   { key: '主MODEL', label: '主MODEL' },
   { key: '部门', label: '部门' },
   { key: 'approver', label: '审批人' },
   { key: '平台', label: '平台' },
+  // 流转范围（内部 / 外部流转）：来源标识 chip 的筛选形态
+  { key: 'flowScope', label: '流转范围' },
+  // 责任划分（"运营承担40%，开发承担60%"这类摊责句子，页面层回填）
+  { key: 'respText', label: '责任划分' },
+  // 审批结论（通过 / 驳回 / 待定…，只对走完流程的单有意义）
+  { key: 'conclusion', label: '审批结论' },
 ]
+
+/**
+ * 产品字段的筛选定义：从唯一清单（utils/productFields）派生，排除图片列（缩略图没法当
+ * 下拉值）。key 是 `goods.<字段名>`（与行数据 goods 的键同形，筛选直接按它取值）。
+ * 齿轮菜单的产品分组按它渲染；不筛选的产品字段不用先勾列显隐 —— 两个偏好互相独立。
+ */
+export function goodsFilterDefs (): SelectFilterDef[] {
+  return PRODUCT_FIELDS.filter(f => f.key !== '图片链接').map(f => ({
+    key: GOODS_FILTER_PREFIX + f.key,
+    label: f.title,
+  }))
+}
 
 export interface ApprovalFilters {
   search: string
@@ -147,15 +203,19 @@ export function createApprovalFilters (): ApprovalFilters {
     search: '',
     selects: {
       statusText: null,
+      progressText: null,
+      sku: null,
       主MODEL: null,
       部门: null,
       approver: null,
       平台: null,
+      flowScope: null,
+      respText: null,
+      conclusion: null,
     },
     dateRange: [],
   }
 }
-
 /**
  * 清空筛选（**就地**重置）。
  * 就地而不是换一个新对象：页面里 v-model 绑的是同一个 reactive 对象，换对象会断开绑定。
@@ -221,9 +281,28 @@ export function filtersEqual (a: ApprovalFilters, b: ApprovalFilters): boolean {
   return a.dateRange.map(d => isoDay(d)).join('~') === b.dateRange.map(d => isoDay(d)).join('~')
 }
 
-/** 该行在某个下拉筛选下的可比较文本（状态是特例：要比的是**展示文案**，不是数字） */
+/** 流转范围的展示文案（与 FlowScopeChip 同一口径）：筛选选项与比较都比文案 */
+export const FLOW_SCOPE_TEXT: Record<string, string> = {
+  internal: '内部流转',
+  external: '外部流转',
+}
+
+/** 该行在某个下拉筛选下的可比较文本（状态比文案不算数字；流转范围也映射成展示文案） */
 export function filterValueOf (row: FilterableRow, key: SelectFilterKey): string {
-  return key === 'statusText' ? String(row.statusText ?? '') : String(row[key] ?? '')
+  if (key === 'statusText') {
+    return String(row.statusText ?? '')
+  }
+  if (key === 'flowScope') {
+    return (row.flowScope && FLOW_SCOPE_TEXT[row.flowScope]) || ''
+  }
+  // 产品字段：行上的 goods 快照（键 = `goods.<字段名>` 去前缀），没关联产品/没值是 ''（不进选项）
+  const field = goodsFieldOf(key)
+  if (field !== undefined) {
+    const v = row.goods?.[field]
+    return v === undefined || v === null ? '' : String(v)
+  }
+  // 剩余都是基础维度（row 的固有键）：比记录时不知道具体键名，运行时从行对象上取
+  return String((row as unknown as Record<string, unknown>)[key] ?? '')
 }
 
 /**
@@ -236,6 +315,27 @@ export function filterValueOf (row: FilterableRow, key: SelectFilterKey): string
  *  3. 用**全部**行推导，而不是用过滤后的行 —— 否则选了「部门=A」之后别的部门选项就消失了，
  *     用户没法改选。这是筛选器最常见的实现错误。
  */
+/**
+ * 按给定文案顺序排序；不在顺序表里的值排到后面、彼此按拼音排。
+ * （状态与时效档都是"固定档位"，选项顺序不能随数据顺序漂。）
+ */
+function byFixedOrder (order: readonly string[]) {
+  return (a: string, b: string): number => {
+    const ia = order.indexOf(a)
+    const ib = order.indexOf(b)
+    if (ia !== -1 || ib !== -1) {
+      if (ia === -1) {
+        return 1
+      }
+      if (ib === -1) {
+        return -1
+      }
+      return ia - ib
+    }
+    return a.localeCompare(b, 'zh-Hans-CN')
+  }
+}
+
 export function filterOptions (rows: FilterableRow[], key: SelectFilterKey): string[] {
   const seen = new Set<string>()
   for (const row of rows) {
@@ -245,9 +345,13 @@ export function filterOptions (rows: FilterableRow[], key: SelectFilterKey): str
     }
   }
   const list = [...seen]
-  return key === 'statusText'
-    ? list.sort((a, b) => APPROVAL_STAGE_ORDER.indexOf(a) - APPROVAL_STAGE_ORDER.indexOf(b))
-    : list.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
+  if (key === 'statusText') {
+    return list.sort(byFixedOrder(APPROVAL_STAGE_ORDER))
+  }
+  if (key === 'progressText') {
+    return list.sort(byFixedOrder(APPROVAL_PROGRESS_ORDER))
+  }
+  return list.sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'))
 }
 
 /**

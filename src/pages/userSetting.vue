@@ -19,7 +19,10 @@
       <v-sheet class="overflow-hidden mb-4 card-border p-4">
         <template v-for="(item, i) in basicListItems" :key="item.key">
           <div class="setting-row">
-            <div class="setting-row-label">{{ item.title }}</div>
+            <div class="setting-row-label">
+              <v-icon class="mr-1" :icon="item.icon" size="15" />
+              {{ item.title }}
+            </div>
 
             <div class="setting-row-value">
               <template v-if="item.key === 'avatar_url'">
@@ -137,7 +140,10 @@
       <v-sheet class="overflow-hidden mb-8 card-border p-4">
         <template v-for="(item, i) in appListItems" :key="item.key">
           <div class="setting-row">
-            <div class="setting-row-label">{{ item.title }}</div>
+            <div class="setting-row-label">
+              <v-icon class="mr-1" :icon="item.icon" size="15" />
+              {{ item.title }}
+            </div>
 
             <div class="setting-row-value">{{ appInfoText(item.key) }}</div>
 
@@ -224,31 +230,37 @@
     {
       title: '企业',
       key: 'company_name',
+      icon: 'mdi-domain',
       editable: false,
     },
     {
       title: '姓名',
       key: 'name',
+      icon: 'mdi-account-outline',
       editable: false,
     },
     {
       title: '头像',
       key: 'avatar_url',
+      icon: 'mdi-image-outline',
       editable: false,
     },
     {
       title: '邮箱',
       key: 'email',
+      icon: 'mdi-email-outline',
       editable: true,
     },
     {
       title: '部门',
       key: 'department',
+      icon: 'mdi-sitemap-outline',
       editable: false,
     },
     {
       title: '角色',
       key: 'role',
+      icon: 'mdi-shield-account-outline',
       editable: false,
     },
   ]
@@ -257,10 +269,12 @@
     {
       title: '版本号',
       key: 'version',
+      icon: 'mdi-tag-outline',
     },
     {
       title: '问题反馈',
       key: 'contact',
+      icon: 'mdi-comment-question-outline',
     },
   ]
 

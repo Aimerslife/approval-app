@@ -257,8 +257,11 @@
   import { PB_ADMIN_URL } from '@/pocketbase'
   import { useAppStore } from '@/stores/app'
   import { usePendingStore } from '@/stores/pending'
+  import { useRouteAccessStore } from '@/stores/routeAccess'
   import { useUserStore } from '@/stores/user'
   import { canAccess, canAct, entryPath, normalizeRole } from '@/utils/permissions'
+  // routeAccessVersion：覆盖表是模块级 Map（computed 追踪不到），菜单 computed 读这个版本号才有响应性
+  import { resetRouteAccessOverrides, routeAccessVersion } from '@/utils/routeAccess'
 
   // 主题跟随 createVuetify 的 light/dark 主题，并记住用户上次的选择
   const theme = useTheme()
@@ -268,6 +271,7 @@
   }
   const appStore = useAppStore()
   const userStore = useUserStore()
+  const routeAccess = useRouteAccessStore()
   const menu = ref(false)
   userStore.init()
   // 再从服务端拉一次最新记录覆盖 cookie 快照。
@@ -316,15 +320,19 @@
    * 侧边栏菜单：**按角色过滤后分组**。
    * 用的是与路由守卫同一张表（utils/permissions.ts），所以"能看见的"与"进得去的"必然一致。
    */
-  const links = computed(() => navGroups
-    .map(group => ({
-      title: group.title,
-      items: group.paths.flatMap(path => {
-        const item = allLinks.find(link => link.to === path)
-        return item && canAccess(userStore.appRole, item.to) ? [item] : []
-      }),
-    }))
-    .filter(group => group.items.length > 0))
+  const links = computed(() => {
+    // 覆盖表版本号：注册新授权时菜单跟着重算（Map 本身无响应性，见 utils/routeAccess）
+    void routeAccessVersion.value
+    return navGroups
+      .map(group => ({
+        title: group.title,
+        items: group.paths.flatMap(path => {
+          const item = allLinks.find(link => link.to === path)
+          return item && canAccess(userStore.appRole, item.to) ? [item] : []
+        }),
+      }))
+      .filter(group => group.items.length > 0)
+  })
   const drawer = computed(() => !isEditorFullscreen.value && drawerSet.value)
   const icons = [
     'mdi-vuetify',
@@ -365,6 +373,19 @@
   const route = useRoute()
   const isPublic = computed(() => route.meta.public === true)
   const pending = usePendingStore()
+  /*
+   * 角色页面授权（「规则设置 → 权限设置」勾选）：
+   * 登录后拉覆盖表注册进 canAccess（未登录读不到 PB 表，401 静默回落静态权限表）。
+   * 登出时清掉覆盖——下一个人登录前，判定必须回到与登录态无关的静态口径，
+   * 否则残留的上一个人授权会泄漏进守卫。
+   */
+  watch(() => userStore.isLoggedIn, logged => {
+    if (logged) {
+      void routeAccess.ensure().then(() => recheckCurrentRouteAccess())
+    } else {
+      resetRouteAccessOverrides()
+    }
+  }, { immediate: true })
   watch(() => userStore.isLoggedIn, logged => {
     if (logged) {
       void pending.refresh()
@@ -380,6 +401,19 @@
       pending.stop()
     }
   }, { immediate: true })
+
+  /**
+   * 授权覆盖表加载完成后的重查：加载**前**守卫按静态表放行了当前页，
+   * 若覆盖口径下进不去（管理员收掉了该页），把人送去入口页并全局提示。
+   */
+  function recheckCurrentRouteAccess () {
+    const role = normalizeRole(userStore.appRole)
+    if (canAccess(role, route.path)) {
+      return
+    }
+    void router.replace(entryPath(role))
+    appStore.notify('页面权限已更新，已跳转到你的工作台')
+  }
 
   watch(() => route.path, () => {
     if (userStore.isLoggedIn) {

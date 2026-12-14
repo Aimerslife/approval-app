@@ -108,12 +108,32 @@
             variant="outlined"
           />
         </div>
+
+        <div>
+          <div class="field-title mb-2">手动催办冷却</div>
+
+          <v-select
+            v-model="draft.nudgeCooldownHours"
+            density="compact"
+            hide-details
+            :items="nudgeCooldownOptions"
+            :menu-props="{ contentClass: 'filter-menu' }"
+            single-line
+            style="max-width: 170px"
+            variant="outlined"
+          />
+        </div>
       </div>
 
       <!-- 一句话把"超时后会怎么推"讲清楚：三个字段（频率 / 阈值 / 间隔）单看都不直观 -->
-      <div class="d-flex align-center ga-2 px-5 pb-3 text-[11px] text-medium-emphasis">
+      <div class="d-flex flex-wrap align-center ga-2 px-5 pb-3 text-[11px] text-medium-emphasis">
         <v-icon size="14">mdi-timeline-clock-outline</v-icon>
         <span>当前口径：{{ cadenceText }}</span>
+
+        <span class="d-inline-flex align-center ga-1">
+          <v-icon size="14">mdi-bell-ring-outline</v-icon>
+          {{ nudgeCooldownHint }}
+        </span>
       </div>
     </v-sheet>
 
@@ -501,6 +521,10 @@
   import {
     DEFAULT_PUSH_RULES,
     normalizePerson,
+    NUDGE_COOLDOWN_MAX,
+    NUDGE_COOLDOWN_MIN,
+    NUDGE_COOLDOWN_OPTIONS,
+    nudgeCooldownText,
     personKeyOf,
     PUSH_FREQUENCY_OPTIONS,
     PUSH_INTERVAL_MAX,
@@ -570,6 +594,23 @@
 
   /** 「超时后会怎么推」的一句话（口径在 utils/pushRules，页面不自己拼字符串） */
   const cadenceText = computed(() => pushCadenceText(draft.value))
+
+  /**
+   * 手动催办冷却的下拉项：与 intervalOptions 同一套做法 —— 常用档位 + **当前值**
+   * （老记录 / 手工改过的值不在档位里时，v-select 不能显示空白）。
+   */
+  const nudgeCooldownOptions = computed(() => {
+    const current = Number(draft.value.nudgeCooldownHours)
+    const values = NUDGE_COOLDOWN_OPTIONS.map(o => o.value)
+    if (Number.isFinite(current) && current >= NUDGE_COOLDOWN_MIN && !values.includes(current)) {
+      const at = values.findIndex(v => v > current)
+      values.splice(at === -1 ? values.length : at, 0, current)
+    }
+    return values.map(v => ({ value: v, title: `${v} 小时` }))
+  })
+
+  /** 冷却说明（口径在 utils/pushRules；强调"失败不占冷却"，免得用户以为失败后要等 4 小时） */
+  const nudgeCooldownHint = computed(() => nudgeCooldownText(draft.value))
 
   /** 读规则：读失败回落默认规则（集合还没建时页面也要能打开），所以这里不需要 try/catch */
   async function reload () {
@@ -657,6 +698,11 @@
     const interval = Number(draft.value.intervalHours)
     if (!Number.isFinite(interval) || interval < PUSH_INTERVAL_MIN || interval > PUSH_INTERVAL_MAX) {
       return `推送间隔要填 ${PUSH_INTERVAL_MIN}~${PUSH_INTERVAL_MAX} 之间的整数小时`
+    }
+    // 手动催办冷却同理：0 / 负数会让每次点催办都发，超过三天则等于发不出去
+    const nudge = Number(draft.value.nudgeCooldownHours)
+    if (!Number.isFinite(nudge) || nudge < NUDGE_COOLDOWN_MIN || nudge > NUDGE_COOLDOWN_MAX) {
+      return `手动催办冷却要填 ${NUDGE_COOLDOWN_MIN}~${NUDGE_COOLDOWN_MAX} 之间的整数小时`
     }
     if (draft.value.receiverMode !== 'approver' && draft.value.receivers.length === 0) {
       return '推送人员选了「指定人员」，但一个人都还没加'

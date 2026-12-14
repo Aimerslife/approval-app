@@ -75,20 +75,33 @@
           <div class="d-flex align-center justify-space-between px-3 pt-2">
             <span class="text-[14px] font-bold">所有审批单</span>
 
-            <span class="text-app-body text-medium-emphasis">
-              全部审批单（含仍在流转的）· 共 {{ tabCounts.history }} 张
-            </span>
+            <div class="d-flex align-center ga-2">
+              <span class="text-app-body text-medium-emphasis">
+                全部审批单（含仍在流转的）· 共 {{ tabCounts.history }} 张
+              </span>
+              <!-- 列设置（对齐任务页/数据页）：开关控制「所有审批单」展示哪些列，改动自动保存 -->
+              <v-icon-btn size="small" title="列设置" variant="text" @click="settingsOpen = true">
+                <v-icon size="18">mdi-cog-outline</v-icon>
+              </v-icon-btn>
+            </div>
           </div>
 
+          <!--
+            动态筛选：下拉维度由用户勾选（齿轮菜单，见 ApprovalFilterBar 的 configurable），
+            默认常用 6 个（SKU / 流转范围按需勾）；偏好存 localStorage，与列设置同一套节奏。
+            「最后办理人」是 approver 字段的本表叫法；时效档对已办结单恒为 '—'，选项自然为空、不会误筛。
+          -->
           <ApprovalFilterBar
+            configurable
             :dirty="historyDirty"
             :filters="historyFilters"
             :options="historyOptions"
-            :select-keys="['statusText', 'approver', '主MODEL']"
             :select-labels="{ approver: '最后办理人' }"
+            :visible-keys="historyFilterFieldKeys"
             @apply="applyHistoryFilters"
             @patch="patchHistoryFilters"
             @reset="resetHistoryFilters"
+            @update:visible-keys="setHistoryFilterFieldKeys"
           />
 
           <v-divider />
@@ -107,7 +120,6 @@
             :items-per-page="historyPerPage"
             :loading="tabLoading"
             striped="odd"
-            @click:row="handleRowClick"
           >
             <template #item.order_no="{ item }">
               <span class="d-inline-flex align-center ga-1">
@@ -117,8 +129,70 @@
               </span>
             </template>
 
+            <!--
+              表头钉住：hover 表头出现钉子图标（已钉的列恒显且高亮），点击后该列及**左侧所有列**
+              横向滚动时钉住不动（Excel 冻结窗格语义 —— 钉住的必然是一段前缀）。
+              覆盖表头内容插槽而不是替整个 th 换皮：sticky 定位 / 列宽 / 点击排序都还是 Vuetify 原生的，
+              只有内容自己画 —— 排序箭头用原生类名补上（沿用框架的 hover 显隐 CSS）。
+              右缘把手：拖拽调列宽（原始 160，可拖到 56..400，实时生效松手落盘），双击回原始宽。
+            -->
+            <template
+              v-for="col in historyHeaders"
+              :key="`h-${col.key}`"
+              #[`header.${col.key}`]="{ column, getSortIcon }"
+            >
+              <div class="mine-th" :class="{ 'mine-th--pinned': isPinned(String(column.key)) }">
+                <span class="mine-th__title">{{ column.title }}</span>
+
+                <v-icon
+                  v-if="column.sortable"
+                  class="v-data-table-header__sort-icon"
+                  :icon="getSortIcon(column)"
+                  size="16"
+                />
+
+                <button
+                  v-if="canPin(String(column.key))"
+                  class="mine-th__pin"
+                  :title="isPinned(String(column.key)) ? '取消钉住' : '钉住：该列及左侧列横向滚动时不动'"
+                  type="button"
+                  @click.stop="togglePin(String(column.key))"
+                >
+                  <v-icon :icon="isPinned(String(column.key)) ? 'mdi-pin' : 'mdi-pin-outline'" size="14" />
+                </button>
+              </div>
+
+              <button
+                class="mine-th__resize"
+                :class="{ 'mine-th__resize--active': resizingKey === String(column.key) }"
+                title="拖拽调整列宽 · 双击恢复默认"
+                type="button"
+                @click.stop
+                @dblclick.stop="resetColumnWidth(String(column.key))"
+                @pointerdown.stop="startColumnResize($event, String(column.key))"
+              />
+            </template>
+
             <template #item.status="{ item }">
               <v-chip :color="item.statusColor" label size="x-small">{{ item.statusText }}</v-chip>
+            </template>
+            <!--
+              产品数据动态列（数据页关联过来的字段，列集由列设置驱动，见 goodsHeaders）：
+              图片列出缩略图（hover 浮大图，与单据判定页同款 HoverImage）；
+              其余列出文本（数字走千分位，空值 '—'），悬浮 title 看全值。
+            -->
+            <template
+              v-for="col in goodsHeaders"
+              :key="col.key"
+              #[`item.${col.key}`]="{ value }"
+            >
+              <HoverImage
+                v-if="col.key === GOODS_IMAGE_COL_KEY"
+                :size="36"
+                :src="value ? String(value) : null"
+              />
+
+              <span v-else class="goods-cell" :title="goodsTextOf(value)">{{ goodsTextOf(value) }}</span>
             </template>
             <!-- 责任划分：本单原因对应的各部门摊责（「运营承担40%，开发承担60%」；没配规则时空） -->
             <template #item.respText="{ item }">
@@ -134,6 +208,20 @@
             </template>
 
             <template #item.actions="{ item }">
+              <!--
+                审批：未办结的单直达办理弹窗（弹窗里时间线 / 办理栏齐全，见 ApprovalHandleDialog）；
+                已办结的单没有"我这一环"可办，置灰。原「点行开右栏」交互已移除 —— 点行只选行，办理走弹窗。
+              -->
+              <v-btn
+                color="success"
+                :disabled="item.status !== 0"
+                size="small"
+                variant="text"
+                @click.stop="openHandleDialog(item)"
+              >
+                审批
+              </v-btn>
+
               <v-btn color="primary" variant="text" @click.stop="goApproval(item)">
                 <span class="text-app-head">查看</span>
               </v-btn>
@@ -289,11 +377,48 @@
       </div>
 
     </div>
+
+    <!--
+      审批办理（操作列「审批」按钮打开）：直接用 HandleDock 的**弹窗形态**（mode="dialog"，与
+      首页抽屉同一份）—— 弹窗壳、标题（办理 + 第 x/y 个动作 + 单号 chip）、责任划分、轮询接收、
+      办理表单全是组件原生内容，页面不再自建外壳。宿主条（含「办理」触发按钮 / 抄送转办 / 驳回）
+      对本入口多余，用 .mine-dock-host 隐藏；打开走受控 open()（defineExpose）。
+    -->
+    <div class="mine-dock-host">
+      <HandleDock
+        ref="handleDialogDock"
+        :chain="handleDialogChain"
+        :current-step="handleDialogCurrentStep"
+        :groups="handleDialogStepGroups"
+        mode="dialog"
+        :option-items="handleDialogOptionItems"
+        :order="handleDialogSourceOrder"
+        :receiver-team="handleDialogReceiverTeam"
+        :remaining-qty="handleDialogRemainingQty"
+        :result-options="handleDialogResultOptions"
+        :stock-amount="handleDialogStockAmount"
+        :stock-qty="handleDialogStockQty"
+        @submit="onHandleDialogSubmit"
+      />
+    </div>
+
+    <!-- 列设置弹窗（公共组件，显隐开关模式）：控制「所有审批单」表格展示哪些列（含数据页关联的产品字段） -->
+    <ColumnSettingsDialog
+      v-model:open="settingsOpen"
+      :is-forced-hidden="() => false"
+      :is-visible="isColumnShown"
+      :locked-keys="LOCKED_COLUMN_KEYS"
+      :ordered-fields="settingsOrderedFields"
+      :reset="resetColumnSettings"
+      :toggle-visible="toggleVisible"
+      :total-count="settingsOrderedFields.length"
+      :visible-count="visibleColumnCount"
+    />
+
   </div>
 </template>
 
 <script setup lang="ts">
-  import type { IndependentSubmitPayload } from '@/composables/useNodeSubmit'
   import type { ApprovalOrder, NodeSubmitPayload } from '@/types/approval'
   // 按档取数：判据在服务端（见 utils/… 与 server/mineOrders.ts），这里只负责调度与渲染
   import { type DeleteOrderSummary, fetchMineOrders } from '@/api/api'
@@ -301,15 +426,21 @@
   import ApprovalDetailView from '@/components/approval/ApprovalDetailView.vue'
   // 订单号旁的「内部 / 外部流转」标识（可见范围与判定口径见组件与 utils/approvalRuntime）
   import FlowScopeChip from '@/components/approval/FlowScopeChip.vue'
+  // 办理面板（弹窗内**只放办理**，详情改到「查看」页/审批页）：与右栏详情里的办理栏同一份组件
+  import HandleDock from '@/components/approval/HandleDock.vue'
   // 筛选条（搜索 / 下拉 / 日期 / 确认 / 重置）：与首页两张表共用同一个组件
   import ApprovalFilterBar from '@/components/ApprovalFilterBar.vue'
+  // 列设置弹窗（公共组件，显隐开关模式）：与任务页/数据页共用同一个
+  import ColumnSettingsDialog from '@/components/ColumnSettingsDialog.vue'
   // 操作栏的「删除审批单」：按钮内置权限判断与确认框（与 home.vue 共用同一个组件）
   import DeleteOrderButton from '@/components/DeleteOrderButton.vue'
+  // 产品图片列的缩略图（hover 浮大图）：与单据判定页表格同一份实现
+  import HoverImage from '@/components/HoverImage.vue'
   import { useApprovalSelect } from '@/composables/useApprovalSelect'
   // 头像地址的逐级降级（代理 → 原地址 → 首字）：与时间线同一份实现
   import { useAvatarSrc } from '@/composables/useAvatarSrc'
   // 环节办理的落库逻辑与审批页共用同一份（原先这里只关弹窗+跳页，用户填的内容被丢弃）
-  import { useIndependentSubmit, useNodeSubmit } from '@/composables/useNodeSubmit'
+  import { useNodeSubmit } from '@/composables/useNodeSubmit'
   import { useAppStore } from '@/stores/app'
   // 头像目录：单据快照里不存成员头像，展示时按 open_id / email 现查（见该 store 的文件头）
   import { useAvatarDirectory } from '@/stores/avatarDirectory'
@@ -317,7 +448,11 @@
   import { useResponsibilityStore } from '@/stores/responsibility'
   // 登录者（审批链成员的形状）：三档"我的单"都拿它跟链上成员比（见 orderPendingOn / orderCcTo）
   import { useUserStore } from '@/stores/user'
-  import { APPROVAL_STATUS } from '@/types/approval'
+  import {
+    APPROVAL_STATUS,
+    collectStepOptionItems,
+    receivedQuantities,
+  } from '@/types/approval'
   /*
    * 展示状态（未审批 / 审批中 / 待定 / 通过 / 驳回）与首页表格共用同一份派生口径；
    * 筛选（选项推导 / 应用条件 / 等价比较）也共用同一份 —— 表格板块的筛选条走的就是这些。
@@ -332,6 +467,7 @@
     filterOptions,
     type FilterPatch,
     filtersEqual,
+    goodsFilterDefs,
     isoDay,
     resetApprovalFilters,
     SELECT_FILTERS,
@@ -339,7 +475,7 @@
     toCellText,
   } from '@/utils/approvalFilters'
   // 条件求值上下文（建单快照优先）：业务字段取快照值，与流程引擎同源
-  import { flowContextOfOrder } from '@/utils/approvalFlow'
+  import { flowContextOfOrder, receiverTeamOf } from '@/utils/approvalFlow'
   /*
    * 「进度」列（正常 / 超时 / 滞留）：判据是"这一环等了几个工作日小时"。
    * 纯函数模块 —— 阈值的来源（提醒设置里的超时阈值）由本页读出来后传进去，见下方 pushRules。
@@ -352,6 +488,7 @@
   } from '@/utils/approvalProgress'
   import {
     flowScopeOf,
+    groupApproverSteps,
     lastHandledOf,
     mainOf,
     runtimeOf,
@@ -359,6 +496,10 @@
   } from '@/utils/approvalRuntime'
   // PB 的 bi_rows 记录（含 data 快照）→ 界面用的中文 key 产品对象
   import { toProductView } from '@/utils/biRowFields'
+  // 千分位（产品数字列）：与数据页/单据判定页同一份实现
+  import { formatNumber } from '@/utils/number'
+  // 产品字段唯一清单（数据页/单据判定页同源）：「所有审批单」的产品列按它渲染
+  import { PRODUCT_FIELDS } from '@/utils/productFields'
   // 推送规则（只为了拿「超时阈值」）：与提醒设置、超时跑批同源，读不到就用默认规则
   import { DEFAULT_PUSH_RULES, type PushRules } from '@/utils/pushRules'
   import { loadPushRules } from '@/utils/pushRulesStore'
@@ -395,10 +536,20 @@
     /** 展示状态：文案 + 颜色（同上，取值的文字表达） */
     statusText: string
     statusColor: string
-    /** 以下三项来自关联产品；没关联数据（或调用方未登录）时是 '—' */
+    /** 以下两项来自关联产品；没关联数据（或调用方未登录）时是 '—'（卡片上仍要展示） */
     sku: string
     主MODEL: string
+    /**
+     * 关联产品快照里的「部门」——**筛选下拉**用（FilterableRow 要求，见 utils/approvalFilters）；
+     * 表格列已并入产品动态列（goods.部门），这里只为筛选存在。
+     */
     部门: string
+    /**
+     * 关联产品的快照（建单时的 expand.relation 过 toProductView 归一）。
+     * 只收 PRODUCT_FIELDS 里**非空**的字段（没关联 / 没值的不出现，单元格显示 '—'）；
+     * 列集 / 显隐由列设置（goodsHeaders）在展示侧判定，行数据不做裁剪。
+     */
+    goods: Record<string, unknown>
     /** 当前待办环节的审批人；流程已走完则显示最后一个环节的审批人 */
     approver: string
     duration: string
@@ -410,7 +561,7 @@
     /**
      * 建单快照里的「平台」。
      *
-     * 本页不显示这一列，但**必须有**：表格板块的筛选走的是共享实现
+     * **必须有**：表格板块的筛选走的是共享实现
      * （utils/approvalFilters 的 applyApprovalFilters），而它要求行满足 FilterableRow ——
      * 少了这个字段，整行只能在类型上退化，模板里连 item.statusColor 都取不到。
      */
@@ -424,6 +575,11 @@
     processColor: string
     /** 进度单元格的悬浮说明（等了多久、对着哪个阈值、会不会发提醒） */
     processDetail: string
+    /**
+     * 本环节时效档文案（正常 / 超时 / 滞留；已办结为 '—'）——「时效档」筛选契约用
+     * （FilterableRow.progressText，与 home.vue decorateRow 同口径，见 utils/approvalFilters）。
+     */
+    progressText: string
     /** 卡片标题：产品名称 → 主MODEL → 单号（卡片上最醒目的那一行） */
     title: string
     /** 卡片上那个人（当前审批人 / 最后办理人）的部门 */
@@ -492,6 +648,16 @@
     const processMeta = APPROVAL_PROGRESS_META[processStage]
     const productName = String(p['产品名称'] ?? '').trim()
     const model = String(p['主MODEL'] ?? '—')
+    /*
+     * 产品数据快照（列设置里可勾选展示的字段来源）：只收 PRODUCT_FIELDS 清单里**非空**的
+     * 字段 —— 没关联产品 / 关联行没值的不出现在 goods 里（单元格显示 '—'），
+     * 与单据判定页的行对象同一套做法（不在行数据里做列集裁剪，判定都在展示侧）。
+     */
+    const goods: Record<string, unknown> = {}
+    for (const f of PRODUCT_FIELDS) {
+      const val = p[f.key]
+      if (val !== undefined && val !== null && String(val).trim() !== '') goods[f.key] = val
+    }
     return {
       id: order.id,
       order_no: order.order_no ?? order.id,
@@ -502,6 +668,7 @@
       sku: String(p.SKU ?? p['库存SKU'] ?? '—'),
       主MODEL: model,
       部门: String(p['部门'] ?? '—'),
+      goods,
       approver: owner?.name ?? '—',
       duration: formatTimeDiff(order.created, finishedAt ?? null),
       created: order.created ?? '',
@@ -509,6 +676,9 @@
       conclusionDetail,
       // 本页不显示这一列，但筛选要求行满足 FilterableRow（见接口里的说明）
       平台: toCellText(ctx['平台']),
+      // 筛选契约（FilterableRow.progressText，与 home.vue decorateRow 同口径）：
+      // 本环节时效档文案（正常 / 超时 / 滞留），**已办结的单是 '—'**（办结单没有"等待"一说）
+      progressText: finished ? '—' : processMeta.text,
       processStage,
       processText: processMeta.text,
       processColor: processMeta.color,
@@ -780,8 +950,8 @@
     return tabOrders[tab.value].find(o => o.id === id) ?? null
   })
 
-  /** 表格模式（所有审批单）必须有选中才显示右栏；卡片模式常驻（没有选中时显示空态） */
-  const showDetail = computed(() => tab.value !== 'history' || !!selectedNode.value)
+  /** 表格模式（所有审批单）不再开右栏（办理走弹窗）；卡片模式常驻（没有选中时显示空态） */
+  const showDetail = computed(() => tab.value !== 'history')
 
   const selectedIndex = computed(() =>
     selectedNode.value ? activeRows.value.findIndex(r => r.id === selectedNode.value?.id) : -1,
@@ -821,14 +991,111 @@
     }
   }
 
-  /** 表格（所有审批单）点行：打开右栏（表格仍然在左边） */
-  function handleRowClick (_event: Event, { item }: { item: ApprovalRow }) {
-    selectedNode.value = item
-  }
+  /*
+   * 表格（所有审批单）的行点击已移除：办理走操作列的「审批」弹窗，
+   * 不再打开右栏 —— 该板块右栏因此不会出现（showDetail 对 history 恒 false）。
+   */
 
   function goApproval (row?: ApprovalRow | null) {
     const no = row?.order_no ?? selectedNode.value?.order_no
     router.push({ path: '/approvalPage', query: no ? { order_no: no } : {} })
+  }
+
+  /* ==================== 操作列「审批」→ HandleDock 办理弹窗 ==================== */
+
+  /** 正在办理的单 id（订单据从当前表格行里现查，刷新都拿的是最新快照） */
+  const handleDialogId = ref<string | null>(null)
+
+  /** 弹窗里的单据：从「所有审批单」已筛行里按 id 现查（行对象随刷新整体替换，永远最新） */
+  const handleDialogOrder = computed(() =>
+    handleDialogId.value
+      ? historyFilteredRows.value.find(r => r.id === handleDialogId.value) ?? null
+      : null,
+  )
+
+  /** 弹窗单据对应的原始单据（办理面板的 props 全部由它派生） */
+  const handleDialogSourceOrder = computed(() => {
+    const row = handleDialogOrder.value
+    return row ? tabOrders.history.find(o => o.id === row.id) ?? null : null
+  })
+
+  /**
+   * 操作列「审批」：按行打开 HandleDock 的办理弹窗（受控 open，见 HandleDock 的 defineExpose）。
+   * 单据已办结（status ≠ 0）或链上没有待办环时没有"我这一环"可办 —— 不弹窗，如实提示。
+   */
+  const handleDialogDock = ref<{ open: () => void } | null>(null)
+  function openHandleDialog (row: ApprovalRow) {
+    const source = tabOrders.history.find(o => o.id === row.id)
+    const pending = source ? runtimeOf(source).currentStep : -1
+    if (row.status !== 0 || pending < 0) {
+      appStore.notify('该单没有可办理的环节', 'warning')
+      return
+    }
+    handleDialogId.value = row.id
+    void nextTick(() => {
+      handleDialogDock.value?.open()
+    })
+  }
+
+  /*
+   * 办理弹窗所需的派生 props：口径与 ApprovalDetailView 完全一致（同一份 runtimeOf /
+   * groupApproverSteps / collectStepOptionItems / receivedQuantities / receiverTeamOf）。
+   * 数据源是弹窗单据（handleDialogSourceOrder）—— 换单 / 回填后全部自动重算。
+   */
+  const handleDialogRuntime = computed(() =>
+    handleDialogSourceOrder.value ? runtimeOf(handleDialogSourceOrder.value) : null)
+  const handleDialogChain = computed(() => handleDialogRuntime.value?.chain ?? [])
+  const handleDialogCurrentStep = computed(() => handleDialogRuntime.value?.currentStep ?? -1)
+
+  /** 同一审批人连续办理的相邻环节合并成组（与时间线 / 办理按钮的分组同一口径） */
+  const handleDialogStepGroups = computed(() =>
+    groupApproverSteps(
+      handleDialogChain.value,
+      handleDialogRuntime.value?.stepIds ?? [],
+      handleDialogSourceOrder.value
+        ? stepStartTimesOf(handleDialogSourceOrder.value, handleDialogChain.value)
+        : [],
+    ))
+
+  /** 各环节可选的办理选项 / 结论（环节在 flow 里查不到时表单自带 通过/驳回 兜底） */
+  const handleDialogOptionItems = computed(() => {
+    const flow = handleDialogSourceOrder.value?.chain?.flow
+    return flow?.length ? collectStepOptionItems(flow) : {}
+  })
+  const handleDialogResultOptions = computed(() =>
+    Object.fromEntries(Object.entries(handleDialogOptionItems.value)
+      .map(([id, list]) => [id, list.map(o => o.result)])))
+
+  /** 接收数量的账：总库存数量 / 已接收 / 剩余（与流程引擎共用，见 receivedQuantities） */
+  const handleDialogQtyLedger = computed(() =>
+    receivedQuantities(
+      handleDialogSourceOrder.value?.chain?.decisions ?? [],
+      flowContextOfOrder(handleDialogSourceOrder.value),
+    ))
+  const handleDialogStockQty = computed(() =>
+    String(handleDialogQtyLedger.value.total
+      ?? toProductView(handleDialogSourceOrder.value?.expand?.relation)['总库存数量'] ?? ''))
+  const handleDialogRemainingQty = computed(() =>
+    (handleDialogQtyLedger.value.remaining === undefined ? '' : handleDialogQtyLedger.value.remaining))
+  const handleDialogStockAmount = computed(() =>
+    String(toProductView(handleDialogSourceOrder.value?.expand?.relation)['总库存金额'] ?? ''))
+  /** 本单所属团队（按快照里的「组别」反查团队表）：接收组别候选限定在它之内 */
+  const handleDialogReceiverTeam = computed(() =>
+    handleDialogSourceOrder.value ? receiverTeamOf(handleDialogSourceOrder.value) : '')
+
+  /**
+   * 弹窗提交的落库：与右栏同一套 useNodeSubmit，但 order 绑定**弹窗**的单据
+   * （handleDialogSourceOrder）—— 两个 useNodeSubmit 实例各跟各的 latest，互不串数据。
+   * 弹窗的开关全部由 HandleDock 原生管理（表单 finish → close），页面不插手。
+   */
+  const { submitNode: submitDialogNode } = useNodeSubmit({
+    order: handleDialogSourceOrder,
+    onMessage: (text, color) => appStore.notify(text, color),
+    onUpdated: onOrderUpdated,
+  })
+
+  function onHandleDialogSubmit (payload: NodeSubmitPayload) {
+    void submitDialogNode(payload)
   }
 
   /** 姓名首字：卡片头像没有图时用它（中文取第一个字，英文取首字母） */
@@ -876,10 +1143,79 @@
   /** 有条件改了还没确认（界面据此提示"点了才生效"） */
   const historyDirty = computed(() => !filtersEqual(historyFilters, historyApplied))
 
+  /* ==================== 动态筛选字段（勾选哪些字段出哪些下拉） ==================== */
+
+  /** 筛选字段偏好的 localStorage key（存勾选的 SelectFilterKey 列表） */
+  const FILTER_FIELDS_PREF_KEY = 'approval.mine.history.filterfields'
+
+  /**
+   * 默认勾选的筛选字段：日常最常用的 6 个。SKU / 流转范围默认不摆
+   * （字段值稀、用处窄），想要在齿轮菜单里勾上。
+   */
+  const DEFAULT_FILTER_FIELD_KEYS: readonly SelectFilterKey[] = [
+    'statusText',
+    'progressText',
+    '主MODEL',
+    'approver',
+    '部门',
+    '平台',
+  ]
+
+  /** 当前勾选的筛选字段（筛选条按它渲染下拉；持久化，跨会话记住） */
+  const historyFilterFieldKeys = ref<SelectFilterKey[]>(loadFilterFieldPrefs())
+
+  function loadFilterFieldPrefs (): SelectFilterKey[] {
+    try {
+      const raw = localStorage.getItem(FILTER_FIELDS_PREF_KEY)
+      if (!raw) return [...DEFAULT_FILTER_FIELD_KEYS]
+      const data = JSON.parse(raw) as unknown
+      if (!Array.isArray(data)) return [...DEFAULT_FILTER_FIELD_KEYS]
+      // 只收合法键：基础维度查固定清单，`goods.` 动态键查产品字段清单（BI 增删字段后废键自然失效）
+      const valid = new Set<string>([
+        ...SELECT_FILTERS.map(d => d.key),
+        ...goodsFilterDefs().map(d => d.key),
+      ])
+      const keys = data.filter((k): k is SelectFilterKey =>
+        typeof k === 'string' && valid.has(k),
+      )
+      return keys.length > 0 ? keys : [...DEFAULT_FILTER_FIELD_KEYS]
+    } catch {
+      return [...DEFAULT_FILTER_FIELD_KEYS]
+    }
+  }
+
+  /**
+   * 勾选变化（齿轮菜单回传）：落偏好。**生效条件同步收敛** ——
+   * 勾掉的字段若正带着筛选值，把该值清掉再生效，否则"看不见的下拉"仍在悄悄筛。
+   */
+  function setHistoryFilterFieldKeys (keys: SelectFilterKey[]) {
+    historyFilterFieldKeys.value = keys
+    try {
+      localStorage.setItem(FILTER_FIELDS_PREF_KEY, JSON.stringify(keys))
+    } catch (error) {
+      console.warn('[mine] 保存筛选字段设置失败:', error)
+    }
+    const known = new Set<string>([
+      ...SELECT_FILTERS.map(d => d.key),
+      ...goodsFilterDefs().map(d => d.key),
+    ])
+    for (const key of known) {
+      if (!keys.includes(key)) {
+        if (historyFilters.selects[key] !== null) historyFilters.selects[key] = null
+        if (historyApplied.selects[key] !== null) historyApplied.selects[key] = null
+      }
+    }
+  }
+
+  /** 下拉选项表：基础维度 + 勾选中的产品字段（选项都从全部行推导，不能筛后的 —— 见 filterOptions 注释） */
   const historyOptions = computed(() => {
-    const map = {} as Record<SelectFilterKey, string[]>
+    const map = {} as Record<string, string[]>
     for (const def of SELECT_FILTERS) {
       map[def.key] = filterOptions(historyRows.value, def.key)
+    }
+    for (const key of historyFilterFieldKeys.value) {
+      if (key in map) continue
+      map[key] = filterOptions(historyRows.value, key)
     }
     return map
   })
@@ -916,39 +1252,418 @@
    */
   const headers = ref([
     { title: '审批单号', key: 'order_no', align: 'start' },
-    { title: 'SKU', key: 'sku' },
-    { title: '主MODEL', key: '主MODEL' },
-    // 「部门」按需求整套去掉：列不显示、也不再有部门筛选下拉（仅在关键字搜索里还能命中它）
+    // SKU / 主MODEL / 产品名称 / 部门等**产品数据列**已并入「数据页关联字段」的动态列
+    // （见 goodsHeaders：列集由列设置驱动，与数据页同一份 PRODUCT_FIELDS 清单）。
     { title: '状态', key: 'status', align: 'center' },
     { title: '进度', key: 'process', align: 'center' },
     // 责任划分：本单原因对应的各部门摊责（句子形态，没配规则时空）
     { title: '责任划分', key: 'respText' },
+    { title: '平台', key: '平台' },
     { title: '创建时间', key: 'created' },
     { title: '审批时长', key: 'duration' },
     { title: '操作', key: 'actions', align: 'center', sortable: false },
   ] as const)
 
+  /*
+   * ==================== 列设置（显隐开关，与任务页/数据页同款交互） ====================
+   *
+   * 只管显隐、不管重排：本页表头是派生的（「最后办理人」「审批结论」按锚点列插入，
+   * 「进度」按 tab 剔除），允许拖重排会让插入逻辑失去锚点。
+   *
+   * 偏好存 localStorage（key 独立于任务页/数据页的 PB columnVisibility）——
+   * 两边列集合完全不同，混用同一个偏好会互相覆盖；列扩展时未知 key 自然失效，无需迁移。
+   */
+  const COLUMN_PREF_KEY = 'approval.mine.history.columns'
+
+  /** 基础列 + 派生列（「最后办理人」「审批结论」）的**全集**，列设置面板按它渲染 */
+  const allColumnFields: Array<{ key: string, title: string }> = [
+    { key: 'order_no', title: '审批单号' },
+    { key: 'approver', title: '最后办理人' },
+    { key: 'status', title: '状态' },
+    { key: 'conclusion', title: '审批结论' },
+    { key: '责任划分', title: '责任划分' },
+    { key: '平台', title: '平台' },
+    { key: 'created', title: '创建时间' },
+    { key: 'duration', title: '审批时长' },
+    { key: 'actions', title: '操作' },
+  ]
+
+  /** 行标识与操作入口不能让用户关掉（关掉就不知道这是哪张单、也没法「查看」） */
+  const LOCKED_COLUMN_KEYS = new Set(['order_no', 'actions'])
+
+  /** 基础列偏好（显隐只存「与默认（全显）不同」的项），改动即存 localStorage */
+  const columnPrefs = ref<Record<string, boolean>>(loadColumnPrefs())
+
+  function loadColumnPrefs (): Record<string, boolean> {
+    try {
+      const raw = localStorage.getItem(COLUMN_PREF_KEY)
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  function saveColumnPrefs () {
+    try {
+      localStorage.setItem(COLUMN_PREF_KEY, JSON.stringify(columnPrefs.value))
+    } catch (error) {
+      // 隐私模式 / 存储满：偏好存不进去只影响下次进页面的默认显隐，不影响本次会话
+      console.warn('[mine] 保存列设置失败:', error)
+    }
+  }
+
+  /* ==================== 表头钉住（冻结前缀列，Excel 冻结窗格语义） ==================== */
+
+  /* ==================== 列宽（原始宽度固定 160px、超出省略、拖拽可调） ==================== */
+
+  /** 列宽偏好的 localStorage key（用户拖拽后的「key → px」表；没拖过的列走原始宽） */
+  const COL_WIDTH_PREF_KEY = 'approval.mine.history.colwidths'
+
+  /**
+   * 拖拽下限与上限。**原始宽度固定 160**（所有列同一口径，160 不是上限）——
+   * 想看全内容就往右拖（最宽 400），拖窄最多到 56。
+   */
+  const COL_WIDTH_MIN = 56
+  const COL_WIDTH_MAX = 400
+  /** 列的原始宽度：所有列统一 160px */
+  const DEFAULT_COL_WIDTH = 160
+  /** 操作列的原始宽度：审批 / 查看 / 删除三个按钮一排放下（钉右缘后不可滚，省略会把按钮裁掉） */
+  const ACTIONS_COL_WIDTH = 190
+
+  /** 用户拖拽过的列宽（colKey → px），拖动实时生效、松手才落盘 */
+  const colWidths = ref<Record<string, number>>({})
+
+  function loadColWidthPrefs () {
+    try {
+      const raw = localStorage.getItem(COL_WIDTH_PREF_KEY)
+      if (!raw) return
+      const data = JSON.parse(raw) as Record<string, unknown>
+      const next: Record<string, number> = {}
+      for (const [key, value] of Object.entries(data)) {
+        if (typeof value === 'number' && value > 0) next[key] = Math.round(value)
+      }
+      colWidths.value = next
+    } catch {
+      // 坏数据当没拖过处理
+    }
+  }
+  loadColWidthPrefs()
+
+  function saveColWidthPrefs () {
+    try {
+      localStorage.setItem(COL_WIDTH_PREF_KEY, JSON.stringify(colWidths.value))
+    } catch (error) {
+      console.warn('[mine] 保存列宽设置失败:', error)
+    }
+  }
+
+  /**
+   * 列的生效宽度：**原始宽固定 160**，用户拖拽过的列用拖拽值（夹进 [56, 400]）。
+   * 160 只是初始口径 —— 超宽内容靠省略号消化，想看全值拖宽或悬浮 title。
+   * 例外：操作列（审批/查看/删除三个按钮）原始宽 190 —— 钉在右缘后没有滚动可借，
+   * 默认宽就得一次放得下全部按钮，否则被 td 的省略裁掉（用户看不到「删除」）。
+   */
+  function resolveColumnWidth (key: string): number {
+    if (key === 'actions') {
+      const custom = colWidths.value[key]
+      const w = typeof custom === 'number' && custom > 0 ? custom : ACTIONS_COL_WIDTH
+      return Math.min(Math.max(Math.round(w), COL_WIDTH_MIN), COL_WIDTH_MAX)
+    }
+    const custom = colWidths.value[key]
+    const w = typeof custom === 'number' && custom > 0 ? custom : DEFAULT_COL_WIDTH
+    return Math.min(Math.max(Math.round(w), COL_WIDTH_MIN), COL_WIDTH_MAX)
+  }
+
+  /** 正在拖拽宽度的列 key（把手高亮用；null = 没在拖） */
+  const resizingKey = ref<string | null>(null)
+
+  /**
+   * 表头右缘把手按下：进入拖拽调宽。
+   * 起点宽从 th 实际布局宽量（各列默认口径不同，量出来的就是当前生效值），move 实时写
+   * colWidths（historyHeaders 依赖它，列宽跟手重算），pointerup 才落盘 localStorage。
+   * 把手上已 @click.stop 阻断 th 的排序点击；preventDefault 防止拖动时选中文本。
+   */
+  function startColumnResize (event: PointerEvent, key: string) {
+    event.preventDefault()
+    const th = (event.currentTarget as HTMLElement).closest('th')
+    const startW = th ? Math.round(th.getBoundingClientRect().width) : resolveColumnWidth(key)
+    const startX = event.clientX
+    resizingKey.value = key
+
+    const onMove = (ev: PointerEvent) => {
+      const w = Math.min(COL_WIDTH_MAX, Math.max(COL_WIDTH_MIN, Math.round(startW + ev.clientX - startX)))
+      colWidths.value = { ...colWidths.value, [key]: w }
+    }
+    const onUp = () => {
+      resizingKey.value = null
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      saveColWidthPrefs()
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  /** 双击把手：清掉该列的自定义宽，回到原始宽 160 */
+  function resetColumnWidth (key: string) {
+    if (!(key in colWidths.value)) return
+    const next = { ...colWidths.value }
+    delete next[key]
+    colWidths.value = next
+    saveColWidthPrefs()
+  }
+
+  /* ==================== 表头钉住（Excel 冻结窗格语义） ==================== */
+
+  /**
+   * 钉住偏好的 localStorage key：存「前 N 列钉住」的 N。
+   * （旧版还存钉住时各列的实测宽 —— 列宽现在统一由 colWidths 管，
+   * 读到旧 widths 就迁移过去，之后只写 count。）
+   *
+   * 为什么钉住必然是一段**前缀**：Vuetify 的 fixed 列靠 `fixedOffset`（按列宽累加）
+   * 算 sticky 偏移，中间挖掉一列，右侧钉住列会叠在被滚走的列上面 —— 所以钉住集合
+   * 只能是「从第一列数起连续的若干列」（钉住第 k 列 = 第 0..k 列都钉住）。
+   */
+  const PIN_PREF_KEY = 'approval.mine.history.pin'
+
+  /** 钉住的列数（按当前可见表头顺序取前 N 列；0 = 没钉） */
+  const pinCount = ref(0)
+
+  function loadPinPrefs () {
+    try {
+      const raw = localStorage.getItem(PIN_PREF_KEY)
+      if (!raw) return
+      const data = JSON.parse(raw) as { count?: unknown, widths?: unknown }
+      if (typeof data.count === 'number' && data.count >= 0) pinCount.value = Math.floor(data.count)
+      if (data.widths && typeof data.widths === 'object') {
+        const migrated = { ...colWidths.value }
+        for (const [key, value] of Object.entries(data.widths as Record<string, unknown>)) {
+          if (typeof value === 'number' && value > 0) migrated[key] = Math.round(value)
+        }
+        colWidths.value = migrated
+        saveColWidthPrefs()
+      }
+    } catch {
+      // 坏数据当没钉过处理
+    }
+  }
+  loadPinPrefs()
+
+  function savePinPrefs () {
+    try {
+      localStorage.setItem(PIN_PREF_KEY, JSON.stringify({ count: pinCount.value }))
+    } catch (error) {
+      console.warn('[mine] 保存钉住设置失败:', error)
+    }
+  }
+
+  /* ==================== 产品数据列（数据页关联字段，独立偏好） ==================== */
+
+  /** 产品动态列的 key 前缀：避免与行上其它字段撞名（v-data-table 按 key 取单元格值） */
+  const GOODS_KEY_PREFIX = 'goods.'
+  /** 图片字段（该列渲染缩略图而非文本） */
+  const GOODS_IMAGE_KEY = '图片链接'
+  /** 图片列的完整列 key（模板插槽判断用） */
+  const GOODS_IMAGE_COL_KEY = GOODS_KEY_PREFIX + GOODS_IMAGE_KEY
+  /** 产品列偏好的 localStorage key（与基础列偏好分开，集合语义不同） */
+  const GOODS_PREF_KEY = 'approval.mine.history.goods'
+
+  /**
+   * 产品列默认可见集：即改造前表格固定摆的那几列（SKU / 产品名称 / 主MODEL / 部门），
+   * 默认视图与改造前一致；其余 60+ 字段默认关，想要就在列设置里勾。
+   * 注意「平台」不在这里 —— 基础列已有「平台」（建单快照口径），默认不重复摆数据页那份。
+   */
+  const GOODS_DEFAULT_VISIBLE: ReadonlySet<string> = new Set(['SKU', '产品名称', '主MODEL', '部门'])
+
+  const goodsPrefs = ref<Record<string, boolean>>(loadGoodsPrefs())
+
+  function loadGoodsPrefs (): Record<string, boolean> {
+    try {
+      const raw = localStorage.getItem(GOODS_PREF_KEY)
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {}
+    } catch {
+      return {}
+    }
+  }
+
+  /** 产品字段该列是否显示：偏好里存过用存过的，没存过回落默认集 */
+  function isGoodsVisible (key: string): boolean {
+    return goodsPrefs.value[key] ?? GOODS_DEFAULT_VISIBLE.has(key)
+  }
+
+  /**
+   * 产品单元格文本：数字走千分位，其余字符串化；空值 '—'
+   * （行没关联产品 / 该字段没值 —— goods 里只收非空值，取不到即空）。
+   */
+  function goodsTextOf (value: unknown): string {
+    if (value === undefined || value === null || String(value).trim() === '') return '—'
+    return typeof value === 'number' ? formatNumber(value) : String(value)
+  }
+
+  /** 基础列该列是否显示（无偏好时默认全显） */
+  function isVisible (key: string): boolean {
+    return columnPrefs.value[key] ?? true
+  }
+
+  /** 面板开关的统一分发：产品列查产品偏好，基础列查列偏好 */
+  function isColumnShown (key: string): boolean {
+    return key.startsWith(GOODS_KEY_PREFIX)
+      ? isGoodsVisible(key.slice(GOODS_KEY_PREFIX.length))
+      : isVisible(key)
+  }
+
+  /** 面板开关的统一分发：产品列写产品偏好，基础列写列偏好（固定列直接忽略） */
+  function toggleVisible (key: string) {
+    if (LOCKED_COLUMN_KEYS.has(key)) return
+    if (key.startsWith(GOODS_KEY_PREFIX)) {
+      const field = key.slice(GOODS_KEY_PREFIX.length)
+      goodsPrefs.value = { ...goodsPrefs.value, [field]: !isGoodsVisible(field) }
+      saveGoodsPrefs()
+      return
+    }
+    columnPrefs.value = { ...columnPrefs.value, [key]: !isVisible(key) }
+    saveColumnPrefs()
+  }
+
+  function saveGoodsPrefs () {
+    try {
+      localStorage.setItem(GOODS_PREF_KEY, JSON.stringify(goodsPrefs.value))
+    } catch (error) {
+      console.warn('[mine] 保存产品列设置失败:', error)
+    }
+  }
+
+  /** 恢复全部默认（基础列全显 + 产品列回默认集） */
+  function resetColumnSettings () {
+    columnPrefs.value = {}
+    goodsPrefs.value = {}
+    saveColumnPrefs()
+    saveGoodsPrefs()
+  }
+
+  const settingsOpen = ref(false)
+
+  /**
+   * 面板里的列列表：**基础列全集 + 产品字段全集**（从**全集**派生而不是从已过滤的表头派生
+   * —— 上一版从 historyHeaders 派生，隐藏列会从面板消失导致无法再打开）。
+   * 基础列保持面板清单序；产品字段按 PRODUCT_FIELDS 定义序缀在基础列之后（与表格一致）。
+   */
+  const settingsOrderedFields = computed(() => {
+    const goodsFields = PRODUCT_FIELDS.map(f => ({ key: GOODS_KEY_PREFIX + f.key, title: f.title }))
+    return [...allColumnFields, ...goodsFields]
+  })
+
+  /** 面板角标「显示 N / M」：固定列（单号 / 操作）恒显，也计入 */
+  const visibleColumnCount = computed(() =>
+    settingsOrderedFields.value.filter(f => isColumnShown(f.key)).length,
+  )
+
+  /**
+   * 「所有审批单」的产品动态列：按 PRODUCT_FIELDS 清单（数据页同源）过滤出用户勾选的。
+   * 列宽走 resolveColumnWidth（原始宽 160，用户拖拽优先，超出省略）。
+   */
+  const goodsHeaders = computed(() => PRODUCT_FIELDS
+    .filter(f => isGoodsVisible(f.key))
+    .map(f => {
+      const key = GOODS_KEY_PREFIX + f.key
+      return {
+        title: f.title,
+        key,
+        sortable: false,
+        nowrap: true,
+        width: resolveColumnWidth(key),
+      }
+    }))
+
   /**
    * 表格板块的表头：由当前表的列**派生**（列顺序只写一处），比它多两列 ——
    *   · 「最后办理人」（插在「主MODEL」之后）；
    *   · 「审批结论」（插在「状态」之后）。
+   * 最后叠用户偏好：关掉的列不渲染（固定列永不隐藏）。
    */
   const historyHeaders = computed(() => {
     // 「进度」讲的是"这一环压在我手上多久" —— 已办结的单没有这一说，先剔掉再补历史表自己的两列
     const list = headers.value.filter(h => h.key !== 'process').map(h => ({ ...h }))
-    const atModel = list.findIndex(h => h.key === '主MODEL')
-    const withApprover = atModel === -1
-      ? [{ title: '最后办理人', key: 'approver' }, ...list]
-      : [...list.slice(0, atModel + 1), { title: '最后办理人', key: 'approver' }, ...list.slice(atModel + 1)]
-    const atStatus = withApprover.findIndex(h => h.key === 'status')
-    return atStatus === -1
+    // 产品数据动态列（数据页关联的字段全集，勾选了哪些就出哪些），插在单号之后
+    const atOrder = list.findIndex(h => h.key === 'order_no')
+    const withGoods = atOrder === -1
+      ? [...goodsHeaders.value, ...list]
+      : [...list.slice(0, atOrder + 1), ...goodsHeaders.value, ...list.slice(atOrder + 1)]
+    // 「最后办理人」插在「状态」之前（= 产品列之后）；旧锚点「主MODEL」已在产品列里（goods.前缀），不再可用
+    const atStatus = withGoods.findIndex(h => h.key === 'status')
+    const withApprover = atStatus === -1
+      ? [...withGoods, { title: '最后办理人', key: 'approver' }]
+      : [...withGoods.slice(0, atStatus), { title: '最后办理人', key: 'approver' }, ...withGoods.slice(atStatus)]
+    // 「审批结论」插在「状态」之后
+    const atStatusAfter = withApprover.findIndex(h => h.key === 'status')
+    const derived = atStatusAfter === -1
       ? [...withApprover, { title: '审批结论', key: 'conclusion' }]
       : [
-        ...withApprover.slice(0, atStatus + 1),
+        ...withApprover.slice(0, atStatusAfter + 1),
         { title: '审批结论', key: 'conclusion' },
-        ...withApprover.slice(atStatus + 1),
+        ...withApprover.slice(atStatusAfter + 1),
       ]
+    // 用户列设置：产品动态列直接放行（goodsHeaders 内部已按产品偏好过滤），
+    // 关掉的基础列不进表头（单号 / 操作固定列永远保留）。
+    // 全列出静态宽（resolveColumnWidth：原始宽 160、拖拽可调）——
+    // 超宽内容靠 td 的单行省略消化，列宽也因此可参与 Vuetify 的 fixed 偏移累加。
+    const shown = derived.filter(h =>
+      String(h.key).startsWith(GOODS_KEY_PREFIX)
+      || LOCKED_COLUMN_KEYS.has(String(h.key))
+      || isVisible(String(h.key)),
+    ).map(h => ({ ...h, width: resolveColumnWidth(String(h.key)) }))
+    /*
+     * 操作列钉右缘：Vuetify 原生 `fixed: 'end'`（sticky right，偏移按静态列宽累加 ——
+     * 本表所有列都有静态宽，满足多枚 fixed 列的要求）。横向滚动时「审批 / 查看 / 删除」
+     * 永远可见；首枚 fixed-end 列自带 --first-fixed-end 左缘分界线。
+     */
+    const withEndPin = shown.map(h => (String(h.key) === 'actions' ? { ...h, fixed: 'end' as const } : h))
+    /*
+     * 表头钉住：前 pinCount 列标 `fixed: 'start'`（Vuetify 原生 sticky，
+     * fixedOffset 按静态宽度累加）。列宽统一由 resolveColumnWidth 出，
+     * 这里只需贴 fixed 标记即可，不再需要钉住瞬间量宽。
+     */
+    if (pinCount.value <= 0) {
+      return withEndPin
+    }
+    const limit = Math.min(pinCount.value, withEndPin.length - 1) // 操作列（最后一列）不参与钉住
+    if (limit <= 0) {
+      return withEndPin
+    }
+    return withEndPin.map((h, i) => {
+      if (i >= limit) return h
+      return { ...h, fixed: 'start' as const }
+    })
   })
+
+  /** 该列能不能钉：产品/基础列都行，但最后一列（操作）永远不钉 —— 钉住右缘应该贴着可滚区 */
+  function canPin (key: string): boolean {
+    return !LOCKED_COLUMN_KEYS.has(key)
+  }
+
+  /** 该列当前是否被钉住（按它在当前表头里的下标 < pinCount 判定，列隐藏后序号自动收紧） */
+  function isPinned (key: string): boolean {
+    const idx = historyHeaders.value.findIndex(h => String(h.key) === key)
+    if (idx === -1) return false
+    const limit = Math.min(pinCount.value, historyHeaders.value.length - 1)
+    return idx < limit
+  }
+
+  /**
+   * 点表头钉子：钉到该列（含左侧全部列）或解除。
+   * 列宽全由 resolveColumnWidth 统一出（fixed 偏移累加要求静态宽已满足），
+   * 钉住只改 pinCount，不再涉及量宽。
+   */
+  function togglePin (key: string) {
+    const idx = historyHeaders.value.findIndex(h => String(h.key) === key)
+    if (idx === -1) return
+    const limit = Math.min(pinCount.value, historyHeaders.value.length - 1)
+    // 已钉（点的是已钉列的钉子）就整体解除，否则钉到该列 —— 前缀语义只有一档
+    pinCount.value = idx < limit ? 0 : idx + 1
+    savePinPrefs()
+  }
 
   /**
    * 卡片模式下自动选中第一张 —— 进页面（或切 tab）时右栏就有内容，不用先点一下。
@@ -1157,6 +1872,15 @@
   min-height: 34px;
 }
 
+/*
+ * HandleDock（mode="dialog"）的宿主条：办理弹窗由操作列「审批」按钮直接受控打开，
+ * 宿主条上的「办理」按钮 / 抄送转办 / 驳回对这个入口是多余的 —— 整条隐藏，只留弹窗本体。
+ * display:none 不影响 v-dialog 挂载与传送门显示（弹窗内容挂在 overlay 容器，不在宿主条内）。
+ */
+.mine-dock-host {
+  display: none;
+}
+
 .rail-count {
   font-size: 11px;
   color: var(--ig-text-faint);
@@ -1286,7 +2010,151 @@
   min-height: 0;
 }
 
+/* —— 产品数据动态列单元格：单行省略，悬浮 title 看全值（与单据判定页 .sj-goods-cell 同款） —— */
+.goods-cell {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/*
+ * 列宽体系：各列静态宽（默认 ≤160、把手拖拽可调）+ 单行省略。
+ * table-layout:fixed 让 th 的 width 变成硬约束（拖拽跟手、列宽互不挤压）；
+ * td 直接做省略容器（white-space 会继承给内部 span），超宽内容一律省略号，
+ * 悬浮 title 看全值（产品 / 责任划分 / 审批结论等插槽已带 title）。
+ */
+.mine-table :deep(table) {
+  table-layout: fixed;
+}
+
+.mine-table :deep(thead th),
+.mine-table :deep(tbody td) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/*
+ * 操作列（fixed:'end' 钉右缘）**豁免单行省略**：其它列超宽还能靠横向滚动看全值，
+ * 钉在右缘的列没有滚动可借 —— 「审批 / 查看 / 删除」被 ellipsis 裁掉就真的摸不到了。
+ * 只放开裁切、不放开折行：三个按钮恒在一行（列宽不够时靠 overflow:visible 溢出显示，不换行）。
+ */
+.mine-table :deep(thead th.v-data-table-column--fixed-end),
+.mine-table :deep(tbody td.v-data-table-column--fixed-end) {
+  overflow: visible;
+}
+
+/*
+ * 列宽拖拽把手：贴每枚 th 右缘的 8px 热区（视觉是一条细竖线），
+ * hover 表头浮现、拖拽中常亮。th 是 position:sticky（自带包含块），
+ * 把手 absolute 定位即可；模板已 @click.stop / @pointerdown.stop，不会触发排序。
+ */
+.mine-table :deep(.mine-th__resize) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 8px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: col-resize;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s;
+}
+
+.mine-table :deep(thead th:hover .mine-th__resize) {
+  opacity: 1;
+  background: rgba(var(--v-theme-primary), 0.28);
+}
+
+.mine-table :deep(.mine-th__resize--active) {
+  opacity: 1;
+  background: rgb(var(--v-theme-primary));
+}
+
+/* ==================== 表头钉住 ==================== */
+/*
+ * 覆盖了 header.xxx 内容插槽后，th 内部的内容排版自己负责：
+ * 标题吃剩余宽度（超长省略），排序图标 / 钉子靠右不挤标题。
+ */
+.mine-table :deep(thead th .mine-th) {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mine-table :deep(.mine-th__title) {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * 钉子按钮：默认透明不可见，hover 表头（或已钉住）才浮现 ——
+ * 与排序图标的 hover 显隐同一套节奏，不打扰平时扫读。
+ */
+.mine-table :deep(.mine-th__pin) {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background-color 0.15s, color 0.15s;
+}
+
+.mine-table :deep(thead th:hover .mine-th__pin),
+.mine-table :deep(.mine-th--pinned .mine-th__pin) {
+  opacity: 1;
+}
+
+.mine-table :deep(.mine-th__pin:hover) {
+  background: rgba(var(--v-border-color), var(--v-hover-opacity));
+  color: rgb(var(--v-theme-primary));
+}
+
+/* 已钉列的钉子常亮高亮，让「哪些列被钉住」一眼可辨 */
+.mine-table :deep(.mine-th--pinned .mine-th__pin) {
+  color: rgb(var(--v-theme-primary));
+}
+
+/*
+ * 钉住列与可滚区的分界线：Vuetify 会给最后一枚 fixed 列挂
+ * .v-data-table-column--last-fixed（自带 border-right），这里只把它加深一点，
+ * 让「钉住到哪里」在密集表头里也看得清。
+ */
+/*
+ * 钉住列与可滚区的分界：阴影投影形式（无边框颜色）——
+ * Vuetify 给最后一枚 fixed 列挂 .v-data-table-column--last-fixed（自带 border-right），
+ * 这里把它的边框去掉，改用右缘外投阴影表达「钉住到哪里」：
+ * 单层浅影贴边 + 一层柔和扩散，明亮/暗黑主题都成立（用 on-surface 而非固定色）。
+ */
+.mine-table :deep(thead th.v-data-table-column--last-fixed),
+.mine-table :deep(tbody td.v-data-table-column--last-fixed) {
+  border-right: 1px#F6F6F6 solid;
+  // box-shadow:
+  //   6px 0 6px -4px rgba(var(--v-theme-on-surface), 0.12),
+  //   12px 0 16px -6px rgba(var(--v-theme-on-surface), 0.08);
+}
+
 .mine-table :deep(.v-data-table-footer) {
   padding-block: 2px;
+}
+.a-list{
+  border-radius: 10px;
 }
 </style>

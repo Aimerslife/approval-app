@@ -464,7 +464,7 @@
             <SjHistoryList :history="activeRow.history" />
           </div>
 
-          <div v-else class="text-[12px] text-medium-emphasis mb-3">{{ activeRow.prevEmptyText }}</div>
+          <!-- <div v-else class="text-[12px] text-medium-emphasis mb-3">{{ activeRow.prevEmptyText }}</div> -->
 
           <div class="d-flex align-start ga-3 my-2">
             <div class="field-label mt-1">审批结论</div>
@@ -1041,39 +1041,38 @@
       // 主链还没推进到这个独立审批：成员不该看到它（"发起"前没有办理一说）
       if (!state.reached) continue
 
-      /** 组装一行（子流程传 step，简单模式 step 缺省） */
-      const buildRow = (step?: NonNullable<SubApprovalState['steps']>[number]) => {
-        const members = step?.members ?? state.members
-        const mine = myMemberOf(members)
-        // 管理员以上：所有环都摆出来；普通成员只摆「分配给我」的（多人环里别人同样在他们的页里看到）
-        if (!mine && !canSeeAll.value) return
-
-        const handled = step?.handled ?? state.handled
-        const myEntry = meName ? handled.find(h => h.name === meName && h.result) : undefined
-        const doneCount = step?.doneCount ?? state.doneCount
-        const total = members.length
-        const stepDone = step?.done ?? state.done
-
-        /*
-         * 已提交结论：渲染**全部**环节（用户要求，不再只取上一环）——
-         *   · 子流程模式 = 前面每一环全员结论（逐环带环名）+ 当前环已提交成员；
-         *   · 单环节模式 = 同环全员已提交的（含我自己的，进度视图里本人结论同样算信息）。
-         * 结构化成 history 数组，表格与弹窗各自组版式（着色用 radioColorOf）。
-         */
-        const toEntry = (h: { name?: string, result?: string, resultLabel?: string, opinion?: string, at?: string }): HistoryEntry => ({
-          name: h.name ?? '—',
-          result: h.result ?? '',
-          label: h.resultLabel || (h.result ? approvalResultLabel(h.result) : '—'),
-          opinion: h.opinion?.trim() ?? '',
-          // handled 派生数据把办理时间放在 at（见 types/approval 的 SubApprovalState），传给历史列表展示
-          handled_at: h.at ?? '',
-        })
+      /*
+       * 行粒度 = **一个环节 × 一个成员一条**（2026-12-11 用户口径
+       * 「同一环节的每个人员应该是一条，而不是所有人放在一起」）：
+       * 多人环不再挤在一行里（当前审批人列一串名字、代批一次代整环），
+       * 而是每个成员各占一行 —— 进度、状态、操作都按人独立。
+       * 行 key 带成员名保证跨单唯一；提交仍按环的 stepId + by 对号落库。
+       */
+      /*
+       * 已提交结论：渲染**全部**已到达环节（按环分组，只摆已提交的成员）——
+       *   · 子流程模式 = 前面每一环全员结论（逐环带环名）+ 当前环已提交成员；
+       *   · 单环节模式 = 同环全员已提交的（含我自己的，进度视图里本人结论同样算信息）。
+       * 结构化成 history 数组，表格与弹窗各自组版式。抽出来降低 buildRow 复杂度。
+       */
+      const toEntry = (h: { name?: string, result?: string, resultLabel?: string, opinion?: string, at?: string }): HistoryEntry => ({
+        name: h.name ?? '—',
+        result: h.result ?? '',
+        label: h.resultLabel || (h.result ? approvalResultLabel(h.result) : '—'),
+        opinion: h.opinion?.trim() ?? '',
+        // handled 派生数据把办理时间放在 at（见 types/approval 的 SubApprovalState），传给历史列表展示
+        handled_at: h.at ?? '',
+      })
+      /** 组装行的「已提交结论」历史：前面各环（子流程）+ 当前环，只收已提交的 */
+      const historyOf = (
+        step?: NonNullable<SubApprovalState['steps']>[number],
+        handled: Array<{ name?: string, result?: string, resultLabel?: string, opinion?: string, at?: string }> = [],
+      ) => {
         const history: Array<{ step: string, entries: HistoryEntry[] }> = []
         // 这一环在环序列里的位置（前面环节的全员结论要进 history；空结论占位文案也按它分叉）
         const stepIdx = step ? (state.steps?.findIndex(st => st.id === step.id) ?? -1) : -1
 
         if (step) {
-          // 前面每一环的已提交结论（全并行后各环互不等待，历史按环分组展示）
+          // 前面每一环的已提交结论（串行游标下前面环节必然已全员收齐，历史按环分组展示）
           for (const st of state.steps?.slice(0, stepIdx) ?? []) {
             const entries = st.handled.filter(h => h.result).map(h => toEntry(h))
             if (entries.length > 0) history.push({ step: st.name, entries })
@@ -1083,10 +1082,50 @@
         // 当前环已提交的（单环节模式这里就是同环全员；子流程是本环已交的成员）
         const currentEntries = handled.filter(h => h.result).map(h => toEntry(h))
         if (currentEntries.length > 0) history.push({ step: step?.name ?? state.name, entries: currentEntries })
+        return history
+      }
+
+      /** 行状态文案/颜色（utils/approvalFilters 的 APPROVAL_STAGE_META 同源口径） */
+      const statusOf = (args: { isMine: boolean, myDone: boolean, stepDone: boolean, memberName: string }) => {
+        let statusText = args.isMine ? '待我办理' : `待 ${args.memberName || '成员'} 提交`
+        let statusColor = args.isMine ? 'warning' : 'info'
+        if (args.myDone) {
+          statusText = '我已提交'
+          statusColor = 'success'
+        } else if (args.stepDone) {
+          statusText = '已完成'
+          statusColor = 'teal'
+        }
+        return { statusText, statusColor }
+      }
+
+      /** 组装一行（子流程传 step + 成员，简单模式 step 缺省） */
+      const buildRow = (
+        member: ApprovalChainItem,
+        step?: NonNullable<SubApprovalState['steps']>[number],
+      ) => {
+        const members = step?.members ?? state.members
+        // 只摆「分配给我」的行；管理员以上看全部成员的行
+        const isMine = myMemberOf([member]) !== undefined
+        if (!isMine && !canSeeAll.value) return
+
+        const handled = step?.handled ?? state.handled
+        // 本行成员的办理情况（handled 与 members 同序、按姓名对号）
+        const memberName = String(member.name ?? '').trim()
+        const myEntry = meName && memberName === meName
+          ? handled.find(h => h.name === meName && h.result)
+          : undefined
+        const doneCount = step?.doneCount ?? state.doneCount
+        const total = members.length
+        const stepDone = step?.done ?? state.done
+        const stepUnlocked = step?.unlocked ?? true
+
+        const history = historyOf(step, handled)
 
         let prevEmptyText = ''
         if (history.length === 0) {
           if (step) {
+            const stepIdx = state.steps?.findIndex(st => st.id === step.id) ?? -1
             prevEmptyText = stepIdx > 0 ? '前面的环节还没有人提交' : '这是第一环，还没有结论'
           } else {
             prevEmptyText = '还没有成员提交结论'
@@ -1094,43 +1133,35 @@
         }
 
         const myDone = !!myEntry
-        // 只有环内成员能办：结论落库认的是环里的成员位
-        const canHandle = !!mine && !myDone && !stepDone
+        // 只有环内成员能办：结论落库认的是环里的成员位；环要走完游标/并行解锁才可办
+        const canHandle = isMine && !myDone && !stepDone && stepUnlocked
         /*
-         * 超管代批：环没办完、还有成员没提交时，可以代他们一次提交整环结论。
-         * （全并行改造后各环节恒解锁，原「step.unlocked」门控已退役，只留 pendingMembers 判定。）
-         * handled 与 members 同序（见 SubApprovalState），没提交的名字直接从 handled 里取。
+         * 超管代批（按行成员一人一条，2026-12-11 用户口径「每个人员应该是一条」）：
+         * 环没办完、已解锁、这一行的成员还没提交时，可以代他一人提交结论
+         * （onBehalfOf 只带他一个人，不再一次代整环）。
+         * pendingMembers 现在是「本行成员的办理位」：没提交 = 该行成员名（当前审批人列显示他），
+         * 提交过 = 空数组（该列显示 '—'）。
          */
-        const pendingMembers = handled.filter(h => !h.result).map(h => h.name).filter(Boolean)
-        const rowOverride = adminCanOverride.value && !stepDone
+        const memberSubmitted = handled.some(h => h.name === memberName && h.result)
+        const pendingMembers = !memberSubmitted && memberName !== '' ? [memberName] : []
+        const rowOverride = adminCanOverride.value && !stepDone && stepUnlocked
           && pendingMembers.length > 0
-        /*
-         * 状态色沿用全站口径（utils/approvalFilters 的 APPROVAL_STAGE_META）：
-         * 待办=warning（待定同款）、等待=secondary（未审批同款）、
-         * 我已提交=success（通过同款）、整环完成=teal（已接收同款）。
-         */
-        let statusText = mine ? '待我办理' : '待成员提交'
-        let statusColor = mine ? 'warning' : 'info'
-        if (myDone) {
-          statusText = '我已提交'
-          statusColor = 'success'
-        } else if (stepDone) {
-          statusText = '已完成'
-          statusColor = 'teal'
-        }
+        const { statusText, statusColor } = statusOf({ isMine, myDone, stepDone, memberName })
 
         const myLabel = myEntry ? conclusionText(myEntry).replace(`${meName}：`, '') : ''
         // 结论选项：环节级优先、容器级兜底（没配则回落内置 通过/驳回）
         const stepOptions = step?.options ?? state.options
 
         next.push({
-          key: `${order.id}::${step?.id ?? state.nodeId}`,
+          // 行 key：单号 + 环 + 成员名（一环多人各一条，key 不再撞）
+          key: `${order.id}::${step?.id ?? state.nodeId}::${memberName}`,
           orderId: order.id,
           orderNo: order.order_no ?? '',
           createdText: formatDate(order.created),
           goods: orderGoods,
           title: state.name,
-          stepLabel: step ? `${state.name} · ${step.name}` : '',
+          // 环名后面缀成员名：一行是谁的一眼可见（环内多人时不再挤成一格）
+          stepLabel: step ? `${state.name} · ${step.name} · ${memberName}` : `${state.name} · ${memberName}`,
           stepId: step?.id ?? state.nodeId,
           options: stepOptions?.length ? stepOptions : [...INDEPENDENT_DEFAULT_OPTIONS],
           prevEmptyText,
@@ -1145,18 +1176,24 @@
           myResultText: myLabel,
           canHandle,
           canOverride: rowOverride,
-          pendingMembers,
+          // 代批按行成员一人代：不再把整环未提交名单塞进来
+          pendingMembers: rowOverride ? [memberName] : [],
           finished: stepDone || myDone,
         })
       }
 
       if (state.steps?.length) {
-        // 子流程模式：每一环单独一行（普通成员的「可办」只落在自己的那环，管理员全部可见）
+        // 子流程模式：每一环 × 每个成员各一行（普通成员只见自己的行，管理员全部可见）
         for (const step of state.steps) {
-          buildRow(step)
+          for (const member of step.members) {
+            buildRow(member, step)
+          }
         }
       } else {
-        buildRow()
+        // 单环节模式：每个成员一行
+        for (const member of state.members) {
+          buildRow(member)
+        }
       }
     }
   }

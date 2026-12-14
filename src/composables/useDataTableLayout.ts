@@ -1,4 +1,5 @@
 import { computed, ref, watch } from 'vue'
+import { useFieldVisibilityStore } from '@/stores/fieldVisibility'
 import { useUserStore } from '@/stores/user'
 import { PRODUCT_FIELDS, type ProductField } from '@/utils/productFields'
 
@@ -9,6 +10,10 @@ import { PRODUCT_FIELDS, type ProductField } from '@/utils/productFields'
  * 为什么要抽：这三块在 workStream.vue 与 setDatas.vue 各抄了一份同构代码
  * （mergeWidths / persistLayout / 列设置面板状态 / onPointerDown 全套），
  * 只差少量页面参数；不抽的话，后续增强都得改两处，口径迟早漂移。
+ *
+ * 部门级字段显隐（「规则设置 → 数据字段显示」）也挂在这里：
+ * 登录人所在部门被管理员关掉的字段**不进列清单** —— 表格、列设置面板、导出列一并生效，
+ * 个人偏好（columnVisibility / columnLayout）仍按全量字段保存，规则撤掉后原样恢复。
  */
 
 /** 列宽拖拽的判定参数（两页同一套数字，与样式里 th::after 热区宽度必须一致） */
@@ -66,6 +71,26 @@ export function useDataTableLayout (options: DataTableLayoutOptions = {}) {
   const hiddenColumnKeys = options.hiddenColumnKeys ?? new Set<string>()
 
   const userStore = useUserStore()
+  const fieldVisibility = useFieldVisibilityStore()
+
+  /**
+   * 部门规则关掉的字段（登录人所在部门，含继承）。
+   *
+   * 挂成 computed 而不是一次性快照：规则设置页保存后会 `reload()`，
+   * 已经打开的表格要立刻跟着重算，不能等用户刷新。
+   */
+  const deptHiddenKeys = computed<Set<string>>(() => fieldVisibility.hiddenForUser)
+
+  /** 被部门规则藏起来的字段完全不进列清单（连列设置面板里也没有 —— 用户不该能自行打开） */
+  const availableFields = computed<ProductField[]>(() => {
+    const hidden = deptHiddenKeys.value
+    return hidden.size === 0
+      ? PRODUCT_FIELDS
+      : PRODUCT_FIELDS.filter(f => !hidden.has(f.key))
+  })
+
+  // 首屏进表就读一次规则（幂等；读失败按"全部可见"处理，见 stores/fieldVisibility）
+  void fieldVisibility.ensure()
 
   /** 各列的默认宽度（内容宽 + 内边距），也是「双击恢复默认」的依据 */
   const DEFAULT_WIDTHS: Record<string, number> = Object.fromEntries(
@@ -89,6 +114,10 @@ export function useDataTableLayout (options: DataTableLayoutOptions = {}) {
     if (hiddenColumnKeys.has(key)) {
       return false
     }
+    // 部门规则关掉的列同理（且它压根不在 orderedFields 里，这里只是兜一层）
+    if (deptHiddenKeys.value.has(key)) {
+      return false
+    }
     return colVisible.value[key] ?? defaultVisible(key)
   }
 
@@ -105,11 +134,12 @@ export function useDataTableLayout (options: DataTableLayoutOptions = {}) {
 
   /** 按当前顺序排好、含隐藏列的全部字段。面板用它，下标与 colLayout 一一对应 */
   const orderedFields = computed(() => {
-    const byKey = new Map(PRODUCT_FIELDS.map(f => [f.key, f]))
+    // 先用「本部门可用的字段」建索引：被部门规则关掉的列不进清单（见 availableFields）
+    const byKey = new Map(availableFields.value.map(f => [f.key, f]))
     const out: ProductField[] = []
     for (const item of colLayout.value) {
       const f = byKey.get(item.field)
-      // 过滤掉已经不在字段清单里的（BI 删了字段）
+      // 过滤掉已经不在字段清单里的（BI 删了字段）/ 被部门规则关掉的
       if (f) {
         out.push(f)
         byKey.delete(item.field)
@@ -286,9 +316,25 @@ export function useDataTableLayout (options: DataTableLayoutOptions = {}) {
     if (from < 0 || from === index) {
       return
     }
+    /*
+     * 面板里的下标只对应「可用字段」清单（部门规则可能藏掉中间若干列），
+     * 而落库存的是**全量顺序** —— 先按字段 key 换算出全量里的位置再 splice，
+     * 直接拿面板下标去动全量数组会错位。
+     */
+    const panel = orderedFields.value
+    const fromKey = panel[from]?.key
+    const toKey = panel[index]?.key
+    if (!fromKey || !toKey || fromKey === toKey) {
+      return
+    }
     const layout = ensureFullOrder()
-    const [moved] = layout.splice(from, 1)
-    layout.splice(index, 0, moved)
+    const fromFull = layout.findIndex(item => item.field === fromKey)
+    const toFull = layout.findIndex(item => item.field === toKey)
+    if (fromFull === -1 || toFull === -1) {
+      return
+    }
+    const [moved] = layout.splice(fromFull, 1)
+    layout.splice(toFull, 0, moved)
     colLayout.value = layout
     scheduleLayoutSave()
   }
@@ -418,6 +464,8 @@ export function useDataTableLayout (options: DataTableLayoutOptions = {}) {
   return {
     // 字段与显隐
     orderedFields, visibleFields, widthOf, isVisible, isForcedHidden,
+    // 部门规则关掉的字段（页面可据此提示「N 个字段由部门设置隐藏」）
+    deptHiddenKeys,
     // 面板状态与操作
     settingsOpen, dragIndex, overIndex,
     onDragStart, onDragOver, onDragEnd, onDrop,

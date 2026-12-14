@@ -26,9 +26,9 @@
         v-for="item in data"
         :key="item.id"
         class="card-border p-1"
-        width="300"
         height="150"
         variant="flat"
+        width="300"
       >
         <v-card-title class="text-[13px] d-flex align-center gap-2">
           <div class="card-border p-1 rounded-2">

@@ -9,6 +9,10 @@
  * 数据来源：`users.role`（text 字段，PB 迁移 1788261869 新增 / 1789118612 设默认 `normal`）。
  */
 
+// 页面级授权的运行时覆盖表（「规则设置 → 权限设置」勾选保存后生效，见 utils/routeAccess）。
+// 放这里而不是各消费方：守卫 / 菜单 / 角色设置页的 canAccess 自动同口径，不会两处跑偏。
+import { PROTECTED_PATHS, routeAccessPathsOf } from '@/utils/routeAccess'
+
 /**
  * 权限档位（即 `users.role` 里存的值）。
  * 与「角色设置」页 `roleSetting.vue` 的 roleList 一一对应：
@@ -92,10 +96,24 @@ const ENTRY_PATH: Record<AppRole, string> = {
   normal: '/mine',
 }
 
-/** 该档位能不能进这个路径（未登记的路由放行，见 ROUTE_ROLES 的说明） */
+/**
+ * 该档位能不能进这个路径。
+ *
+ * 判定顺序：
+ *   1. 运行时覆盖（「权限设置」勾选保存过该角色）：**勾了才放行**——勾选清单就是
+ *      全部授权；保底页（各角色入口页 + 超管的 /roleSetting，见 utils/routeAccess
+ *      的 PROTECTED_PATHS）无条件放行，防止把人锁死在门外；
+ *   2. 没有覆盖 → 静态表原口径：未登记的路由放行（fail-open，见 ROUTE_ROLES 说明）。
+ *
+ * 覆盖表由「规则设置 → 权限设置」保存后经 stores/routeAccess 注册（registerRouteAccessOverrides）；
+ * 读失败/没配过时这里自然回落静态表，守卫、菜单、按钮门控共用同一判定。
+ */
 export function canAccess (role: AppRole, path: string): boolean {
-  const allowed = ROUTE_ROLES[path]
-  return !allowed || allowed.includes(role)
+  const allowed = routeAccessPathsOf(role)
+  if (allowed) {
+    return allowed.includes(path) || PROTECTED_PATHS[role].includes(path)
+  }
+  return !ROUTE_ROLES[path] || ROUTE_ROLES[path].includes(role)
 }
 
 /** 该档位的入口页（登录后跳转、以及被拦后的兜底） */

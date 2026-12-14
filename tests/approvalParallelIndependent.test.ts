@@ -3,10 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { rebuildChain, subApprovalStateOf } from '@/types/approval'
 
 /*
- * 「独立审批」容器引擎行为（2026-12-08 **全并行改造**后）：
- *   · 内部环节全部**同时拍平、同时解锁**（subApprovalStateOf 的 unlocked 恒 true）；
- *   · 容器**不阻塞主链**（rebuildChain 到达即继续，waiting 标记不再写）；
- *   · parallel 字段退化为**编辑器标记**，串行 / 并行容器运行期行为完全一致。
+ * 「独立审批」容器引擎行为（2026-12-11 **恢复运行期门控**，回退 12-08 的全并行）：
+ *   · 串行容器（parallel 缺省）：上一环**全员**提交才解锁/拍出下一环
+ *     （用户口径「前面的环节还没收集完，后面的环节不该出现」）；
+ *   · 并行容器（parallel: true）：内部环节**同时拍平、同时解锁**，各办各的互不等待；
+ *   · 容器**不阻塞主链**（rebuildChain 到达即继续，waiting 标记不写 —— 12-08 口径保留）。
  * 环内成员仍各自提交各自的结论（by 对号回填），全员办完只是展示口径的完成。
  */
 
@@ -69,8 +70,50 @@ function decisionOf (stepId: string, by: string, result = 'pass'): NodeDecision 
   }
 }
 
+describe('串行容器（会签游标）', () => {
+  it('零流水：只有第一环拍平解锁，第二环不出现（前面的环节还没收集，后面的不出现）', () => {
+    const reached = new Set(rebuildChain(flowWith(serialContainer)).stepIds)
+    const states = subApprovalStateOf(flowWith(serialContainer), [], reached)
+    const st = states.find(s => s.nodeId === 'ind-serial')
+    expect(st?.reached).toBe(true)
+    // 游标停在第一环：只有它可见可办
+    expect(st?.steps).toHaveLength(1)
+    expect(st?.steps?.[0]?.id).toBe(subId('ind-serial', 's1'))
+    expect(st?.steps?.[0]?.unlocked).toBe(true)
+  })
+
+  it('第一环只交了一人：第二环仍不出现', () => {
+    const decisions = [decisionOf(subId('ind-serial', 's1'), '甲')]
+    const reached = new Set(rebuildChain(flowWith(serialContainer), decisions).stepIds)
+    const states = subApprovalStateOf(flowWith(serialContainer), decisions, reached)
+    const st = states.find(s => s.nodeId === 'ind-serial')
+    expect(st?.steps).toHaveLength(1)
+  })
+
+  it('第一环全员提交：第二环拍平并解锁', () => {
+    const decisions: NodeDecision[] = [
+      decisionOf(subId('ind-serial', 's1'), '甲'),
+      decisionOf(subId('ind-serial', 's1'), '乙'),
+    ]
+    const reached = new Set(rebuildChain(flowWith(serialContainer), decisions).stepIds)
+    const states = subApprovalStateOf(flowWith(serialContainer), decisions, reached)
+    const st = states.find(s => s.nodeId === 'ind-serial')
+    expect(st?.steps).toHaveLength(2)
+    expect(st?.steps?.[1]?.id).toBe(subId('ind-serial', 's2'))
+    expect(st?.steps?.[1]?.unlocked).toBe(true)
+  })
+
+  it('容器不阻塞主链：第一环有人未交时 after 已到达（waiting 标记不写）', () => {
+    const decisions = [decisionOf(subId('ind-serial', 's1'), '甲')]
+    const r = rebuildChain(flowWith(serialContainer), decisions)
+    expect(r.stepIds).toContain('after')
+    const ringRow = r.chain.find(row => row.some(i => i.independent)) ?? []
+    expect(ringRow.some(i => i.independent?.waiting === true)).toBe(false)
+  })
+})
+
 describe('并行会签容器（independent.parallel）', () => {
-  it('到达即全员待办：subApprovalStateOf 全部环节恒解锁（unlocked）', () => {
+  it('到达即全员待办：全部环节同时拍平、恒解锁', () => {
     const reached = new Set(rebuildChain(flowWith(parallelContainer)).stepIds)
     const states = subApprovalStateOf(flowWith(parallelContainer), [], reached)
     const st = states.find(s => s.nodeId === 'ind-parallel')
@@ -82,22 +125,13 @@ describe('并行会签容器（independent.parallel）', () => {
     }
   })
 
-  it('串行 / 并行容器行为一致：零流水时两环全部拍平、全部解锁（全并行）', () => {
-    const serialReached = new Set(rebuildChain(flowWith(serialContainer)).stepIds)
-    const serialStates = subApprovalStateOf(flowWith(serialContainer), [], serialReached)
-    const serial = serialStates.find(s => s.nodeId === 'ind-serial')
-    // 全并行：串行容器（不带 parallel）的两环也一次性全部拍平（旧游标门控已退役）
-    expect(serial?.steps).toHaveLength(2)
-    for (const s of serial?.steps ?? []) {
-      expect(s.unlocked).toBe(true)
-    }
-
-    // 并行容器：同样两环全部可见、全部解锁
-    const parReached = new Set(rebuildChain(flowWith(parallelContainer)).stepIds)
-    const parStates = subApprovalStateOf(flowWith(parallelContainer), [], parReached)
-    const par = parStates.find(s => s.nodeId === 'ind-parallel')
-    expect(par?.steps).toHaveLength(2)
-    for (const s of par?.steps ?? []) {
+  it('有人未提交不影响其它环节可见性（并行各办各的）', () => {
+    const decisions = [decisionOf(subId('ind-parallel', 'p1'), '甲')]
+    const reached = new Set(rebuildChain(flowWith(parallelContainer), decisions).stepIds)
+    const states = subApprovalStateOf(flowWith(parallelContainer), decisions, reached)
+    const st = states.find(s => s.nodeId === 'ind-parallel')
+    expect(st?.steps).toHaveLength(2)
+    for (const s of st?.steps ?? []) {
       expect(s.unlocked).toBe(true)
     }
   })
@@ -107,7 +141,7 @@ describe('并行会签容器（independent.parallel）', () => {
     const decisions = [decisionOf(subId('ind-parallel', 'p1'), '甲')]
     const r = rebuildChain(flowWith(parallelContainer), decisions)
     expect(r.stepIds).toContain('ind-parallel')
-    // 全并行：容器不阻塞主链 —— after（戊的环节）已经到达
+    // 容器不阻塞主链 —— after（戊的环节）已经到达
     expect(r.stepIds).toContain('after')
     const ringRow = r.chain.find(row => row.some(i => i.independent)) ?? []
     // waiting 标记已退役：新单不再写
@@ -136,18 +170,6 @@ describe('并行会签容器（independent.parallel）', () => {
     expect(r.chain[r.currentStep]?.some(i => i.name === '戊')).toBe(true)
   })
 
-  it('串行容器（对照）：全员办完也不阻塞主线（老行为不变）', () => {
-    const decisions: NodeDecision[] = [
-      decisionOf(subId('ind-serial', 's1'), '甲'),
-      decisionOf(subId('ind-serial', 's1'), '乙'),
-      decisionOf(subId('ind-serial', 's2'), '丙'),
-      decisionOf(subId('ind-serial', 's2'), '丁'),
-    ]
-    const r = rebuildChain(flowWith(serialContainer), decisions)
-    // 串行容器本就不阻塞主线：环节办没办完 after 都已展开
-    expect(r.stepIds).toContain('after')
-  })
-
   it('容器内部「飞书提醒」：容器到达时出现在时间线（notify 行），主链不受阻', () => {
     const withNotify: ApprovalFlowIndependentNode = {
       ...parallelContainer,
@@ -157,7 +179,7 @@ describe('并行会签容器（independent.parallel）', () => {
       ],
     }
     const r = rebuildChain(flowWith(withNotify))
-    // 提醒已摆进时间线（pushNotify）；全并行下主链同时已推进到 after
+    // 提醒已摆进时间线（pushNotify）；容器不阻塞主链，after 同时已到达
     const notifyRow = r.chain.find(row => row.some(i => i.notify))
     expect(notifyRow).toBeDefined()
     expect(r.stepIds).toContain('after')
@@ -174,7 +196,7 @@ describe('并行会签容器（independent.parallel）', () => {
    * **单环并行容器**（2026-12-07 简单模式修复的产物形态）：模板里的「并行会签」卡片
    * 没画内部流程、成员直接配在卡片上 —— 编译期（utils/approvalFlow）把它包成
    * 「steps 只有一环 + parallel: true」的容器。这里断言这种形态在引擎 / 派生 /
-   * 页面口径上与多环容器行为一致：恒解锁、不阻塞主链（全并行）。
+   * 页面口径上与多环容器行为一致：恒解锁、不阻塞主链。
    */
   describe('单环并行容器（简单模式并行卡片编译产物）', () => {
     const singleRingContainer: ApprovalFlowIndependentNode = {
@@ -198,7 +220,7 @@ describe('并行会签容器（independent.parallel）', () => {
     })
 
     it('有人未提交时主链照常走（waiting 标记已退役），全部提交后不变', () => {
-      // 只交了「甲」：主链不停（全并行）
+      // 只交了「甲」：主链不停（容器不阻塞主链）
       const partial = rebuildChain(flowWith(singleRingContainer), [decisionOf(subId('ind-single', 'ind-single'), '甲')])
       expect(partial.stepIds).toContain('after')
       const waitingRow = partial.chain.find(row => row.some(i => i.independent)) ?? []

@@ -1,4 +1,5 @@
 import { DEFAULT_PUSH_RULES } from '@/utils/pushRules'
+import { workingHoursBetween } from '@/utils/workingHours'
 
 /**
  * 审批单**在本环节**的进展状况：正常 / 超时 / 滞留（「我的审批」当前表的「进度」列）。
@@ -39,6 +40,55 @@ export const APPROVAL_PROGRESS_META: Record<ApprovalProgress, { text: string, co
 
 /** 展示顺序（列筛选 / 图例用得上）：正常 → 超时 → 滞留 */
 export const APPROVAL_PROGRESS_LIST: readonly ApprovalProgress[] = ['normal', 'overdue', 'stagnant']
+
+/** 三档的**文案**顺序（筛选下拉按这个顺序排，别随数据顺序变） */
+export const APPROVAL_PROGRESS_ORDER: readonly string[] = APPROVAL_PROGRESS_LIST.map(p => APPROVAL_PROGRESS_META[p].text)
+
+/**
+ * 这一环的**计时起点**：取所有已办记录里最晚的时间，一条都没有就用建单时间。
+ *
+ * 为什么取 max 而不是"最后一条"：驳回重审会让 decisions 追加多条，顺序不一定可靠；
+ * 与服务端超时跑批（server/reminders.ts 的 stepStartAt）同一个口径 ——
+ * 表格说"已等 2 小时"、提醒却按另一个起点算是不可接受的。
+ *
+ * @param handledAtList 各环节已办记录的办理时间（ISO；没办过的项传空）
+ * @param createdAt     建单时间（ISO）
+ */
+export function stepStartedAt (
+  handledAtList: readonly (string | undefined)[],
+  createdAt: string | undefined,
+): Date | null {
+  let latest = Number.NaN
+  for (const at of handledAtList) {
+    const t = at ? Date.parse(at) : Number.NaN
+    if (Number.isFinite(t) && (!Number.isFinite(latest) || t > latest)) {
+      latest = t
+    }
+  }
+  const created = createdAt ? Date.parse(createdAt) : Number.NaN
+  const start = Number.isFinite(latest) ? latest : created
+  return Number.isFinite(start) ? new Date(start) : null
+}
+
+/**
+ * 本环节已等待的**工作日小时**（与超时提醒同一套计时）。
+ *
+ * @param handledAtList 各环节已办记录的处理时间
+ * @param createdAt     建单时间
+ * @param now           现在
+ * @returns 保留 1 位小数；算不出来（没有起点）→ 0
+ */
+export function stepWaitHours (
+  handledAtList: readonly (string | undefined)[],
+  createdAt: string | undefined,
+  now: Date,
+): number {
+  const start = stepStartedAt(handledAtList, createdAt)
+  if (!start) {
+    return 0
+  }
+  return Math.round(workingHoursBetween(start, now) * 10) / 10
+}
 
 /**
  * 已等待的工作日小时数 → 进展状况。

@@ -18,7 +18,7 @@ import { runReminders } from './reminders'
  * 默认规则就是改造前的行为（工作日 48h 起、每天催当前审批人）。所以这里不抛错。
  * 每次跑批现读、不缓存：跑批本来就不频繁，而"改了规则要等缓存过期才生效"属于最难排查的一类问题。
  */
-async function readPushRules (): Promise<PushRules> {
+export async function readPushRules (): Promise<PushRules> {
   try {
     const { status, data } = await pbRequest(
       'GET',

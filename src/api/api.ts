@@ -899,6 +899,97 @@ export async function runReminderOnce (): Promise<Partial<ReminderRunEntry>> {
   return payload as Partial<ReminderRunEntry>
 }
 
+/* ==================== 手动催办（主页管理视图） ==================== */
+
+/** 一条催办投递结果（与 server/nudgeLog.ts 的 NudgeDeliveryRecord 同形） */
+export interface NudgeDeliveryResult {
+  personKey: string
+  name: string
+  orders: Array<{ orderId: string, orderNo: string }>
+  status: 'sent' | 'cooling' | 'no-contact' | 'whitelist' | 'failed'
+  at: string
+  error?: string
+}
+
+/** POST /api/reminders/nudge 的返回体 */
+export interface NudgeResult {
+  at: string
+  ms: number
+  by: string
+  cooldownHours: number
+  /** 请求里带了多少张单 */
+  requested: number
+  /** 其中仍处于审批中的 */
+  pending: number
+  sent: number
+  cooling: number
+  noContact: number
+  whitelist: number
+  failed: number
+  skippedOrders: Array<{ orderNo: string, reason: string }>
+  errors: string[]
+  deliveries: NudgeDeliveryResult[]
+}
+
+/**
+ * 手动催办一批审批单（**真的发飞书**）。
+ *
+ * 只传单号，不传收件人：服务端会重新定位每张单的当前环节与审批人，
+ * 按人聚合成一人一条，并套用「提醒设置」里的手动催办冷却。
+ * 需要登录 token —— 服务端据此校验调用者是管理员及以上。
+ */
+export async function nudgeOrders (orderIds: string[]): Promise<NudgeResult> {
+  const res = await fetchWithTimeout('/api/reminders/nudge', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': pb.authStore.token,
+    },
+    body: JSON.stringify({ orderIds }),
+  })
+  const payload = await res.json().catch(() => null)
+  if (!res.ok || !payload || payload.code !== 0) {
+    throw new Error(payload?.msg || `催办失败：HTTP ${res.status}`)
+  }
+  return payload.data as NudgeResult
+}
+
+/** 一批手动催办的记录（与 server/nudgeLog.ts 的 NudgeRunEntry 同形） */
+export interface NudgeLogEntry {
+  id: string
+  at: string
+  by: string
+  requested: number
+  pending: number
+  sent: number
+  cooldownHours: number
+  deliveries: NudgeDeliveryResult[]
+  skippedOrders: Array<{ orderNo: string, reason: string }>
+  errors: string[]
+}
+
+/** GET /api/reminders/nudge/log 的返回体 */
+export interface NudgeLogPayload {
+  /** 本次服务启动时刻 —— 记录只覆盖它之后（进程内缓冲，重启即清空） */
+  since: string
+  limits: { entries: number, deliveries: number }
+  items: NudgeLogEntry[]
+  /** 每张单最近一次被成功催办的时刻（ISO）—— 表格「最近催办」列用它 */
+  lastByOrder: Record<string, string>
+  /** 每个人最近一次被成功催办的时刻（ISO） */
+  lastByPerson: Record<string, string>
+}
+
+/** 读手动催办记录（主页「催办记录」页签 + 「最近催办」列） */
+export async function fetchNudgeLog (): Promise<NudgeLogPayload> {
+  const res = await fetchWithTimeout('/api/reminders/nudge/log')
+  const payload = await res.json().catch(() => null)
+  if (!res.ok || !payload || payload.code !== 0) {
+    throw new Error(payload?.msg || `读取催办记录失败：HTTP ${res.status}`)
+  }
+  return payload.data as NudgeLogPayload
+}
+
 /* ==================== 删除成员（角色设置页，仅超级管理员） ==================== */
 
 /** DELETE /api/users 的返回体，形状与 server/userDelete.ts 的 DeleteUserSummary 一致 */

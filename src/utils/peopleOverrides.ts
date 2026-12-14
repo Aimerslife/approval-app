@@ -1,6 +1,7 @@
 import type { DeptApproverOverride, GroupApproverOverride } from '@/utils/groupApprovers'
 import pb from '@/pocketbase.ts'
 import { applyApproverOverrides } from '@/utils/organazation'
+import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
 
 /**
  * 审批人覆盖值（角色设置「更换」的产物）→ 动态审批人取人链路的**灌入口**。
@@ -22,9 +23,15 @@ import { applyApproverOverrides } from '@/utils/organazation'
 /** 拉两张覆盖表并灌进取人状态。返回是否成功（失败 = 保持上一次/默认状态） */
 export async function hydrateApproverOverrides (): Promise<boolean> {
   try {
+    /*
+     * requestKey 必须与角色设置页的读入口（collection.getGroupApproverOverrides /
+     * getDeptApproverOverrides）分开：登录成功后本函数是 `void` 发起的，紧接着就 router.push，
+     * 若落在角色设置页，那边会立刻读同一张表 —— 同键会被 SDK 自动取消，
+     * 本函数的 catch 又会静默降级成默认值，表现就是「换过的人没生效」且无报错。
+     */
     const [groups, depts] = await Promise.all([
-      pb.collection('group_approvers').getFullList<GroupApproverOverride>({}),
-      pb.collection('dept_approvers').getFullList<DeptApproverOverride>({}),
+      pb.collection('group_approvers').getFullList<GroupApproverOverride>({ requestKey: PB_REQUEST_KEY.groupApproversHydrate }),
+      pb.collection('dept_approvers').getFullList<DeptApproverOverride>({ requestKey: PB_REQUEST_KEY.deptApproversHydrate }),
     ])
     applyApproverOverrides(groups, depts)
     return true

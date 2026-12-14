@@ -1,8 +1,15 @@
 import type { ApprovalChain, ApprovalChainItem, ApprovalOrder } from '@/types/approval'
 import { useUserStore } from '@/stores/user'
 import { APPROVAL_STATUS, receivedQuantities } from '@/types/approval'
-import { APPROVAL_STAGE_META, type ApprovalStage, approvalStageOf, type FilterableRow, toCellText } from '@/utils/approvalFilters'
+import { APPROVAL_STAGE_META, type ApprovalStage, approvalStageOf, type FilterableRow, MISSING, toCellText } from '@/utils/approvalFilters'
 import { flowContextOfOrder } from '@/utils/approvalFlow'
+import {
+  APPROVAL_PROGRESS_META,
+  type ApprovalProgress,
+  approvalProgressDetail,
+  approvalProgressOf,
+  stepWaitHours,
+} from '@/utils/approvalProgress'
 import { type FlowScope, flowScopeOf, lastHandledOf, mainOf, runtimeOf } from '@/utils/approvalRuntime'
 // PB 的 bi_rows 记录（含 data 快照）→ 界面用的中文 key 产品对象
 import { toProductView } from '@/utils/biRowFields'
@@ -36,6 +43,22 @@ export interface ApprovalRow extends FilterableRow {
   progress: string
   /** 办结 = 最后一次办理的绝对时间；流转中 = 从最近办理（没人办过则从建单）到现在的闲置时长 */
   idle: string
+  /**
+   * **本环节**已等待的工作日小时数（流转中）；已办结 = 0。
+   *
+   * 与「审批时长」(duration，整单从建单到现在) 区分开：管理员要回答的是
+   * "这张单卡在当前这个环节多久了"，整单时长会被前面办得很快的环节稀释掉。
+   * 计时口径与超时提醒完全一致（见 approvalProgress.stepWaitHours）。
+   */
+  waitHours: number
+  /** 本环节的时效档（正常 / 超时 / 滞留）—— 阈值取「提醒设置」里的 overdueHours */
+  waitProgress: ApprovalProgress
+  /** 时效档文案（表格「时效档」列 / 筛选选项）；已办结的是 '—' */
+  waitText: string
+  /** 时效档的悬浮说明（等了多久、对着哪个阈值） */
+  waitDetail: string
+  /** 最近一次**成功**催办的时间（来自服务端催办日志）；没催过 = ''。页面层回填 */
+  nudgeAt?: string
   /** 剩余接收数量（快照缺「总库存数量」时为 '—'，口径见 receivedQuantities） */
   remainingQty: string
   /** 展示状态**取值** 0..6（未审批/审批中/待定/通过/驳回/已接收/异常，见 utils/approvalFilters 的 APPROVAL_STAGE） */
@@ -208,6 +231,16 @@ export function toApprovalRow (order: ApprovalOrder): ApprovalRow {
   const progress = progressTextOf(finished, rt.currentStep, rt.chain.length)
   const idle = idleTextOf(finished, last?.handled_at, order.created)
   /*
+   * 本环节等待：把链上**所有**办理时间交给 stepWaitHours 取最晚的那条（没有就是建单时间）——
+   * 与服务端超时跑批同一口径，表格说"等了 2 小时"提醒才会在同一时刻发。
+   * 已办结的单没有"这一环还在等"可言，计 0、文案 '—'（历史表不摆这一列）。
+   */
+  const waitHours = finished
+    ? 0
+    : stepWaitHours(rt.chain.flat().map(m => m?.handled_at), order.created, new Date())
+  // 阈值在这里先用默认 48；页面拿到「提醒设置」里的 overdueHours 后会用同一算法覆盖（见 home.vue）
+  const waitProgress = approvalProgressOf(waitHours)
+  /*
    * 「剩余接收数量」：与审批页 qtyLedger 同一算法（receivedQuantities，扣接收量与净分配量）。
    * 快照里没有「总库存数量」时不给 remaining —— 未知不当成成立，显示 '—'。
    */
@@ -227,6 +260,13 @@ export function toApprovalRow (order: ApprovalOrder): ApprovalRow {
     creatorName: creatorName || '—',
     progress,
     idle,
+    waitHours,
+    waitProgress,
+    waitText: finished ? '—' : APPROVAL_PROGRESS_META[waitProgress].text,
+    waitDetail: finished ? '已办结' : approvalProgressDetail(waitProgress, waitHours),
+    nudgeAt: '',
+    // 筛「时效档」按文案比（与「状态」筛选同一套逻辑，见 approvalFilters 的 filterValueOf）
+    progressText: finished ? MISSING : APPROVAL_PROGRESS_META[waitProgress].text,
     remainingQty: ledger.remaining === undefined ? '—' : String(ledger.remaining),
     duration: formatTimeDiff(order.created, finishedAt ?? null),
     created: order.created ?? '',

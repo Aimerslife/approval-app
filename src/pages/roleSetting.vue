@@ -114,74 +114,137 @@
     </v-sheet>
 
     <!--
-      权限设置：把「谁能去哪些页面 / 能做哪些动作」摊开给人看（只读，不改配置）。
-      数据不抄副本 —— 页面清单由路由表 + permissions.ts 的 canAccess 实时推导，
-      动作清单由同一文件的 allowedActionsOf 给出，判定与守卫/菜单/按钮门控同源。
+      权限设置：按角色勾选「能去哪些页面」（数据落 PB role_route_rules，迁移 1797100000）。
+      页面清单从路由表推导（router.options.routes），与守卫/菜单共用 canAccess 同一判定；
+      「可执行操作」无运行时配置，仍由 permissions.ts 的静态动作表只读展示。
     -->
-    <PageHeader class="my-3" description="各角色可访问的页面与可执行的操作（由权限表实时推导，只读展示）" icon="mdi-shield-check-outline" title="权限设置" />
+    <PageHeader class="my-3" description="按角色勾选可访问的页面；保存后守卫与侧边栏菜单立即同口径生效" icon="mdi-shield-check-outline" title="权限设置" />
 
     <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
       <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
-        <div class="flex-grow-1">
-          <span class="text-[13px] text-medium-emphasis">
-            <b class="text-primary">{{ APP_ROLES.length }}</b> 个角色档位
-            · 页面 <b class="text-primary">{{ pageAccessRows.length }}</b> 项
-            · 操作 <b class="text-primary">{{ allActions.length }}</b> 项</span>
-        </div>
+        <v-select
+          v-model="permRole"
+          class="filter-input"
+          density="compact"
+          hide-details
+          :items="permRoleOptions"
+          label="选择角色"
+          :loading="permLoading"
+          prepend-inner-icon="mdi-shield-account-outline"
+          style="max-width: 260px"
+          variant="outlined"
+          @update:model-value="applyPermDraft"
+        />
 
-        <!-- 动作说明较长，悬浮 v-tooltip 看（与全站气泡样式统一） -->
-        <span class="text-[12px] text-medium-emphasis">操作说明悬浮在名称上可见</span>
+        <v-chip
+          color="info"
+          label
+          size="small"
+          variant="tonal"
+        >
+          可访问 <b>{{ permVisibleCount }}</b> / {{ permRouteItems.length }} 个页面
+        </v-chip>
+
+        <v-spacer />
+
+        <v-btn :disabled="!permDirty" size="small" variant="text" @click="resetPermDraft">撤销改动</v-btn>
+
+        <v-btn v-if="permHasOwnRule" size="small" variant="text" @click="askResetPerm">恢复默认</v-btn>
+
+        <v-btn
+          color="primary"
+          :disabled="!permDirty"
+          :loading="permSaving"
+          size="small"
+          variant="flat"
+          @click="savePerm"
+        >保存</v-btn>
       </div>
 
       <v-divider />
 
-      <v-data-table
-        class="text-[12px]"
-        density="compact"
-        :headers="permHeaders"
-        hide-default-footer
-        hover
-        :items="pageAccessRows"
-      >
-        <template #item.role="{ item }">
-          <v-chip color="primary" label size="small" variant="tonal">{{ item.roleLabel }}</v-chip>
-        </template>
+      <div v-if="!permRole" class="pa-8 text-center text-[13px] text-medium-emphasis">
+        选择一个角色后，勾选它可以访问的页面（不勾选 = 不可访问）
+      </div>
 
-        <!-- 页面 chips：悬浮看路径；超出列宽自动换行 -->
-        <template #item.pages="{ item }">
-          <div class="perm-chips">
-            <v-tooltip
-              v-for="p in item.pages"
-              :key="p.path"
-              location="top"
-            >
-              <template #activator="{ props }">
-                <v-chip label size="small" variant="tonal" v-bind="props">{{ p.title }}</v-chip>
-              </template>
-              {{ p.path }}
-            </v-tooltip>
+      <div v-else class="py-3">
+        <div class="d-flex align-center flex-wrap ga-3 px-2 pb-3">
+          <v-text-field
+            v-model="permSearch"
+            class="filter-input"
+            clearable
+            density="compact"
+            hide-details
+            label="搜索页面"
+            prepend-inner-icon="mdi-magnify"
+            single-line
+            style="max-width: 240px"
+            variant="outlined"
+          />
 
-            <span v-if="item.pages.length === 0" class="text-disabled">—</span>
+          <span v-if="permInheritedFrom" class="text-[12px] text-medium-emphasis">
+            该角色尚未单独设置，当前勾选来自默认权限口径；保存后以勾选为准
+          </span>
+
+          <span v-else class="text-[12px] text-medium-emphasis">
+            已按勾选授权：勾了的页面才能进，保底页（入口页等）始终放行
+          </span>
+        </div>
+
+        <div class="perm-groups">
+          <div v-for="group in permGroups" :key="group.name" class="perm-group">
+            <div class="perm-group__head">
+              <span class="perm-group__title">{{ group.name }}</span>
+              <span class="text-[12px] text-medium-emphasis">{{ group.visible }} / {{ group.routes.length }}</span>
+              <v-spacer />
+              <v-btn size="x-small" variant="text" @click="setPermGroup(group, true)">全选</v-btn>
+              <v-btn size="x-small" variant="text" @click="setPermGroup(group, false)">全不选</v-btn>
+            </div>
+
+            <div class="perm-grid">
+              <v-checkbox
+                v-for="r in group.shown"
+                :key="r.path"
+                class="fv-check text-[12px]"
+                color="primary"
+                density="compact"
+                :disabled="isProtectedPermPath(r.path)"
+                hide-details
+                :model-value="!permDraftDenied.has(r.path)"
+                @update:model-value="setPermAllowed(r.path, $event)"
+              >
+                <template #label>
+                  <v-tooltip location="top">
+                    <template #activator="{ props }">
+                      <span class="text-[12px]" v-bind="props">{{ r.title }}</span>
+                    </template>
+                    {{ r.path }}
+                  </v-tooltip>
+                </template>
+              </v-checkbox>
+            </div>
           </div>
-        </template>
+        </div>
 
-        <template #item.actions="{ item }">
-          <div class="perm-chips">
-            <v-tooltip
-              v-for="a in item.actions"
-              :key="a.key"
-              location="top"
-            >
-              <template #activator="{ props }">
-                <v-chip label size="small" variant="tonal" v-bind="props">{{ a.title }}</v-chip>
-              </template>
-              {{ a.desc }}
-            </v-tooltip>
+        <v-divider class="mt-3" />
 
-            <span v-if="item.actions.length === 0" class="text-disabled">—</span>
-          </div>
-        </template>
-      </v-data-table>
+        <div class="perm-chips px-2 py-2">
+          <span class="text-[12px] text-medium-emphasis mr-2">可执行操作（随角色档位固定）：</span>
+
+          <v-tooltip
+            v-for="a in permActions"
+            :key="a.key"
+            location="top"
+          >
+            <template #activator="{ props }">
+              <v-chip label size="small" variant="tonal" v-bind="props">{{ a.title }}</v-chip>
+            </template>
+            {{ a.desc }}
+          </v-tooltip>
+
+          <span v-if="permActions.length === 0" class="text-disabled">—</span>
+        </div>
+      </div>
     </v-sheet>
 
     <!-- 团队 → 默认审批人：数据在 data/people.json（页面上的「新增团队」直接写它，见 utils/peopleConfig） -->
@@ -383,6 +446,120 @@
           </div>
         </template>
       </v-data-table>
+    </v-sheet>
+
+    <PageHeader
+      class="my-3"
+      description="按部门控制「任务 / 数据管理」表格里显示哪些产品字段；默认全部可见，子部门未单独设置时继承上级"
+      icon="mdi-table-eye"
+      title="数据字段显示"
+    />
+
+    <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
+      <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
+        <v-autocomplete
+          v-model="fieldVisDeptPath"
+          class="filter-input"
+          clearable
+          density="compact"
+          hide-details
+          item-title="label"
+          item-value="path"
+          :items="fieldVisDeptOptions"
+          label="选择部门"
+          :loading="fieldVisLoading"
+          prepend-inner-icon="mdi-account-group-outline"
+          style="max-width: 420px"
+          variant="outlined"
+          @update:model-value="applyFieldVisDraft"
+        />
+
+        <v-chip
+          v-if="fieldVisDeptPath"
+          color="info"
+          label
+          size="small"
+          variant="tonal"
+        >
+          显示 <b>{{ fieldVisVisibleCount }}</b> / {{ PRODUCT_FIELDS.length }} 个字段
+        </v-chip>
+
+        <v-spacer />
+
+        <v-btn :disabled="!fieldVisDirty" size="small" variant="text" @click="resetFieldVisDraft">撤销改动</v-btn>
+
+        <v-btn v-if="fieldVisHasOwnRule" size="small" variant="text" @click="resetFieldVis">恢复默认（全部显示）</v-btn>
+
+        <v-btn
+          color="primary"
+          :disabled="!fieldVisDeptPath || !fieldVisDirty"
+          :loading="fieldVisSaving"
+          size="small"
+          variant="flat"
+          @click="saveFieldVis"
+        >保存</v-btn>
+      </div>
+
+      <v-divider />
+
+      <div v-if="!fieldVisDeptPath" class="pa-8 text-center text-[13px] text-medium-emphasis">
+        选择一个部门后，勾选该部门可见的数据字段（不勾选 = 隐藏；默认全部可见）
+      </div>
+
+      <div v-else class="py-3">
+        <div class="d-flex align-center flex-wrap ga-3 px-2 pb-3">
+          <v-text-field
+            v-model="fieldVisSearch"
+            class="filter-input"
+            clearable
+            density="compact"
+            hide-details
+            label="搜索字段"
+            prepend-inner-icon="mdi-magnify"
+            single-line
+            style="max-width: 240px"
+            variant="outlined"
+          />
+
+          <span v-if="fieldVisInheritedFrom" class="text-[12px] text-medium-emphasis">
+            本部门尚未单独设置，当前勾选状态来自上级「{{ fieldVisInheritedFrom }}」；保存后仅对本部门生效
+          </span>
+
+          <span v-else class="text-[12px] text-medium-emphasis">
+            未勾选的字段对该部门成员隐藏；保存后立即生效
+          </span>
+        </div>
+
+        <div class="fv-groups">
+          <div v-for="group in fieldVisGroups" :key="group.name" class="fv-group">
+            <div class="fv-group__head">
+              <span class="fv-group__title">{{ group.name }}</span>
+              <span class="text-[12px] text-medium-emphasis">{{ group.visible }} / {{ group.fields.length }}</span>
+              <v-spacer />
+              <v-btn size="x-small" variant="text" @click="setFieldVisGroup(group, true)">全选</v-btn>
+              <v-btn size="x-small" variant="text" @click="setFieldVisGroup(group, false)">全不选</v-btn>
+            </div>
+
+            <div class="fv-grid">
+              <v-checkbox
+                v-for="f in group.shown"
+                :key="f.key"
+                class="fv-check text-[12px]"
+                color="primary"
+                density="compact"
+                hide-details
+                :label="f.title"
+                :model-value="!fieldVisDraftHidden.has(f.key)"
+                @update:model-value="setFieldVisible(f.key, $event)"
+              >
+                <template #label>
+                  <span class="text-[12px]">{{ f.title }}</span>
+                </template>
+              </v-checkbox>
+            </div>
+          </div>
+        </div>
+      </div>
     </v-sheet>
 
     <PageHeader class="my-3" description="呆滞库存管理制度 · 责任归属与标准：二级原因 → 各部门承担比率" icon="mdi-chart-donut" title="责任划分" />
@@ -759,6 +936,10 @@
             他经手过的审批单<b>不受影响</b>。
           </template>
 
+          <template v-else-if="confirmKind === 'perm-reset'">
+            将清除「<b>{{ permRole ? ROLE_LABELS[permRole] : '' }}</b>」的勾选记录，恢复为默认权限口径（未登记的路由按静态表放行）。
+          </template>
+
           <template v-else>
             确定删除「<b>{{ warehouseConfirmLabel }}</b>」吗？
             删除后新建的审批单里不会再出现它。
@@ -873,7 +1054,7 @@
               v-model="addDraft.parent"
               class="filter-input h-[28px]"
               density="compact"
-              :items="deptOptions"
+              :items="fieldVisDeptOptions"
               label="上级部门"
               placeholder="选已有部门，或直接输入新部门"
               variant="outlined"
@@ -1033,16 +1214,20 @@
 <script lang="ts" setup>
   import type { OrgSelectedUser, OrgSelectPayload } from '@/components/OrgTree.vue'
   // 删除成员走 app server 特权接口（users 的 deleteRule 不放行超管，见 server/userDelete.ts）
-  import { deleteUser } from '@/api/api'
+  import { deleteUser, fetchOrgTreeCache, type OrgTreeNode } from '@/api/api'
   import OrgTree from '@/components/OrgTree.vue'
   import PageHeader from '@/components/PageHeader.vue'
   import pb from '@/pocketbase.ts'
   import { useAppStore } from '@/stores/app'
   import { useAvatarDirectory } from '@/stores/avatarDirectory'
+  import { useFieldVisibilityStore } from '@/stores/fieldVisibility'
+  import { useRouteAccessStore } from '@/stores/routeAccess'
+  import { useUserStore } from '@/stores/user'
   import { findDeptChangeProblem, findPersonProblem, PEOPLE_JSON_PATH } from '@/types/people'
   import {
     deleteDeptApproverOverride,
     deleteGroupApproverOverride,
+    FIELD_VISIBILITY_SETUP_ERROR,
     getDeptApproverOverrides,
     getGroupApproverOverrides,
     getUserInfo,
@@ -1054,6 +1239,7 @@
     resetWarehouses,
     RESP_OWNERS_SETUP_ERROR,
     RESP_SETUP_ERROR,
+    ROLE_ROUTE_SETUP_ERROR,
     saveDeptApprover,
     saveGroupApprover,
     saveResponsibilities,
@@ -1063,6 +1249,12 @@
     type UserInfo,
     WAREHOUSE_SETUP_ERROR,
   } from '@/utils/collection'
+  import {
+    findFieldVisibilityProblem,
+    normalizeDeptPath,
+    normalizeHiddenFields,
+    resolveFieldVisibility,
+  } from '@/utils/fieldVisibility'
   import {
     type ApproverDisplayRow,
     attachDeptApprovers,
@@ -1088,6 +1280,7 @@
    * 权限静默失效（见 roleList 上的说明）。
    */
   import { allowedActionsOf, type AppRole, canAccess, normalizeRole, ROLE_LABELS } from '@/utils/permissions'
+  import { PRODUCT_FIELD_GROUPS, PRODUCT_FIELDS, type ProductField } from '@/utils/productFields'
   import {
     cleanOwners,
     cleanResponsibilityRow,
@@ -1103,6 +1296,8 @@
     type ResponsibilityRow,
     type RespOwnerEntry,
   } from '@/utils/responsibility'
+  // 权限设置区勾选链路的纯逻辑：保底页清单 + 勾选结果清洗（见 utils/routeAccess）
+  import { PROTECTED_PATHS, sanitizeRouteAccessPaths } from '@/utils/routeAccess'
   import {
     cleanWarehouse,
     findBadWarehouse,
@@ -1186,45 +1381,248 @@
     return roleList.value.find(item => item.key === currentRole.value)?.permission || []
   })
 
-  /* ==================== 权限设置（只读展示区） ==================== */
+  /* ==================== 权限设置（按角色勾选可访问页面） ==================== */
   /*
-   * 与上面 roleList 的分工：roleList.permission 是**界面说明**（手写的，别当权限依据），
-   * 这里摊开的是**真表** —— 页面与动作的判定与路由守卫 / 菜单 / 按钮门控同源，
-   * 权限表一改，这张表跟着变，不需要维护两份。
+   * 与「数据字段显示」同构的草稿链路：选角色 → 勾选 → 撤销/恢复默认/保存。
+   * 与它的两点差别：
+   *   · 存的是**允许**清单且语义是翻转——保存过的角色改为「勾了才放行」
+   *     （见 utils/routeAccess 的口径说明），所以保底页（入口页 + 权限管理页）
+   *     在界面上禁勾、保存时强制保留，防止把自己锁死；
+   *   · 数据落 PB role_route_rules（迁移 1797100000），stores/routeAccess
+   *     保存后 reload，守卫/菜单/页面判定立即同口径生效。
    */
 
-  /** 三档角色按页面上方 roleList 的顺序展示（superAdmin → approval → normal） */
+  /** 三档角色按原有顺序展示（superAdmin → approval → normal） */
   const APP_ROLES: AppRole[] = ['superAdmin', 'approval', 'normal']
 
+  const routeAccess = useRouteAccessStore()
+
+  const permRole = ref<AppRole | ''>('')
+  const permLoading = ref(false)
+  const permSaving = ref(false)
+  const permSearch = ref('')
+  /** 草稿里没勾的页面（界面勾选 = 允许，所以这里是"没勾的"那批） */
+  const permDraftDenied = ref<Set<string>>(new Set())
+  /** 进入该角色时的草稿快照（判断有没有改过；数组即可，比较时按集合语义） */
+  const permBaseline = ref<string[]>([])
+  /** 该角色有没有自己的覆盖行（false 时「恢复默认」没有意义） */
+  const permHasOwnRule = ref(false)
+  /** 该角色尚未单独设置（勾选状态来自静态权限表的推导） */
+  const permInheritedFrom = ref(false)
+
+  const permRoleOptions = APP_ROLES.map(role => ({ title: ROLE_LABELS[role], value: role }))
+
   /**
-   * 页面行：从路由表派生「每个角色能去的页面」。
-   * · 只收站内业务路由：登录页（public）不算权限管辖范围；
-   * · 中文名直接取路由 meta.title，与浏览器标签页同一个来源，不抄第二份；
-   * · 未登记 ROUTE_ROLES 的路由 = 任何角色都能去（fail-open 口径，见 permissions.ts），
-   *   canAccess 对它们恒真，展示口径自然一致（如「提醒设置」「文档」三档都会出现）。
+   * 可勾选的页面清单：从路由表派生（站内业务路由，必须配了中文名）。
+   * 路由表是唯一来源——新增页面自动出现在勾选列表里，不用维护第二份。
    */
-  const pageAccessRows = computed(() =>
-    APP_ROLES.map(role => ({
-      role,
-      roleLabel: ROLE_LABELS[role],
-      pages: router.options.routes.flatMap(r => {
-        const title = r.meta?.title
-        // 只收站内业务路由（登录页 public 不算权限管辖）且必须配了中文名
-        if (r.meta?.public || typeof title !== 'string') return []
-        return canAccess(role, r.path) ? [{ path: r.path, title }] : []
-      }),
-      actions: allowedActionsOf(role),
-    })),
+  const permRouteItems = computed(() =>
+    router.options.routes.flatMap(r => {
+      const title = r.meta?.title
+      if (r.meta?.public || typeof title !== 'string') return []
+      return [{ path: r.path, title }]
+    }),
   )
 
-  /** 表头用不到（列标题写死在 permHeaders），动作总数只给工具栏的统计句 */
-  const allActions = computed(() => allowedActionsOf('superAdmin'))
+  /** 保底页（该角色入口页 + 超管的权限管理页）：无条件放行，界面禁勾 */
+  function isProtectedPermPath (path: string): boolean {
+    return !!permRole.value && PROTECTED_PATHS[permRole.value].includes(path)
+  }
 
-  const permHeaders = ref([
-    { title: '角色', key: 'role', align: 'start', sortable: false },
-    { title: '可访问页面', key: 'pages', align: 'start', sortable: false },
-    { title: '可执行操作', key: 'actions', align: 'start', sortable: false },
-  ] as const)
+  /** 路由分组的静态声明：新分组在这里加一行（path 前缀 or 精确匹配） */
+  interface PermGroupDef { name: string, match: (path: string) => boolean }
+  const PERM_GROUPS: PermGroupDef[] = [
+    { name: '审批任务', match: p => ['/home', '/mine', '/singleJudge', '/approvalPage', '/approvalDetail'].includes(p) },
+    { name: '数据查看', match: p => ['/setDatas', '/analyze', '/lossCalc'].includes(p) },
+    { name: '业务配置', match: p => ['/workStream', '/approvalModel', '/createStream', '/mockRun', '/feeSettings'].includes(p) },
+    { name: '系统设置', match: p => ['/roleSetting', '/userSetting', '/alarmSetting', '/knowledge', '/logic', '/editRule', '/editStream', '/'].includes(p) },
+  ]
+
+  /** 分组渲染的一行：routes = 整组的页面（全选/全不选用），shown = 命中搜索词的（渲染用） */
+  interface PermGroupView { name: string, routes: Array<{ path: string, title: string }>, shown: Array<{ path: string, title: string }>, visible: number }
+
+  const permGroups = computed<PermGroupView[]>(() => {
+    const kw = permSearch.value.trim().toLowerCase()
+    const match = (r: { path: string, title: string }) => `${r.title} ${r.path}`.toLowerCase().includes(kw)
+
+    const groups: PermGroupView[] = PERM_GROUPS.map(group => {
+      const routes = permRouteItems.value.filter(r => group.match(r.path))
+      return {
+        name: group.name,
+        routes,
+        shown: kw ? routes.filter(r => match(r)) : routes,
+        visible: routes.filter(r => !permDraftDenied.value.has(r.path)).length,
+      }
+    })
+
+    // 兜底：清单里没归组的路由（以后新加的页面）单独成组，别在界面上消失
+    const grouped = new Set(PERM_GROUPS.flatMap(g => permRouteItems.value.filter(r => g.match(r.path)).map(r => r.path)))
+    const rest = permRouteItems.value.filter(r => !grouped.has(r.path))
+    if (rest.length > 0) {
+      groups.push({
+        name: '其它',
+        routes: rest,
+        shown: kw ? rest.filter(r => match(r)) : rest,
+        visible: rest.filter(r => !permDraftDenied.value.has(r.path)).length,
+      })
+    }
+
+    return groups.filter(g => g.routes.length > 0)
+  })
+
+  const permVisibleCount = computed(() => permRouteItems.value.length - permDraftDenied.value.size)
+
+  /** 草稿是否改过（按"没勾集合"比较，与勾选顺序无关） */
+  const permDirty = computed(() => {
+    const baseline = permBaseline.value
+    if (baseline.length !== permDraftDenied.value.size) {
+      return true
+    }
+    return baseline.some(path => !permDraftDenied.value.has(path))
+  })
+
+  /** 该角色静态口径下允许的路径（无覆盖时的勾选基线，口径与 canAccess 一致） */
+  function staticAllowedPaths (role: AppRole): string[] {
+    return permRouteItems.value
+      .filter(r => canAccess(role, r.path))
+      .map(r => r.path)
+  }
+
+  /**
+   * 切角色 / 保存后：把草稿重置成该角色的"实际生效值"。
+   * 没配过时展示静态口径的推导（管理员看到的就是成员实际看到的），保存才落成覆盖行。
+   */
+  function applyPermDraft () {
+    const role = permRole.value
+    if (!role) {
+      permDraftDenied.value = new Set()
+      permBaseline.value = []
+      permHasOwnRule.value = false
+      permInheritedFrom.value = false
+      return
+    }
+
+    const own = routeAccess.rules.find(rule => rule.role === role)
+    const effective = own ? own.paths : staticAllowedPaths(role)
+
+    permHasOwnRule.value = !!own
+    permInheritedFrom.value = !own
+    permBaseline.value = permRouteItems.value.map(r => r.path).filter(p => !effective.includes(p))
+    permDraftDenied.value = new Set(permBaseline.value)
+  }
+
+  /** 撤销本次改动（回到进入该角色时的状态） */
+  function resetPermDraft () {
+    applyPermDraft()
+  }
+
+  /** 单个页面的勾选（勾上 = 允许 = 从"没勾"集合里移除） */
+  function setPermAllowed (path: string, allowed: boolean | null) {
+    const next = new Set(permDraftDenied.value)
+    if (allowed) {
+      next.delete(path)
+    } else {
+      next.add(path)
+    }
+    permDraftDenied.value = next
+  }
+
+  /** 分组全选 / 全不选（保底页除外，按整组算，不受搜索词影响） */
+  function setPermGroup (group: PermGroupView, allowed: boolean) {
+    const next = new Set(permDraftDenied.value)
+    for (const r of group.routes) {
+      if (isProtectedPermPath(r.path)) {
+        continue
+      }
+      if (allowed) {
+        next.delete(r.path)
+      } else {
+        next.add(r.path)
+      }
+    }
+    permDraftDenied.value = next
+  }
+
+  /** 写失败时的提示：集合没建 / 权限不够就把原因原样说出来 */
+  function permErrorHint (error: unknown): string {
+    return error instanceof Error && error.name === ROLE_ROUTE_SETUP_ERROR
+      ? error.message
+      : '保存失败，请稍后重试'
+  }
+
+  async function savePerm () {
+    const role = permRole.value
+    if (!role) {
+      return
+    }
+
+    const allowed = permRouteItems.value
+      .map(r => r.path)
+      .filter(p => !permDraftDenied.value.has(p))
+
+    permSaving.value = true
+    try {
+      await routeAccess.save({ role, paths: sanitizeRouteAccessPaths(role, allowed, permRouteItems.value.map(r => r.path)) })
+      applyPermDraft()
+      appStore.notify(
+        `已保存「${ROLE_LABELS[role]}」的页面授权（允许 ${allowed.length} 个页面）`,
+        'success',
+      )
+    } catch (error) {
+      console.error('[roleSetting] 保存角色页面授权失败:', error)
+      appStore.notify(permErrorHint(error), 'error')
+    } finally {
+      permSaving.value = false
+    }
+  }
+
+  /** 恢复默认：先弹确认（动的是权限本身），删掉该角色的覆盖行（= 回静态权限表） */
+  function askResetPerm () {
+    if (!permRole.value) {
+      return
+    }
+    confirmTarget.value = null
+    confirmKind.value = 'perm-reset'
+  }
+
+  async function resetPerm () {
+    const role = permRole.value
+    if (!role) {
+      return
+    }
+
+    permSaving.value = true
+    try {
+      await routeAccess.reset(role)
+      applyPermDraft()
+      appStore.notify(`「${ROLE_LABELS[role]}」已恢复为默认权限口径`, 'success')
+    } catch (error) {
+      console.error('[roleSetting] 恢复角色页面授权失败:', error)
+      appStore.notify(permErrorHint(error), 'error')
+    } finally {
+      permSaving.value = false
+    }
+  }
+
+  /** 初始化：拉覆盖表 + 预选登录人的角色（管理员一进来就能看自己这档） */
+  async function loadPermSection () {
+    permLoading.value = true
+    try {
+      await routeAccess.ensure()
+      if (!permRole.value) {
+        const mine = normalizeRole(userStore.user?.role)
+        if (APP_ROLES.includes(mine)) {
+          permRole.value = mine
+        }
+      }
+    } finally {
+      permLoading.value = false
+      applyPermDraft()
+    }
+  }
+
+  /** 表头用不到（勾选式布局没有列头），动作清单只给勾选区底部的只读展示 */
+  const permActions = computed(() => allowedActionsOf(permRole.value || 'superAdmin'))
 
   /**
    * 表格「权限」列：按**该成员自己的**角色推导。
@@ -1728,7 +2126,7 @@
    * 仓库与责任划分共用这一个弹窗，按 `confirmKind` 切换文案与动作，
    * 避免为四件"取消/确定"几乎一样的事写两套弹窗。
    */
-  const confirmKind = ref<'remove' | 'reset' | 'resp-remove' | 'resp-reset' | 'resp-owners-reset' | 'user-remove' | null>(null)
+  const confirmKind = ref<'remove' | 'reset' | 'resp-remove' | 'resp-reset' | 'resp-owners-reset' | 'user-remove' | 'perm-reset' | null>(null)
   /** 仓库删除存行对象；责任划分删除存带 idx 的行（同名规则合法共存，按索引定位才稳）；成员删除存账号行 */
   const confirmTarget = ref<WarehouseRow | (ResponsibilityRow & { idx: number }) | UserInfo | null>(null)
   const confirmLoading = ref(false)
@@ -1741,13 +2139,14 @@
     },
   })
 
-  const confirmIsReset = computed(() => confirmKind.value === 'reset' || confirmKind.value === 'resp-reset' || confirmKind.value === 'resp-owners-reset')
+  const confirmIsReset = computed(() => confirmKind.value === 'reset' || confirmKind.value === 'resp-reset' || confirmKind.value === 'resp-owners-reset' || confirmKind.value === 'perm-reset')
   const confirmTitle = computed(() => {
     if (confirmKind.value === 'reset') return '恢复默认仓库清单'
     if (confirmKind.value === 'resp-reset') return '恢复默认责任划分'
     if (confirmKind.value === 'resp-remove') return '删除责任划分规则'
     if (confirmKind.value === 'resp-owners-reset') return '清空全部部门责任人'
     if (confirmKind.value === 'user-remove') return '删除成员'
+    if (confirmKind.value === 'perm-reset') return '恢复默认页面授权'
     return '删除仓库'
   })
   /** 确认文案里"删除对象"的名字（模板里不直接摸联合类型的字段，类型上过不去） */
@@ -1812,6 +2211,11 @@
 
           break
         }
+        case 'perm-reset': {
+          await resetPerm()
+
+          break
+        }
         default: { if (kind === 'resp-remove' && target && 'idx' in target) {
           // 同名规则合法共存（制度表里"外观专利侵权（产品合规中心承接）"本就有两行），按索引删
           await saveResponsibilities(respRows.value.filter((_, i) => i !== target.idx))
@@ -1824,12 +2228,25 @@
         }
         }
       }
-      if (kind === 'resp-owners-reset') {
-        await loadRespOwnerList()
-      } else if (kind === 'user-remove') {
-      // 成员列表已在 runRemoveUser 里刷新过，这里无需再拉
-      } else {
-        await (kind === 'reset' || kind === 'remove' ? loadWarehouseList() : loadRespList())
+      switch (kind) {
+        case 'resp-owners-reset': {
+          await loadRespOwnerList()
+
+          break
+        }
+        case 'user-remove': {
+          // 成员列表已在 runRemoveUser 里刷新过，这里无需再拉
+
+          break
+        }
+        case 'perm-reset': {
+          // 页面授权已在 resetPerm 里 reload 过（store 层），无需再拉
+
+          break
+        }
+        default: {
+          await (kind === 'reset' || kind === 'remove' ? loadWarehouseList() : loadRespList())
+        }
       }
       closeConfirm()
     } catch (error) {
@@ -1840,10 +2257,260 @@
         ? respOwnersErrorHint(error)
         : kind === 'user-remove'
           ? (error instanceof Error ? error.message : '删除失败，请稍后重试')
-          : kind.startsWith('resp') ? respErrorHint(error) : warehouseErrorHint(error)
+          : kind === 'perm-reset'
+            ? permErrorHint(error)
+            : kind.startsWith('resp') ? respErrorHint(error) : warehouseErrorHint(error)
       appStore.notify(hint, 'error')
     } finally {
       confirmLoading.value = false
+    }
+  }
+
+  /* ==================== 数据字段显示（部门 → 产品字段显隐） ==================== */
+  /*
+   * 口径见 utils/fieldVisibility 的文件头：只存"隐藏"的字段（没有规则 = 全部可见），
+   * 本部门没配则继承最近的上级部门。数据落 PB field_visibility_rules（1797000000 迁移），
+   * 表格侧由 stores/fieldVisibility + composables/useDataTableLayout 消费。
+   */
+
+  const userStore = useUserStore()
+  const fieldVisibility = useFieldVisibilityStore()
+
+  /** 通讯录部门树拍平后的候选（label 用完整路径，重名部门一眼能分清） */
+  interface DeptOption { id: string, name: string, path: string, label: string }
+  /** 分组渲染的一行：fields = 整组的字段（全选/全不选用），shown = 命中搜索词的（渲染用） */
+  interface FieldGroupView { name: string, fields: ProductField[], shown: ProductField[], visible: number }
+
+  const fieldVisDeptOptions = ref<DeptOption[]>([])
+  const fieldVisDeptPath = ref('')
+  const fieldVisLoading = ref(false)
+  const fieldVisSaving = ref(false)
+  const fieldVisSearch = ref('')
+  /** 草稿里隐藏的字段（界面上勾选 = 可见，所以这里是"没勾的"那批） */
+  const fieldVisDraftHidden = ref<Set<string>>(new Set())
+  /** 进入该部门时的草稿快照（判断有没有改过；数组即可，比较时按集合语义） */
+  const fieldVisBaseline = ref<string[]>([])
+  /** 本部门没有自己的规则、当前显示的是继承来的配置时，记下上级路径 */
+  const fieldVisInheritedFrom = ref('')
+
+  const fieldByKey = new Map(PRODUCT_FIELDS.map(f => [f.key, f]))
+
+  const fieldVisGroups = computed<FieldGroupView[]>(() => {
+    const kw = fieldVisSearch.value.trim().toLowerCase()
+    const match = (f: ProductField) => `${f.title} ${f.key}`.toLowerCase().includes(kw)
+
+    const groups: FieldGroupView[] = PRODUCT_FIELD_GROUPS.map(group => {
+      const fields = group.keys
+        .map(key => fieldByKey.get(key))
+        .filter((f): f is ProductField => !!f)
+      return {
+        name: group.name,
+        fields,
+        shown: kw ? fields.filter(f => match(f)) : fields,
+        visible: fields.filter(f => !fieldVisDraftHidden.value.has(f.key)).length,
+      }
+    })
+
+    // 兜底：字段清单里没归组的（以后新加的字段）单独成组，别在界面上消失
+    const grouped = new Set(PRODUCT_FIELD_GROUPS.flatMap(g => g.keys))
+    const rest = PRODUCT_FIELDS.filter(f => !grouped.has(f.key))
+    if (rest.length > 0) {
+      groups.push({
+        name: '其它',
+        fields: rest,
+        shown: kw ? rest.filter(f => match(f)) : rest,
+        visible: rest.filter(f => !fieldVisDraftHidden.value.has(f.key)).length,
+      })
+    }
+
+    return groups.filter(g => g.shown.length > 0)
+  })
+
+  const fieldVisVisibleCount = computed(() => PRODUCT_FIELDS.length - fieldVisDraftHidden.value.size)
+
+  /** 草稿是否改过（按"隐藏集合"比较，与勾选顺序无关） */
+  const fieldVisDirty = computed(() => {
+    const baseline = fieldVisBaseline.value
+    if (baseline.length !== fieldVisDraftHidden.value.size) {
+      return true
+    }
+    return baseline.some(key => !fieldVisDraftHidden.value.has(key))
+  })
+
+  /** 本部门有没有自己的规则（false 时「恢复默认」没有意义） */
+  const fieldVisHasOwnRule = computed(() => ownFieldVisRule(fieldVisDeptPath.value) !== null)
+
+  /** 本部门自己的规则（不含继承） */
+  function ownFieldVisRule (deptPath: string) {
+    const path = normalizeDeptPath(deptPath)
+    if (!path) {
+      return null
+    }
+    return fieldVisibility.rules.find(rule => normalizeDeptPath(rule.dept_path) === path) ?? null
+  }
+
+  /**
+   * 切部门 / 保存后：把草稿重置成该部门的"实际生效值"。
+   * 本部门没配过时展示继承到的配置（管理员看到的就是成员实际看到的），保存才会落成本部门的规则。
+   */
+  function applyFieldVisDraft () {
+    const path = normalizeDeptPath(fieldVisDeptPath.value)
+    if (!path) {
+      fieldVisDraftHidden.value = new Set()
+      fieldVisBaseline.value = []
+      fieldVisInheritedFrom.value = ''
+      return
+    }
+
+    const own = ownFieldVisRule(path)
+    const resolved = resolveFieldVisibility(fieldVisibility.rules, { department_path: path })
+    const effective = own
+      ? normalizeHiddenFields(own.hidden_fields)
+      : (resolved
+        ? normalizeHiddenFields(resolved.rule.hidden_fields)
+        : [])
+
+    fieldVisDraftHidden.value = new Set(effective)
+    fieldVisBaseline.value = [...effective]
+    fieldVisInheritedFrom.value = !own && resolved?.inherited ? resolved.rule.dept_path : ''
+  }
+
+  /** 撤销本次改动（回到进入该部门时的状态） */
+  function resetFieldVisDraft () {
+    applyFieldVisDraft()
+  }
+
+  /** 单个字段的勾选（勾上 = 可见 = 从隐藏集合里移除） */
+  function setFieldVisible (key: string, visible: boolean | null) {
+    const next = new Set(fieldVisDraftHidden.value)
+    if (visible) {
+      next.delete(key)
+    } else {
+      next.add(key)
+    }
+    fieldVisDraftHidden.value = next
+  }
+
+  /** 分组全选 / 全不选（按整组算，不受搜索词影响） */
+  function setFieldVisGroup (group: FieldGroupView, visible: boolean) {
+    const next = new Set(fieldVisDraftHidden.value)
+    for (const f of group.fields) {
+      if (visible) {
+        next.delete(f.key)
+      } else {
+        next.add(f.key)
+      }
+    }
+    fieldVisDraftHidden.value = next
+  }
+
+  /** 写失败时的提示：环境没准备好（未应用迁移）就把原因原样说出来 */
+  function fieldVisErrorHint (error: unknown): string {
+    return error instanceof Error && error.name === FIELD_VISIBILITY_SETUP_ERROR
+      ? error.message
+      : '保存失败，请稍后重试'
+  }
+
+  async function saveFieldVis () {
+    const path = normalizeDeptPath(fieldVisDeptPath.value)
+    const option = fieldVisDeptOptions.value.find(o => o.path === path)
+    if (!path || !option) {
+      return
+    }
+
+    const hidden = [...fieldVisDraftHidden.value]
+    const problem = findFieldVisibilityProblem(hidden)
+    if (problem) {
+      appStore.notify(problem, 'warning')
+      return
+    }
+
+    fieldVisSaving.value = true
+    try {
+      await fieldVisibility.save({
+        dept_id: option.id,
+        dept: option.name,
+        dept_path: path,
+        hidden_fields: hidden,
+      })
+      applyFieldVisDraft()
+      appStore.notify(
+        hidden.length > 0
+          ? `已保存「${option.name}」的字段显示（隐藏 ${hidden.length} 个字段）`
+          : `「${option.name}」已设为全部字段可见`,
+        'success',
+      )
+    } catch (error) {
+      console.error('[roleSetting] 保存部门字段显示失败:', error)
+      appStore.notify(fieldVisErrorHint(error), 'error')
+    } finally {
+      fieldVisSaving.value = false
+    }
+  }
+
+  /** 恢复默认：删掉本部门的规则行（= 不限制；父部门若配过则回到继承状态） */
+  async function resetFieldVis () {
+    const path = normalizeDeptPath(fieldVisDeptPath.value)
+    if (!path) {
+      return
+    }
+    const name = fieldVisDeptOptions.value.find(o => o.path === path)?.name ?? path.split(' / ').at(-1) ?? path
+
+    fieldVisSaving.value = true
+    try {
+      await fieldVisibility.reset(path)
+      applyFieldVisDraft()
+      appStore.notify(`「${name}」已恢复为全部字段可见`, 'success')
+    } catch (error) {
+      console.error('[roleSetting] 恢复部门字段显示失败:', error)
+      appStore.notify(fieldVisErrorHint(error), 'error')
+    } finally {
+      fieldVisSaving.value = false
+    }
+  }
+
+  /**
+   * 通讯录树 → 部门候选。path = 从根到当前节点的名字栈，
+   * 与 `users.department_path` / utils/orgDirectory 的拼接口径一致（「 / 」连接）。
+   */
+  function flattenDeptOptions (tree: OrgTreeNode[] | null | undefined): DeptOption[] {
+    const out: DeptOption[] = []
+    const walk = (nodes: OrgTreeNode[] | undefined, ancestors: string[]) => {
+      for (const node of nodes ?? []) {
+        const name = String(node.name ?? '').trim()
+        const here = name ? [...ancestors, name] : ancestors
+        if (here.length > 0) {
+          const path = here.join(' / ')
+          out.push({ id: String(node.id ?? ''), name: name || path, path, label: path })
+        }
+        walk(node.children, here)
+      }
+    }
+    walk(tree ?? undefined, [])
+    return out
+  }
+
+  async function loadFieldVisibilitySection () {
+    fieldVisLoading.value = true
+    try {
+      await fieldVisibility.ensure()
+      try {
+        const res = await fetchOrgTreeCache()
+        fieldVisDeptOptions.value = flattenDeptOptions(res?.data?.tree)
+      } catch (error) {
+        // 缓存还没生成（去「组织架构」页刷新一次）/ 服务端不可达：区块照常显示，只是选不了部门
+        console.warn('[roleSetting] 读取通讯录部门树失败:', error)
+        appStore.notify('读取通讯录部门树失败，请先在「组织架构」页刷新缓存', 'warning')
+      }
+
+      // 预选登录人所在部门（树里能对上才选）
+      const mine = normalizeDeptPath(userStore.user?.department_path)
+      if (!fieldVisDeptPath.value && mine && fieldVisDeptOptions.value.some(o => o.path === mine)) {
+        fieldVisDeptPath.value = mine
+      }
+    } finally {
+      fieldVisLoading.value = false
+      applyFieldVisDraft()
     }
   }
 
@@ -2146,6 +2813,8 @@
     getDatas()
     loadApprovers()
     loadWarehouseList()
+    loadFieldVisibilitySection()
+    loadPermSection()
     loadRespList()
     loadRespOwnerList()
     document.body.classList.add('role-setting-page')
@@ -2369,5 +3038,74 @@
 .top-tabs :deep(.v-tab--selected) .sheet-tab-count {
   color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.14);
+}
+
+/* ===== 数据字段显示：按产品字段分组的小卡片 ===== */
+.fv-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.fv-group {
+  padding: 6px 12px 4px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 8px;
+}
+
+.fv-group__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin-bottom: 2px;
+}
+
+.fv-group__title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.fv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  column-gap: 8px;
+}
+
+/* 复选框贴左：默认的 v-input 有额外的起始内边距，组排时会显得参差 */
+.fv-check {
+  margin-inline-start: 0;
+}
+
+/* ===== 权限设置：按角色勾选页面的分组卡片（镜像「数据字段显示」的 .fv-*） ===== */
+.perm-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.perm-group {
+  padding: 6px 12px 4px;
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 8px;
+}
+
+.perm-group__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  margin-bottom: 2px;
+}
+
+.perm-group__title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.perm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  column-gap: 8px;
 }
 </style>

@@ -340,9 +340,10 @@ export function useIndependentSubmit (options: {
     }
     /*
      * 子流程模式（容器有 steps）：提交的环节必须是**已解锁**的。
-     * 【全并行，2026-12-08 用户口径「每个人都有独立的审批」】环节到达即恒解锁
-     * （见 subApprovalStateOf 的 unlocked）—— 正常操作这个护栏**永不触发**，
-     * 保留只为兜住过期页面 / 并发双开时拿着已不存在（分支变了等）的环节 id 绕过 UI 提交。
+     * 【2026-12-11 恢复运行期门控】串行容器 = 第一环恒解锁、后面每环等前一环全员提交
+     * （并行容器 = 环节恒解锁，见 subApprovalStateOf 的 unlocked）——
+     * 正常操作页面只会摆已解锁的行，这个护栏兜住过期页面 / 并发双开时
+     * 拿着已不存在或还没解锁（分支变了 / 前环刚有人补交等）的环节 id 绕过 UI 提交。
      */
     const states = subApprovalStateOf(flow, decisions, new Set(), snapshot?.context)
     const containerState = states.find(s => s.steps?.some(st => st.id === payload.nodeId))

@@ -21,12 +21,13 @@ export interface IndependentTodoCtx {
 
 /**
  * 数「责任审批」侧边栏角标的待办数 —— 与 pages/singleJudge.vue 表格 **todo 档完全同一口径**：
- * 行 = `canHandle`（轮到我办、还没交）|| `canOverride`（超管代批）。
+ * 行 = `canHandle`（轮到我办、还没交）|| `canOverride`（超管代批，按行成员一人一条）。
  *
  * 为什么是前端派生而不是服务端 COUNT：独立审批环埋在主单的 chain JSON 快照里，
  * 「上一环已提交、轮到我」只能 `rebuildChain` + `subApprovalStateOf` 推出来，PB 过滤器表达不了。
  * 这里是页面 `deriveOrderRows` / `buildRow` 判定的**只数版**（不组装展示行）——
  * 两边判定如果只改一处，就会出现"角标 2、点进去 4 条"（项目里最难解释的一类 bug），改判定时务必同步。
+ * 行/计数粒度 = **一环 × 每成员一条**（2026-12-11 与页面的按人拆行同步）。
  *
  * 取数时机刻意克制（见 stores/pending.refreshSj）：登录后算一次 + 责任审批页每次 load 后回写，
  * 不进 60s 轮询 —— 这条路径要拉全量单据，比 /mine 的 COUNT 重得多，轮询会造成持续浪费。
@@ -63,39 +64,50 @@ export function countIndependentTodo (orders: ApprovalOrder[], ctx: IndependentT
           continue
         }
 
-        const walk = (step?: NonNullable<SubApprovalState['steps']>[number]): void => {
-          const members = step?.members ?? state.members
+        /*
+         * 计数粒度 = **一个环节 × 一个成员一条**（与 singleJudge deriveOrderRows
+         * 2026-12-11 起的行粒度完全一致 —— 每个成员各占一行/各计一条，不再一环计一条）。
+         * 判定写在 perMember 里，两个循环（子流程每环 / 单环节）都走它，保证口径唯一。
+         */
+        const perMember = (member: ApprovalChainItem, step?: NonNullable<SubApprovalState['steps']>[number]): void => {
           const handled = step?.handled ?? state.handled
           const stepDone = step?.done ?? state.done
-          const mine = members.some(m => m?.type === 'manager' && sameApprover(m, me))
-          // 普通成员只关心"分配给我"的环（与页面表格行的可见性过滤一致）
+          const stepUnlocked = step?.unlocked ?? true
+          const mine = member?.type === 'manager' && sameApprover(member, me)
+          // 普通成员只关心"分配给我"的行（与页面表格行的可见性过滤一致）
           if (!mine && !ctx.canSeeAll) {
             return
           }
 
+          const memberName = String(member?.name ?? '').trim()
           const myEntry = meName ? handled.find(h => h.name === meName && h.result) : undefined
 
-          // 轮到我办：我是环成员、还没交过结论、整环没走完
-          if (mine && !myEntry && !stepDone) {
+          // 轮到我办：我是这一行的成员、还没交过结论、整环没走完、环已解锁
+          if (mine && !myEntry && !stepDone && stepUnlocked) {
             count += 1
             return
           }
-          // 超管代批：环没走完、已解锁、还有人没交（与页面 rowOverride 同式）
+          // 超管代批（按行成员一人一条）：环没走完、已解锁、这一行的成员还没提交
           const pendingMembers = handled.filter(h => !h.result).map(h => h.name).filter(Boolean)
           if (
-            ctx.adminCanOverride && !stepDone && (!step || step.unlocked) && pendingMembers.length > 0
+            ctx.adminCanOverride && !stepDone && stepUnlocked
+            && memberName !== '' && pendingMembers.includes(memberName)
           ) {
             count += 1
           }
         }
 
-        // 行的粒度与页面一致：子流程每环一行、简单模式一环一行
+        // 行的粒度与页面一致：子流程每环每人一条、简单模式每人一条
         if (state.steps?.length) {
           for (const step of state.steps) {
-            walk(step)
+            for (const member of step.members) {
+              perMember(member, step)
+            }
           }
         } else {
-          walk()
+          for (const member of state.members) {
+            perMember(member)
+          }
         }
       }
     } catch (error) {

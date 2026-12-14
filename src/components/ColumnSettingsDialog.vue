@@ -1,6 +1,6 @@
 <template>
   <!--
-    列设置弹窗（任务页 / 数据管理页共用）：显示哪些字段 + 拖动调顺序。
+    列设置弹窗（任务页 / 数据管理页 / 我的审批页共用）：显示哪些字段 +（可选）拖动调顺序。
     排序用原生 HTML5 拖拽（项目没装 sortablejs，不引新依赖）。
     65+ 字段所以列表要能滚。
   -->
@@ -25,15 +25,16 @@
           :key="item.key"
           class="col-item"
           :class="{ 'col-item--drag': dragIndex === index, 'col-item--over': overIndex === index }"
-          draggable="true"
-          @dragend="onDragEnd"
-          @dragover.prevent="onDragOver(index)"
-          @dragstart="onDragStart(index)"
-          @drop.prevent="onDrop(index)"
+          :draggable="!!onDragStart"
+          @dragend="onDragEnd?.()"
+          @dragover.prevent="onDragOver?.(index)"
+          @dragstart="onDragStart?.(index)"
+          @drop.prevent="onDrop?.(index)"
         >
-          <v-icon class="col-item__handle" icon="mdi-drag-vertical" size="16" />
+          <v-icon v-if="onDragStart" class="col-item__handle" icon="mdi-drag-vertical" size="16" />
           <span class="col-item__title" :title="item.title">{{ item.title }}</span>
-          <span v-if="isForcedHidden(item.key)" class="col-item__note">{{ hiddenNote }}</span>
+          <span v-if="isLocked(item.key)" class="col-item__note">固定显示</span>
+          <span v-else-if="isForcedHidden(item.key)" class="col-item__note">{{ hiddenNote }}</span>
 
           <v-switch
             v-else
@@ -52,7 +53,7 @@
       <v-divider />
 
       <v-card-actions class="px-4">
-        <span class="text-caption text-medium-emphasis text-[13px]">拖动左侧手柄调整顺序，改动自动保存</span>
+        <span class="text-caption text-medium-emphasis text-[13px]">{{ hintText }}</span>
         <v-spacer />
         <v-btn color="primary" size="small" variant="flat" @click="emit('update:open', false)">完成</v-btn>
       </v-card-actions>
@@ -61,34 +62,49 @@
 </template>
 
 <script lang="ts" setup>
-  import type { ProductField } from '@/utils/productFields'
+  import { computed } from 'vue'
 
-  /**
-   * 列设置弹窗的页面参数：直接传 useDataTableLayout 返回的那批即可
-   * （布局状态本体在 composable 里，组件只负责渲染与转发操作）。
+  /*
+   * 列设置弹窗的页面参数：布局状态本体在各页面（useDataTableLayout 或页面自己的实现），
+   * 组件只负责渲染与转发操作。
+   *
+   * orderedFields 只要求 { key, title } 形态 —— BI 页传 ProductField[]，审批页传自己的列定义，
+   * 两边都满足。拖拽相关 props 可选：不传时隐藏手柄、禁用拖拽（只要显隐开关的页面用）。
    */
-  defineProps<{
+  const props = withDefaults(defineProps<{
     open: boolean
-    orderedFields: ProductField[]
+    orderedFields: Array<{ key: string, title: string }>
     isVisible: (key: string) => boolean
     isForcedHidden: (key: string) => boolean
     toggleVisible: (key: string) => void
-    onDragStart: (index: number) => void
-    onDragOver: (index: number) => void
-    onDragEnd: () => void
-    onDrop: (index: number) => void
-    /** 恢复全部默认（顺序 + 宽度 + 显隐），来自 useDataTableLayout 的 resetColumnSettings */
+    onDragStart?: (index: number) => void
+    onDragOver?: (index: number) => void
+    onDragEnd?: () => void
+    onDrop?: (index: number) => void
+    /** 恢复全部默认（顺序 + 宽度 + 显隐） */
     reset: () => void
-    /** 正在拖的项 / 落点提示（只用于高亮），来自 useDataTableLayout */
-    dragIndex: number
-    overIndex: number
+    /** 正在拖的项 / 落点提示（只用于高亮） */
+    dragIndex?: number
+    overIndex?: number
     /** 强制隐藏列的说明文案（如「本页固定只看呆滞」） */
     hiddenNote?: string
+    /** 固定显示的列（行标识 / 操作入口这类不能让用户关掉的列），面板里不出现开关 */
+    lockedKeys?: ReadonlySet<string>
     visibleCount: number
     totalCount: number
-  }>()
+  }>(), {
+    dragIndex: -1,
+    overIndex: -1,
+  })
 
   const emit = defineEmits<{ 'update:open': [value: boolean] }>()
+
+  const isLocked = (key: string) => props.lockedKeys?.has(key) ?? false
+
+  /** 底部提示随能力变化：有拖拽讲拖拽，只有显隐就只讲开关 */
+  const hintText = computed(() =>
+    props.onDragStart ? '拖动左侧手柄调整顺序，改动自动保存' : '开关控制列的显示，改动自动保存',
+  )
 </script>
 
 <style scoped lang="scss">

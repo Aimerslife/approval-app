@@ -18,7 +18,7 @@
 
       <div class="flex-grow-1 min-w-0">
         <div class="text-[18px] font-weight-bold">
-          <span class="line-clamp-2">{{ view['产品名称'] || '未命名产品' }}</span>
+          <span class="product-name">{{ view['产品名称'] || '未命名产品' }}</span>
         </div>
 
         <div class="d-flex flex-wrap ga-2 mt-1">
@@ -500,6 +500,19 @@
   height: 100%;
   min-height: 0;
   overflow: hidden;
+}
+
+/*
+ * 产品名称：最多两行，超出在第二行末尾打省略号。
+ * -webkit-line-clamp 是事实标准方案（各主流浏览器都有实现）；
+ * 必须 min-width: 0 —— 概览行是 flex 容器，span 不归零的话会被长文本撑破。
+ */
+.product-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
 }
 
 /*

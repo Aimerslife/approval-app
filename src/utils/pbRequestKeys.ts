@@ -123,6 +123,44 @@ export const PB_REQUEST_KEY = {
   pushRulesWrite: 'push_rules:write',
   /** 恢复默认（删记录）前的读 —— `resetPushRules` */
   pushRulesReset: 'push_rules:reset',
+
+  // ===== field_visibility_rules（部门 → 数据字段显隐，见 utils/collection）=====
+  /**
+   * 读全部部门规则 —— `loadFieldVisibilityRules`。
+   *
+   * 「规则设置」页与数据表（stores/fieldVisibility 的会话缓存）都会读同一张表，
+   * 各自带**不同参数**（页面要全量、按部门 upsert 前按路径单查走 getFirstListItem 自己的键）。
+   * 不给键的话两边会互相取消：被取消的一方 catch 成空表 → 管理员看到"全部可见"、
+   * 数据表也突然把所有字段放出来，且没有任何报错。
+   */
+  fieldVisibilityList: 'field_visibility_rules:list',
+
+  // ===== role_route_rules（角色 → 可访问页面，见 utils/collection）=====
+  /**
+   * 读全部角色页面授权 —— `loadRoleRouteRules`。
+   *
+   * 路由守卫 / 侧边栏菜单（stores/routeAccess 的启动加载）与「权限设置」页
+   * 都会读这张表；不给键的话并发读会互相取消——被取消的一方 catch 成空表，
+   * 界面上就是"明明配过却显示默认口径"，且没有任何报错。
+   */
+  roleRoutesList: 'role_route_rules:list',
+
+  // ===== group_approvers / dept_approvers（团队/部门审批人覆盖值，见 utils/collection 与 utils/peopleOverrides）=====
+  /**
+   * 角色设置页的团队表格 —— `getGroupApproverOverrides`。
+   *
+   * ⚠️ 必须与下面的 `groupApproversHydrate` **分开**：登录成功后 login.vue 用 `void` 拉一次
+   * hydrate（不 await）紧接着 router.push；若落地页是角色设置，本页 `loadApprovers` 会立刻
+   * 读同一张表。同键的两个清单请求会互相 abort，被取消的一方 catch 成空数组 ——
+   * 页面上就是「明明换过人却显示默认审批人」/ 建单按默认值取人，且没有任何报错。
+   */
+  groupApproversList: 'group_approvers:list',
+  /** 启动 / 登录后的覆盖值同步 —— `utils/peopleOverrides.hydrateApproverOverrides`（同上，键必须与列表分开） */
+  groupApproversHydrate: 'group_approvers:hydrate',
+  /** 角色设置页的部门表格 —— `getDeptApproverOverrides`（与上面同理） */
+  deptApproversList: 'dept_approvers:list',
+  /** 启动 / 登录后的覆盖值同步（部门侧） */
+  deptApproversHydrate: 'dept_approvers:hydrate',
 } as const
 
 /**

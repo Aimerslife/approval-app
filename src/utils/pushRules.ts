@@ -1,13 +1,15 @@
 /**
  * 飞书推送规则（在「提醒设置」页面里维护，落库到 PocketBase 的 `push_rules`）。
  *
- * 管五件事：
+ * 管六件事：
  *   1. **是否定时推送** + **频率**（每天 / 仅工作日）+ **每天不早于几点推**；
  *   2. **超时阈值**：待办超过多少个「工作日小时」才开始催（业务原口径 48h）；
  *   3. **推送间隔**：超时之后每隔多少小时**再催一次** —— 这就是"超时后按推送时间、每隔一段时间
  *      重复推送"的开关（见 intervalHours；默认 24 小时 = 改造前"每天一条"的行为）；
  *   4. **推送人员**：默认发给当前审批人，也可以固定发某几个人；
- *   5. **白名单**：名单内的人**一条都不发**（定时提醒与到达提醒都排除）。
+ *   5. **白名单**：名单内的人**一条都不发**（定时提醒与到达提醒都排除）；
+ *   6. **手动催办冷却**：主页上点催办时，同一审批人多久之内只收一条（见 nudgeCooldownHours，
+ *      与第 3 条的推送间隔**互相独立**）。
  *
  * 为什么这个文件里全是**纯函数**、一个依赖都不 import：
  * 前端页面、服务端超时跑批（server/reminders.ts）、到达提醒（utils/notifySteps）三处都要用
@@ -54,6 +56,16 @@ export interface PushRules {
    *    · 4        = 超时后每 4 小时催一次（工作日、不早于 sendTime）。
    */
   intervalHours: number
+  /**
+   * **手动催办冷却**（小时）：同一个审批人在冷却期内不会再次收到主页上点的催办。
+   *
+   * 与 `intervalHours`（定时跑批"超时后多久自动再催一次"）**互相独立**：
+   * 那里改小时数会连带改变自动提醒频率，而这里只管"管理员手动点催办"的防打扰，
+   * 两者混用一个字段的话，想把手动催办收紧到 4 小时就会把自动跑批也改成 4 小时。
+   *
+   * 默认 4 小时：够压住"连点几下"的手滑，又不至于让管理员上午催过、下午就催不了。
+   */
+  nudgeCooldownHours: number
   receiverMode: ReceiverMode
   /** receiverMode 为 custom / both 时生效的固定收件人 */
   receivers: PushPerson[]
@@ -76,6 +88,8 @@ export const DEFAULT_PUSH_RULES: PushRules = {
   overdueHours: 48,
   // 24 小时 = 每天一条：与改造前"超时后每天催一次"的行为完全一致
   intervalHours: 24,
+  // 手动催办默认 4 小时冷却：同一审批人 4 小时内只收一条主页催办
+  nudgeCooldownHours: 4,
   receiverMode: 'approver',
   receivers: [],
   whitelist: [],
@@ -113,6 +127,30 @@ export const PUSH_INTERVAL_OPTIONS: ReadonlyArray<{ value: number, title: string
 /** 间隔的取值边界：至少 1 小时、最多 168 小时（一周）—— 跑批比这更密的间隔没有意义 */
 export const PUSH_INTERVAL_MIN = 1
 export const PUSH_INTERVAL_MAX = 168
+
+/**
+ * 手动催办冷却的档位（「提醒设置」页与主页提示文案共用）。
+ *
+ * 比推送间隔那套更短：手动催办是"人点"的，冷却的意义是防连点，不是定节奏。
+ */
+export const NUDGE_COOLDOWN_OPTIONS: ReadonlyArray<{ value: number, title: string, hint: string }> = [
+  { value: 1, title: '1 小时', hint: '同一审批人 1 小时内只收一条手动催办' },
+  { value: 2, title: '2 小时', hint: '同一审批人 2 小时内只收一条手动催办' },
+  { value: 4, title: '4 小时', hint: '同一审批人 4 小时内只收一条手动催办（默认）' },
+  { value: 8, title: '8 小时', hint: '同一审批人 8 小时内只收一条手动催办' },
+  { value: 12, title: '12 小时', hint: '同一审批人半天内只收一条手动催办' },
+  { value: 24, title: '24 小时', hint: '同一审批人每天只收一条手动催办' },
+]
+
+/** 冷却的取值边界：至少 1 小时、最多 72 小时（三天）—— 再长就等于"手动催办基本发不出去" */
+export const NUDGE_COOLDOWN_MIN = 1
+export const NUDGE_COOLDOWN_MAX = 72
+
+/** 「手动催办冷却」的一句话说明（设置页直接展示，口径只在这里拼） */
+export function nudgeCooldownText (rules: PushRules): string {
+  const hours = normalizePushRules(rules).nudgeCooldownHours
+  return `同一审批人 ${hours} 小时内只收一条手动催办（失败不占冷却）`
+}
 
 /** 'HH:mm' → 当天的分钟数；认不出来时退回 0 点（宁可早推，也不要因为配错就不推） */
 export function pushTimeMinutes (sendTime: string): number {
@@ -262,6 +300,7 @@ export function normalizePushRules (raw: unknown): PushRules {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const hours = Number(o.overdueHours)
   const interval = Number(o.intervalHours)
+  const nudge = Number(o.nudgeCooldownHours)
   const sendTime = String(o.sendTime ?? '').trim()
   return {
     enabled: o.enabled === undefined ? DEFAULT_PUSH_RULES.enabled : !!o.enabled,
@@ -277,6 +316,10 @@ export function normalizePushRules (raw: unknown): PushRules {
     intervalHours: Number.isFinite(interval) && interval >= PUSH_INTERVAL_MIN
       ? Math.min(PUSH_INTERVAL_MAX, Math.round(interval))
       : DEFAULT_PUSH_RULES.intervalHours,
+    // 冷却是"手动催办"的去重窗口：0 / 负数会让每次点击都发，按默认值兜底；超上限软收敛到 72h
+    nudgeCooldownHours: Number.isFinite(nudge) && nudge >= NUDGE_COOLDOWN_MIN
+      ? Math.min(NUDGE_COOLDOWN_MAX, Math.round(nudge))
+      : DEFAULT_PUSH_RULES.nudgeCooldownHours,
     receiverMode: normalizeReceiverMode(o.receiverMode),
     receivers: cleanPeople(o.receivers),
     whitelist: cleanPeople(o.whitelist),
@@ -375,6 +418,7 @@ export function pushRulesFromRecord (rec: Record<string, unknown> | null | undef
     sendTime: rec.send_time,
     overdueHours: rec.overdue_hours,
     intervalHours: rec.interval_hours,
+    nudgeCooldownHours: rec.nudge_cooldown_hours,
     receiverMode: rec.receiver_mode,
     receivers: rec.receivers,
     whitelist: rec.whitelist,
@@ -390,6 +434,7 @@ export function pushRulesToRecord (rules: PushRules) {
     send_time: clean.sendTime,
     overdue_hours: clean.overdueHours,
     interval_hours: clean.intervalHours,
+    nudge_cooldown_hours: clean.nudgeCooldownHours,
     receiver_mode: clean.receiverMode,
     receivers: clean.receivers,
     whitelist: clean.whitelist,

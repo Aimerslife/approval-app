@@ -87,10 +87,11 @@ server {
     # SPA：前端路由交给 index.html
     location / { try_files $uri $uri/ /index.html; }
 
-    # ⚠️ 这 6 条**必须**排在 /api 兜底之前：
+    # ⚠️ 下面这些**必须**排在 /api 兜底之前（清单与 vite.config.mts 的 proxy 保持一一对应）：
     #    它们属于 app server(3002)，漏掉就会被兜底规则转给 PB(8091) 而 404
-    #    （踩过两次：/api/bi 与 /api/approval 都表现为"清空失败 / 删除失败 HTTP 404"）
-    location ~ ^/api/(feishu|org-tree|bi|admin|approval|word) { proxy_pass http://127.0.0.1:3002; }
+    #    （踩过三次：/api/bi、/api/approval 表现为"清空失败 / 删除失败"；
+    #      /api/people、/api/mine、/api/users 表现为"人员配置空 / 我的审批全报错 / 删成员失败"）
+    location ~ ^/api/(feishu|org-tree|bi|word|admin|approval|people|mine|users) { proxy_pass http://127.0.0.1:3002; }
     location ~ ^/api/reminders { proxy_pass http://127.0.0.1:3002; }   # 定时催办（只给 cron/内网）
 
     # 其余 /api 与 PB 自带路径 → PocketBase

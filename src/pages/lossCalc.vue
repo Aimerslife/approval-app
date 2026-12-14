@@ -1450,7 +1450,7 @@
 .calc-row {
   /* 必须带单位：v-col 的 flex-basis 是 calc(100% + var(--v-col-gap-x))，
    * 无单位 0 会让百分比+数字运算非法、整条声明失效，cols 栅格宽度全部塌陷 */
-  --v-col-gap-x: 0px;
+  --v-col-gap-x: 10px;
   --v-col-gap-y: 12px;
 }
 

@@ -218,7 +218,7 @@
                 <SjHistoryList :history="indHistoryGroups" />
               </div>
 
-              <div v-else class="text-[12px] text-medium-emphasis mb-3">这是第一环，还没有结论</div>
+              <!-- <div v-else class="text-[12px] text-medium-emphasis mb-3">这是第一环，还没有结论</div> -->
 
               <div class="d-flex align-start ga-3 my-2">
                 <div class="ind-field-label mt-1">审批结论</div>
