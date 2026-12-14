@@ -10,6 +10,7 @@
  * I/O（getList / getFullList）留在 api.ts。
  */
 import { BI_ROW_FIELD_BY_KEY } from './biRowFields'
+import { HANDLE_STATUS_COLUMN, HANDLE_STATUS_KEY } from './handleStatus'
 import { resolveFieldKey } from './productFields'
 
 /**
@@ -20,9 +21,16 @@ import { resolveFieldKey } from './productFields'
  * ⚠️ 列名改过名（组别→团队、是否属于呆滞库存→是否属于待评估库存）之后，
  *    已经配好的**老模板 / 老筛选条件**里写的还是旧 key —— 所以先过一遍 resolveFieldKey
  *    的别名表再查，否则那些条件会突然变成"字段不存在"（写条件的人看不出哪里错了）。
+ *
+ * ⚠️ `处理情况`（handle_status）是**页面人工维护**的真列，刻意不在字段映射表里
+ *    （否则 BI 同步会把它刷空，见 utils/handleStatus 的说明），所以单独映射一笔。
+ *    它仍要能被筛选 / 排序翻译成列名，否则下拉选项恒为空、条件被静默丢弃。
  */
 export function biColumnOf (chineseKey: string): string | undefined {
   const key = String(chineseKey ?? '').trim()
+  if (key === HANDLE_STATUS_KEY) {
+    return HANDLE_STATUS_COLUMN
+  }
   return BI_ROW_FIELD_BY_KEY[key]?.field ?? BI_ROW_FIELD_BY_KEY[resolveFieldKey(key)]?.field
 }
 

@@ -103,77 +103,90 @@
 
     <!-- 内容列：吃掉页头剩下的高度；筛选卡 / 提示行 / 表格从上往下排，表格吃剩余全部 -->
     <div class="sd-body d-flex flex-column ga-2 px-4 pb-3">
-      <v-sheet class="filter-bar sd-filters p-3 d-flex flex-wrap align-center ga-3 justify-space-between" elevation="0">
-        <div class="d-flex flex-wrap align-center ga-2">
-          <v-text-field
-            v-model="draft.search"
-            class="filter-input"
-            density="compact"
-            flat
-            hide-details
-            label="搜索"
-            prepend-inner-icon="mdi-magnify"
-            single-line
-            variant="solo-filled"
-            @keyup.enter="applyFilters"
-          />
+      <!--
+        筛选卡：分两层 flex —— 外层列方向（第一行筛选 + 第二行可展开的更多操作），
+        内层第一行**不换行**，只有控件组（.filter-fields）在自己内部换行。
+        这样「重置 / 确认」永远不会被推下去 —— 控件再多，它们也留在第一行右端。
+      -->
+      <v-sheet class="filter-bar sd-filters p-3 d-flex flex-column ga-2" elevation="0">
+        <div class="d-flex align-center ga-3">
+          <div class="filter-fields d-flex flex-wrap align-center ga-2 flex-grow-1">
+            <v-text-field
+              v-model="draft.search"
+              class="filter-input"
+              density="compact"
+              flat
+              hide-details
+              label="搜索"
+              prepend-inner-icon="mdi-magnify"
+              single-line
+              variant="solo-filled"
+              @keyup.enter="applyFilters"
+            />
 
-          <v-select
-            v-for="ctl in selectControls"
-            :key="ctl.key"
-            v-model="draft[ctl.key]"
-            class="filter-select"
-            clearable
-            density="compact"
-            flat
-            hide-details
-            :items="ctl.items"
-            :label="ctl.label"
-            :menu-props="{ contentClass: 'filter-menu' }"
-            single-line
-            variant="outlined"
-          />
+            <v-select
+              v-for="ctl in selectControls"
+              :key="ctl.key"
+              v-model="draft[ctl.key]"
+              class="filter-select"
+              :class="{ 'filter-select--long': ctl.label.length > 4 }"
+              clearable
+              density="compact"
+              flat
+              hide-details
+              :items="ctl.items"
+              :label="ctl.label"
+              :menu-props="{ contentClass: 'filter-menu' }"
+              single-line
+              variant="outlined"
+            />
+            <!--
+            A2：任务状态筛选（与任务页同一套）。
+            它不是 bi_rows 的列 —— 条件是反查关联单拼出来的（见 taskStatusQueryOf），
+            所以不能由 SELECT_CONFIGS 驱动；选项固定四个（TASK_STATUS_FILTER_ITEMS）。
+          -->
+            <v-select
+              v-model="draft.taskStatus"
+              class="filter-select"
+              clearable
+              density="compact"
+              flat
+              hide-details
+              :items="TASK_STATUS_FILTER_ITEMS"
+              label="任务状态"
+              :menu-props="{ contentClass: 'filter-menu' }"
+              single-line
+              variant="outlined"
+            />
+          </div>
+
           <!--
-          A2：任务状态筛选（与任务页同一套）。
-          它不是 bi_rows 的列 —— 条件是反查关联单拼出来的（见 taskStatusQueryOf），
-          所以不能由 SELECT_CONFIGS 驱动；选项固定四个（TASK_STATUS_FILTER_ITEMS）。
-        -->
-          <v-select
-            v-model="draft.taskStatus"
-            class="filter-select"
-            clearable
-            density="compact"
-            flat
-            hide-details
-            :items="TASK_STATUS_FILTER_ITEMS"
-            label="任务状态"
-            :menu-props="{ contentClass: 'filter-menu' }"
-            single-line
-            variant="outlined"
-          />
-
-          <div class="d-flex align-center ga-2">
+            重置 / 确认放在换行容器**之外**：控件再多，也只在上面那一组内部换行，
+            这两个按钮始终留在第一行右端（放在容器里会跟着最后一个下拉一起被挤到第二行）。
+          -->
+          <div class="d-flex align-center ga-2 flex-shrink-0">
             <v-btn color="surface-variant" size="small" variant="flat" @click="resetFilters">
               <span>重置</span>
             </v-btn>
 
             <v-btn color="primary" size="small" variant="flat" @click="applyFilters">确认</v-btn>
           </div>
-        </div>
-        <!--
-        右侧操作区默认收起：开启任务 / 上传附件都不是高频动作，常显会把这条筛选栏挤成两行，
-        白吃掉一截表格高度。点这个箭头才在下面展开一行，再点一次收回。
-      -->
-        <div class="d-flex align-center flex-shrink-0">
-          <v-btn
-            :color="actionsOpen ? '#0052D9' : undefined"
-            density="comfortable"
-            :icon="actionsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
-            size="small"
-            :title="actionsOpen ? '收起操作' : '更多操作（开启任务 / 上传附件）'"
-            variant="text"
-            @click="actionsOpen = !actionsOpen"
-          />
+
+          <!--
+            右侧操作区默认收起：开启任务 / 上传附件都不是高频动作，常显会把这条筛选栏挤成两行，
+            白吃掉一截表格高度。点这个箭头才在下面展开一行，再点一次收回。
+          -->
+          <div class="d-flex align-center flex-shrink-0">
+            <v-btn
+              :color="actionsOpen ? '#0052D9' : undefined"
+              density="comfortable"
+              :icon="actionsOpen ? 'mdi-chevron-up' : 'mdi-chevron-down'"
+              size="small"
+              :title="actionsOpen ? '收起操作' : '更多操作（开启任务 / 上传附件）'"
+              variant="text"
+              @click="actionsOpen = !actionsOpen"
+            />
+          </div>
         </div>
 
         <div v-if="actionsOpen" class="actions-row d-flex flex-wrap align-center  ga-2">
@@ -509,6 +522,19 @@
         </template>
 
         <!--
+        处理情况：人工标记（淘汰 / 留存），表格内直接切换。
+        值只存在 bi_rows.handle_status 真列里（不在 data 快照、不在 BI 映射表），
+        所以 BI 同步 / Excel 上传不会把它刷掉；保存走 app server（见 components/HandleStatusCell）。
+      -->
+        <template #item.处理情况="{ item }">
+          <HandleStatusCell
+            :id="String(item.id ?? '')"
+            :value="item[HANDLE_STATUS_KEY]"
+            @updated="value => onHandleStatusUpdated(item.id, value)"
+          />
+        </template>
+
+        <!--
         任务状态：一行数据只对应一张单 —— 有单的行显示状态，且勾选框是灰的（见 isRowSelectable）。
         「进行中」但实际办不下去（流程卡住 / 该环节没有审批人）时补警示图标，悬浮提示给出原因。
         A1：chip 可点 —— 直达该行的审批单（approvalPage 支持 ?order_no= 深链）；
@@ -570,6 +596,7 @@
   } from '@/api/api'
   import ColumnSettingsDialog from '@/components/ColumnSettingsDialog.vue'
   import FilterChips from '@/components/FilterChips.vue'
+  import HandleStatusCell from '@/components/HandleStatusCell.vue'
   import HoverImage from '@/components/HoverImage.vue'
   import TableEmptyState from '@/components/TableEmptyState.vue'
   import TaskStartBar from '@/components/task/TaskStartBar.vue'
@@ -588,6 +615,7 @@
   import { errorMessage } from '@/utils/errorMessage'
   // Excel 解析放在独立模块里（纯函数，能被 tsx 直接跑单测），页面只负责接线
   import { type ParsedExcelSheet, parseExcelSheet } from '@/utils/excelTable'
+  import { HANDLE_STATUS_KEY, HANDLE_STATUS_OPTIONS, type HandleStatus } from '@/utils/handleStatus'
   import { canAct } from '@/utils/permissions'
   import { type ExportColumn, exportExcel, formatDatas } from '@/utils/utils'
 
@@ -993,7 +1021,12 @@
    * 与页面上看到的列顺序、显隐完全对不上（见 utils/exportExcel 的说明）。
    */
   function exportColumns (): ExportColumn[] {
-    return visibleFields.value.map(f => ({ key: f.key, title: f.title, width: widthOf(f.key) }))
+    return [
+      ...visibleFields.value.map(f => ({ key: f.key, title: f.title, width: widthOf(f.key) })),
+      // 处理情况不在字段清单里（人工列，见 utils/handleStatus），但它显示在右侧固定列上，
+      // 导出必须跟着出去 —— 否则"筛了淘汰再导"，导出的文件里看不出哪些是淘汰。
+      { key: HANDLE_STATUS_KEY, title: HANDLE_STATUS_KEY, width: 96 },
+    ]
   }
 
   /** 导出进行中标记：「导出」与「导出勾选」共用，入口处挡掉重复点击 */
@@ -1078,6 +1111,22 @@
 
   const router = useRouter()
 
+  /**
+   * 处理情况保存成功后**就地**改写这一行。
+   *
+   * 为什么不整页重查：翻页 / 排序都得重来一遍，点一格就跳位置很难用；
+   * 而这一列不参与任何服务端计算的展示值（任务状态是另算的），改内存与库里是一致的。
+   * rows 里那份是格式化过的副本、rawRows 里是原始行 —— 建单快照读后者，两处都要改。
+   */
+  function onHandleStatusUpdated (rowId: unknown, value: HandleStatus) {
+    const id = String(rowId ?? '')
+    if (!id) return
+    const row = rows.value.find(r => String(r.id) === id)
+    if (row) row[HANDLE_STATUS_KEY] = value
+    const raw = rawRows.value[id]
+    if (raw) raw[HANDLE_STATUS_KEY] = value
+  }
+
   /** 进入该行的损失测算页（决策前模拟），按 PB 记录 id 传参 */
   function openLossCalc (id: unknown) {
     void router.push({ path: '/lossCalc', query: { id: String(id) } })
@@ -1093,9 +1142,20 @@
     void router.push({ path: '/approvalPage', query: { order_no: orderNo } })
   }
 
-  /** 表格右侧的固定列：任务状态 + 测算入口（字段列在 layout.fieldHeaders 里）。
-   * Vuetify 4 的 fixed: 'end' 自带 position: sticky / right: 0 / 背景色 / 左分隔线，不用另写样式。 */
+  /** 表格右侧的固定列：处理情况 + 任务状态 + 测算入口（字段列在 layout.fieldHeaders 里）。
+   * Vuetify 4 的 fixed: 'end' 自带 position: sticky / right: 0 / 背景色 / 左分隔线，不用另写样式。
+   * 数组顺序 = 从左到右（更靠后的 end 列贴右边缘，偏移自动累加）。 */
   const headers = computed<HeaderSpec[]>(() => [
+    // 处理情况：人工标记列，常点常改 —— 钉在右侧，翻到第几列都不用横向找
+    {
+      title: HANDLE_STATUS_KEY,
+      key: HANDLE_STATUS_KEY,
+      sortable: true,
+      align: 'center' as const,
+      fixed: 'end' as const,
+      width: 96,
+      minWidth: 96,
+    },
     // 任务状态：永远排在最后、固定在右侧。
     {
       title: '任务状态',
@@ -1138,20 +1198,25 @@
   /** 参与下拉筛选的字段 key（type / model / lamp 本页未启用，见下方注释掉的配置） */
   type SelectKey
     = | 'sale' | 'manager' | 'department' | 'remain' | 'category1' | 'category2'
-      | 'group' | 'platform' | 'warehouse'
+      | 'group' | 'platform' | 'warehouse' | 'handle'
 
-  const SELECT_CONFIGS: { key: SelectKey, field: string, mode: 'eq' | 'includes' }[] = [
+  const SELECT_CONFIGS: { key: SelectKey, field: string, mode: 'eq' | 'includes', options?: readonly string[] }[] = [
     { key: 'sale', field: '供应商', mode: 'eq' },
     // { key: 'model', field: '主MODEL', mode: 'eq' },
     { key: 'manager', field: '组长', mode: 'eq' },
     { key: 'department', field: '部门', mode: 'eq' },
-    { key: 'remain', field: '评估状态', mode: 'eq' },
+    // 评估状态 = 「是否属于待评估库存」这一列（PB 列 is_dead，取值「待评估 / 无需评估」）。
+    // 这里以前写的是 '评估状态'，它在字段映射表里不存在 —— 下拉选项恒为空、条件被静默丢弃，
+    // 看着能选其实筛不动，所以必须用真实列名。
+    { key: 'remain', field: '是否属于待评估库存', mode: 'eq' },
     { key: 'category1', field: '一级品类', mode: 'eq' },
     { key: 'category2', field: '二级品类', mode: 'eq' },
     // { key: 'lamp', field: '是否属于灯具', mode: 'eq' },
     { key: 'group', field: '团队', mode: 'eq' },
     { key: 'platform', field: '平台', mode: 'eq' },
     { key: 'warehouse', field: '仓位', mode: 'eq' },
+    // 处理情况：人工标记列，选项固定两个（不去 DISTINCT —— 没人标过时下拉就该是空的）
+    { key: 'handle', field: HANDLE_STATUS_KEY, mode: 'eq', options: HANDLE_STATUS_OPTIONS },
   ]
 
   /* ==================== 从 PocketBase 读（服务端分页 / 排序 / 筛选） ==================== */
@@ -1503,6 +1568,15 @@
   border: 1px solid var(--ig-line);
   border-radius: var(--ig-radius-lg);
   box-shadow: var(--ig-shadow);
+}
+
+/*
+ * 长标签的下拉（如「是否属于待评估库存」9 个汉字）：
+ * .filter-bar 的常规档 96px 会把标签裁掉（可用宽度只有 64px），这一档单独放宽到
+ * 144px（可用 112px ≥ 9 × 12px）。阈值取 4 个字 —— 本页其余筛选项最长 4 字。
+ */
+.sd-filters :deep(.filter-select--long) {
+  width: 144px;
 }
 
 /* 状态提示行：仅在有事要说时出现，虚线弱化成"次要信息" */

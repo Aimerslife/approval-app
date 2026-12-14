@@ -222,6 +222,19 @@
             <span>{{ value == '是' ? '灯具' : '非灯具' }}</span></v-chip>
         </template>
 
+        <!--
+        处理情况：人工标记（淘汰 / 留存），表格内直接切换。
+        与数据管理页同一套列与组件；值只存在 bi_rows.handle_status 真列里，
+        BI 同步 / Excel 上传不会把它刷掉（见 utils/handleStatus 与 components/HandleStatusCell）。
+      -->
+        <template #item.处理情况="{ item }">
+          <HandleStatusCell
+            :id="String(item.id ?? '')"
+            :value="item[HANDLE_STATUS_KEY]"
+            @updated="value => onHandleStatusUpdated(item.id, value)"
+          />
+        </template>
+
         <template #item.__task_status__="{ item }">
           <!--
           「进行中」但实际办不下去（流程卡住 / 当前环节没有审批人）时补一个警示图标：
@@ -285,6 +298,7 @@
   } from '@/api/api'
   import ColumnSettingsDialog from '@/components/ColumnSettingsDialog.vue'
   import FilterChips from '@/components/FilterChips.vue'
+  import HandleStatusCell from '@/components/HandleStatusCell.vue'
   import HoverImage from '@/components/HoverImage.vue'
   import TableEmptyState from '@/components/TableEmptyState.vue'
   import TaskStartBar from '@/components/task/TaskStartBar.vue'
@@ -300,6 +314,7 @@
   // BI 组件 id（审批任务 / 流程模拟共用同一批 bi_rows，别各写一份字面量）
   import { APPROVAL_BI_COMPONENT_ID } from '@/utils/biComponent'
   import { errorMessage } from '@/utils/errorMessage'
+  import { HANDLE_STATUS_KEY, HANDLE_STATUS_OPTIONS, type HandleStatus } from '@/utils/handleStatus'
   import { type ExportColumn, exportExcel, formatDatas } from '@/utils/utils'
 
   /*
@@ -362,14 +377,38 @@
     void router.push({ path: '/lossCalc', query: { id: String(id) } })
   }
 
+  /**
+   * 处理情况保存成功后**就地**改写这一行（不整页重查：点一格就跳位置很难用）。
+   * rows 里是格式化过的副本、rawRows 里是原始行 —— 建单快照读后者，两处都要改。
+   */
+  function onHandleStatusUpdated (rowId: unknown, value: HandleStatus) {
+    const id = String(rowId ?? '')
+    if (!id) return
+    const row = rows.value.find(r => String(r.id) === id)
+    if (row) row[HANDLE_STATUS_KEY] = value
+    const raw = rawRows.value[id]
+    if (raw) raw[HANDLE_STATUS_KEY] = value
+  }
+
   function setFullScreen () {
     fullSceen.value = !fullSceen.value
     isEditorFullscreen.value = fullSceen.value
   }
 
-  /** 表格右侧的固定列：任务状态 + 测算入口（字段列在 layout.fieldHeaders 里）。
-   * Vuetify 4 的 fixed: 'end' 自带 position: sticky / right: 0 / 背景色 / 左分隔线，不用另写样式。 */
+  /** 表格右侧的固定列：处理情况 + 任务状态 + 测算入口（字段列在 layout.fieldHeaders 里）。
+   * Vuetify 4 的 fixed: 'end' 自带 position: sticky / right: 0 / 背景色 / 左分隔线，不用另写样式。
+   * 数组顺序 = 从左到右（更靠后的 end 列贴右边缘，偏移自动累加）。 */
   const headers = computed<HeaderSpec[]>(() => [
+    // 处理情况：人工标记列，常点常改 —— 钉在右侧，翻到第几列都不用横向找
+    {
+      title: HANDLE_STATUS_KEY,
+      key: HANDLE_STATUS_KEY,
+      sortable: true,
+      align: 'center' as const,
+      fixed: 'end' as const,
+      width: 96,
+      minWidth: 96,
+    },
     // 任务状态：永远排在最后、固定在右侧。
     {
       title: '任务状态',
@@ -408,7 +447,7 @@
   type FilterKey
     = | 'type' | 'sale' | 'model' | 'manager' | 'department'
       | 'category1' | 'category2' | 'lamp'
-      | 'group' | 'platform' | 'warehouse'
+      | 'group' | 'platform' | 'warehouse' | 'handle'
       // 「任务状态」不在 SELECT_CONFIGS 里 —— 它不是 bi_rows 的列，是关联单据算出来的（见 taskStatusQueryOf）
       | 'taskStatus'
 
@@ -439,7 +478,7 @@
     .map(biColumnOf)
     .filter((c): c is string => !!c)
 
-  const SELECT_CONFIGS: { key: FilterKey, field: string, mode: 'eq' | 'includes' }[] = [
+  const SELECT_CONFIGS: { key: FilterKey, field: string, mode: 'eq' | 'includes', options?: readonly string[] }[] = [
     { key: 'sale', field: '供应商', mode: 'eq' },
     // { key: 'model', field: '主MODEL', mode: 'eq' },
     { key: 'manager', field: '组长', mode: 'eq' },
@@ -448,6 +487,8 @@
     { key: 'group', field: '团队', mode: 'eq' },
     { key: 'platform', field: '平台', mode: 'eq' },
     { key: 'warehouse', field: '仓位', mode: 'eq' },
+    // 处理情况：人工标记列，选项固定两个（不去 DISTINCT —— 没人标过时下拉就该是空的）
+    { key: 'handle', field: HANDLE_STATUS_KEY, mode: 'eq', options: HANDLE_STATUS_OPTIONS },
   ]
 
   /*
@@ -677,6 +718,11 @@
     return { title: '任务状态', value: row => taskOf(row.id).text, width: 100 }
   }
 
+  /** 处理情况列的导出列（人工标记真列，显示在右侧固定列上，导出必须跟着出去） */
+  function handleStatusExportColumn (): ExportColumn {
+    return { title: HANDLE_STATUS_KEY, key: HANDLE_STATUS_KEY, width: 96 }
+  }
+
   /** 导出当前筛选下的全部行 */
   async function exportToExcel () {
     if (exporting.value) return
@@ -697,6 +743,7 @@
       await loadTaskStatus(all)
       await exportExcel(all.map(item => formatDatas(item)), '导出数据', [
         ...fieldExportColumns(),
+        handleStatusExportColumn(),
         taskStatusExportColumn(),
       ])
     } catch (error) {
@@ -729,6 +776,7 @@
       await loadTaskStatus(all)
       await exportExcel(all.map(item => formatDatas(item)), '导出数据', [
         ...fieldExportColumns(),
+        handleStatusExportColumn(),
         taskStatusExportColumn(),
       ])
     } catch (error) {

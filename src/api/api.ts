@@ -7,6 +7,7 @@ import { avatarSrcOf } from '@/utils/avatar'
 import { type BiRowQuery, buildBiFilter } from '@/utils/biQuery'
 import { devLog } from '@/utils/devLog'
 import { fetchWithTimeout } from '@/utils/fetchTimeout'
+import { HANDLE_STATUS_COLUMN, HANDLE_STATUS_KEY, type HandleStatus } from '@/utils/handleStatus'
 // 请求键：bi_rows 有多个读入口（分页列表 / 导出全量 / 轮询取数 / 探针），不给键会互相取消
 import { PB_REQUEST_KEY } from '@/utils/pbRequestKeys'
 /**
@@ -674,33 +675,73 @@ export async function fetchBiRowById (id: string): Promise<Record<string, unknow
 export async function fetchBiRows (
   q: BiRowQuery,
 ): Promise<{ rows: Record<string, unknown>[], totalItems: number }> {
-  const res = await pb.collection('bi_rows').getList<{ id: string, data: Record<string, unknown> }>(
+  const res = await pb.collection('bi_rows').getList<{
+    id: string
+    data: Record<string, unknown>
+    handle_status?: string
+  }>(
     q.page ?? 1,
     q.perPage ?? 20,
     {
       filter: buildBiFilter(q),
       ...(q.sort ? { sort: q.sort } : {}),
-      fields: 'id,data',
+      fields: `id,data,${HANDLE_STATUS_COLUMN}`,
       requestKey: PB_REQUEST_KEY.biRowsPage,
     },
   )
   return {
-    // ⚠️ 入库时 data 里刻意不含 id（那是每次拉取都会变的行号），这里补上 PB 记录 id 供表格做行 key
-    rows: res.items.map(it => ({ ...it.data, id: it.id })),
+    /*
+     * ⚠️ 入库时 data 里刻意不含 id（那是每次拉取都会变的行号），这里补上 PB 记录 id 供表格做行 key。
+     * `处理情况` 也不在 data 快照里（人工标记列，BI 同步不会带它）—— 单独从真列取回并挂到行上，
+     * 让单元格 / 导出 / 建单快照都能像普通字段一样读 `row['处理情况']`。
+     */
+    rows: res.items.map(it => ({
+      ...it.data,
+      id: it.id,
+      [HANDLE_STATUS_KEY]: it.handle_status ?? '',
+    })),
     totalItems: res.totalItems,
   }
 }
 
 /** 导出用：按同样条件取**全量**（分批拉，不请求 total） */
 export async function fetchAllBiRows (q: BiRowQuery): Promise<Record<string, unknown>[]> {
-  const items = await pb.collection('bi_rows').getFullList<{ id: string, data: Record<string, unknown> }>({
+  const items = await pb.collection('bi_rows').getFullList<{
+    id: string
+    data: Record<string, unknown>
+    handle_status?: string
+  }>({
     filter: buildBiFilter(q),
     ...(q.sort ? { sort: q.sort } : {}),
-    fields: 'id,data',
+    fields: `id,data,${HANDLE_STATUS_COLUMN}`,
     batch: 500,
     requestKey: PB_REQUEST_KEY.biRowsAll,
   })
-  return items.map(it => ({ ...it.data, id: it.id }))
+  return items.map(it => ({ ...it.data, id: it.id, [HANDLE_STATUS_KEY]: it.handle_status ?? '' }))
+}
+
+/* ==================== 处理情况（人工标记：淘汰 / 留存） ==================== */
+
+/**
+ * 给一行数据打「处理情况」标记（淘汰 / 留存），传空串表示清除标记。
+ *
+ * 为什么走 app server 而不是 `pb.collection('bi_rows').update(...)`：
+ *   · `bi_rows` 的 updateRule 是 null（只有 superuser 能写），浏览器直写会 403；
+ *   · 这一列**不在** BI 字段映射表里，写它不能走 upsert（那会重建整行），
+ *     只需按记录 id PATCH 一个字段。
+ * 服务端会拿调用者的 token 去问 PB 核实登录身份，再以管理员凭据落库
+ * （见 server/biHandleStatus.ts）。
+ */
+export async function updateBiRowHandleStatus (id: string, value: HandleStatus): Promise<void> {
+  const res = await fetchWithTimeout('/api/bi/handle-status', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': pb.authStore.token },
+    body: JSON.stringify({ id, value }),
+  })
+  const payload = await res.json().catch(() => null) as { code?: number, msg?: string } | null
+  if (!res.ok || !payload || payload.code !== 0) {
+    throw new Error(payload?.msg || `保存处理情况失败：HTTP ${res.status}`)
+  }
 }
 
 /**

@@ -2,6 +2,7 @@ import type { Route } from '../router'
 import Database from 'better-sqlite3'
 import { filterFacetValues } from '../../src/utils/biQuery'
 import { errorMessage } from '../../src/utils/errorMessage'
+import { setBiRowHandleStatus } from '../biHandleStatus'
 import { fetchBiToken, runBiSync, uploadRows } from '../biSync'
 import { config } from '../config'
 import { json, readBody } from '../http'
@@ -195,6 +196,32 @@ export const biRoutes: Route[] = [
         json(res, 200, { code: 0, data: summary })
       } catch (error) {
         console.error('[biSnapshot] 同步失败:', errorMessage(error))
+        json(res, 500, { code: -1, msg: errorMessage(error) })
+      }
+    },
+  },
+  {
+    // ─── 处理情况（人工标记：淘汰 / 留存） ───────
+    // POST /api/bi/handle-status   body: { id: 'bi_rows 记录 id', value: '淘汰' | '留存' | '' }
+    //   请求头：Authorization: <调用者的 PB token>
+    //
+    // 为什么单开一个接口而不复用 upload/sync：handle_status 是**人工维护**列，
+    // 不在 BI 字段映射表里（见 src/utils/biRowFields.ts 的说明），它只按记录 id PATCH
+    // 这一个字段；走 upload 会按 sync_key 重建整行并把这一格清掉。
+    // 权限见 server/biHandleStatus.ts：任何登录用户可标记（与「开启任务」同档）。
+    method: 'POST',
+    path: '/api/bi/handle-status',
+    async handle ({ req, res }) {
+      try {
+        const body = await readBody(req)
+        const out = await setBiRowHandleStatus({
+          token: String(req.headers.authorization ?? ''),
+          id: String(body?.id ?? ''),
+          value: String(body?.value ?? ''),
+        })
+        json(res, 200, { code: 0, data: out })
+      } catch (error) {
+        console.error('[biHandleStatus] 保存失败:', errorMessage(error))
         json(res, 500, { code: -1, msg: errorMessage(error) })
       }
     },

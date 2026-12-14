@@ -32,7 +32,7 @@ export interface AppliedChip {
  */
 export function useBiTableFilters (options: {
   componentId: string
-  selectConfigs: Array<{ key: string, field: string, mode: 'eq' | 'includes' }>
+  selectConfigs: Array<{ key: string, field: string, mode: 'eq' | 'includes', options?: readonly string[] }>
   extraKeys?: string[]
   onApplied: () => void
 }) {
@@ -129,9 +129,17 @@ export function useBiTableFilters (options: {
   /** 筛选下拉的选项：PB 列名 → 去重后的取值数组（服务端一条 DISTINCT 算好） */
   const facets = ref<Record<string, string[]>>({})
 
-  /** 参与筛选的列在 PB 里的 ASCII 列名（去重；映射不出来的列自动跳过） */
+  /**
+   * 参与筛选的列在 PB 里的 ASCII 列名（去重；映射不出来的列自动跳过）。
+   *
+   * 自带固定选项的配置（如「处理情况」淘汰/留存）不进 DISTINCT —— 它的取值是页面自己标的，
+   * 两个值写死就够，省一条查询也不必等有人标过才有下拉项。
+   */
   const FACET_COLUMNS = [...new Set(
-    selectConfigs.map(c => biColumnOf(c.field)).filter((c): c is string => !!c),
+    selectConfigs
+      .filter(c => !c.options)
+      .map(c => biColumnOf(c.field))
+      .filter((c): c is string => !!c),
   )]
 
   /**
@@ -170,7 +178,8 @@ export function useBiTableFilters (options: {
     selectConfigs.map(cfg => ({
       key: cfg.key,
       label: TITLE_BY_KEY[cfg.field] ?? cfg.field,
-      items: distinctValues(cfg.field),
+      // 固定选项优先（处理情况这类人工列没有 BI 取值可去重）
+      items: cfg.options ? [...cfg.options] : distinctValues(cfg.field),
     })),
   )
 
