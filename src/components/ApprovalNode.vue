@@ -1,5 +1,11 @@
 <template>
+  <!--
+    「数据修改」环整环显隐（需求 2026-12-16 口径③）：办理人**勾了「写入数据」**才在
+    时间线上展示；未勾选被绕过的（dataUpdate.skipped = true）整环不渲染 —— 什么都不显示。
+    旧数据没有 skipped 字段，照旧展示（历史留痕不因这次改动消失，见 pushDataUpdate 的透传）。
+  -->
   <v-timeline-item
+    v-if="!dataUpdateHidden"
     class="mb-12"
     :class="{ 'discard-zone': inDiscardSegment !== undefined, 'waiting-approval': waitingApproval, 'ind-ring': isIndependentStep }"
     :dot-color="dotColor"
@@ -9,6 +15,8 @@
     <template #icon>
       <!-- 飞书提醒环节没有人可显示首字，圆点里放一个铃铛 -->
       <v-icon v-if="isNotifyStep" :color="iconColor" size="14">mdi-bell-ring-outline</v-icon>
+      <!-- 数据修改环：圆点放"写库"图标（旁路动作，没有办理人） -->
+      <v-icon v-else-if="isDataUpdateStep" :color="iconColor" size="14">mdi-database-edit-outline</v-icon>
       <!-- 独立审批环：圆点放"多人核验"图标（它不是某一个人的环节，是多人各办各的旁路审批） -->
       <v-icon v-else-if="isIndependentStep" :color="iconColor" size="14">mdi-account-multiple-check-outline</v-icon>
       <span v-else :style="{ fontSize: '13px', color: iconColor }">{{ initials }}</span>
@@ -37,6 +45,16 @@
           <v-icon color="primary" size="16">mdi-bell-ring-outline</v-icon>
           <span class="text-body-small font-weight-medium">{{ notifyItem?.name || '飞书提醒' }}</span>
           <v-chip color="info" label size="x-small" variant="tonal">飞书提醒</v-chip>
+        </template>
+
+        <!--
+          数据修改环节：旁路写库、没人可办 —— 头部显示环节名 + 紫色徽标；
+          实际写入了哪些字段在下面逐行列出（执行留痕，见 pushDataUpdate 的回填说明）。
+        -->
+        <template v-else-if="isDataUpdateStep">
+          <v-icon color="#7C3AED" size="16">mdi-database-edit-outline</v-icon>
+          <span class="text-body-small font-weight-medium">{{ dataUpdateItem?.dataUpdate?.title || dataUpdateItem?.name || '数据修改' }}</span>
+          <v-chip color="purple" label size="x-small" variant="tonal">数据修改</v-chip>
         </template>
 
         <!--
@@ -155,6 +173,7 @@
                   :length="props.length"
                   :next-steps="props.nextSteps"
                   :option-context="props.optionContext"
+                  :order="props.order"
                   :receiver-team="props.receiverTeam"
                   :remaining-qty="props.remainingQty"
                   :rotation-receipts="props.rotationReceipts"
@@ -294,6 +313,33 @@
     <div v-if="isNotifyStep && notifyTo.length > 0" class="mt-2 d-flex align-center flex-wrap gap-2">
       <v-chip color="info" label size="x-small" variant="tonal">提醒对象</v-chip>
       <span class="text-[12px] text-medium-emphasis">{{ notifyTo.join('、') }}</span>
+    </div>
+
+    <!--
+      数据修改环节的详情：**实际写入的字段**（执行留痕回填，最新一次）。
+      还没执行（流程尚未推进过它）时明说一句 —— 别让人以为配了没生效。
+    -->
+    <div v-if="isDataUpdateStep" class="mt-2 d-flex flex-column ga-1">
+      <template v-if="(dataUpdateItem?.dataUpdate?.fields?.length ?? 0) > 0">
+        <v-chip
+          class="mr-auto"
+          color="purple"
+          label
+          size="x-small"
+          variant="tonal"
+        >已写入字段</v-chip>
+
+        <div
+          v-for="(f, fi) in dataUpdateItem?.dataUpdate?.fields ?? []"
+          :key="fi"
+          class="text-[12px]"
+        >
+          <span class="text-medium-emphasis">{{ f.field }}</span>
+          = {{ f.value === '' ? '（空）' : f.value }}
+        </div>
+      </template>
+
+      <span v-else class="text-[12px] text-medium-emphasis">尚未执行（流程推进到这一环时写入关联数据行）</span>
     </div>
 
     <div v-if="isIndependentStep" class="d-flex flex-column ga-1">
@@ -557,7 +603,7 @@
   import { useUserStore } from '@/stores/user'
   // 「选择接收团队」的结论码：历史单的 members 没记 pick，按结论码补粒度（见 pickedReceivers）；
   // 独立审批"是不是该环成员"的判定：与主链成员比较同一套口径（sameApprover）
-  import { APPROVAL_RESULTS, PICK_TEAM_RESULT, RECEIVE_QTY_RESULT, sameApprover } from '@/types/approval'
+  import { APPROVAL_RESULTS, INDEPENDENT_DEFAULT_OPTIONS, PICK_TEAM_RESULT, RECEIVE_QTY_RESULT, sameApprover } from '@/types/approval'
   // 独立审批结论语义色：全站唯一实现在 utils/approvalResultColor（与办理表单、singleJudge 同口径）
   import { approvalResultColor } from '@/utils/approvalResultColor'
   // 环节负责人口径（mainOf）与「连续同人环节」的类型都来自这里，别在组件里另写一套
@@ -838,6 +884,28 @@
   const notifyItem = computed(() => props.data.find(i => i.type === 'notify'))
 
   /*
+   * ===== 「数据修改」环节（type: 'dataUpdate'，见 types/approval 的 dataUpdate）=====
+   * 旁路写库、不办理：真正的写库发生在流程推进那一刻（见 utils/dataUpdateSteps），
+   * 时间线上该显示**环节名**与**实际写入的字段**（执行留痕由 pushDataUpdate 从
+   * decisions 的 result='data_update' 流水回填 —— 驳回重走后取最新一次）。
+   * 与提醒环同一口径：不给「办理」按钮、不占 activeStep（没有办理人）。
+   */
+  function isDataUpdateStepData (data?: ApprovalChainItem[]) {
+    return !!data?.some(i => i.type === 'dataUpdate')
+  }
+  /** 本节点就是「数据修改」环节 */
+  const isDataUpdateStep = computed(() => isDataUpdateStepData(props.data))
+  /** 数据修改环上带标记的那条成员：dataUpdate = { title, fields, ok?, skipped? } */
+  const dataUpdateItem = computed(() => props.data.find(i => i.type === 'dataUpdate'))
+  /**
+   * 未勾选「写入数据」被绕过的数据修改环：时间线**整环不渲染**（需求 2026-12-16 口径③
+   * "只有勾选了才展示，否则什么都不显示"）。仅认 skipped === true：旧数据没有这个
+   * 字段照旧展示；写库失败（ok = false 但没 skipped）仍要留痕可见（失败口径见
+   * utils/dataUpdateSteps 的文件头）。
+   */
+  const dataUpdateHidden = computed(() => dataUpdateItem.value?.dataUpdate?.skipped === true)
+
+  /*
    * ===== 「独立审批」环节（type/标记见 types/approval 的 ApprovalFlowIndependentNode）=====
    * 主流程旁路发起、**不阻塞主线**：主线 currentStep 语义不适用于它 ——
    * activeStep 要跳过它（同跳过提醒环），它的"该不该办"由「该环成员里是不是我、我办了没有」决定。
@@ -879,7 +947,7 @@
   /** 结论选项：快照里冗余了一份（pushIndependent 写入）；没带 = 内置默认 通过/驳回 */
   const independentOptions = computed<string[]>(() => {
     const list = independentItem.value?.independent?.options ?? []
-    return list.length > 0 ? list : ['pass', 'reject']
+    return list.length > 0 ? list : [...INDEPENDENT_DEFAULT_OPTIONS]
   })
   /** 结论码 → 人话（内置码翻译，自定义码原样显示 —— 与画布卡片同一套口径） */
   function independentOptionLabel (code: string) {
@@ -932,12 +1000,13 @@
     return done >= rows.length ? '已完成' : `${done}/${rows.length} 已提交`
   })
   /**
-   * 独立环里"我"的那个成员位（sameApprover 与主链成员比较同一口径，见 stores/user 的 member）。
+   * 独立环里"我"的那个成员位（sameApprover 与主链成员比较同一口径，见 stores/user 的 effectiveMember：
+   * 门控按**生效身份**算 —— 测试视角模拟到谁，就按谁判"这一环是不是我办"）。
    * 找不到 = 我不是这一环的办理人（或不该看到办理入口）。
    */
   const myIndependentMember = computed<ApprovalChainItem | undefined>(() => {
     if (!isIndependentStep.value) return undefined
-    const me = userStore.member
+    const me = userStore.effectiveMember
     if (!me) return undefined
     return props.data.find(m => m?.type === 'manager' && sameApprover(m, me))
   })
@@ -1162,7 +1231,7 @@
    *    走 useIndependentSubmit 提交，与主链「办理」完全是两条通道。
    */
   const activeStep = computed(() => actionSteps.value.find(s =>
-    !isNotifyStepData(s.data) && !isIndependentStepData(s.data) && !mainOf(s.data)?.handled_at))
+    !isNotifyStepData(s.data) && !isDataUpdateStepData(s.data) && !isIndependentStepData(s.data) && !mainOf(s.data)?.handled_at))
 
   /** 当前动作在组内的序号（从 1 起）与动作总数：>1 时弹窗里提示"办完自动接下一环" */
   const actionNo = computed(() => actionSteps.value.findIndex(s => s.index === activeStep.value?.index) + 1)

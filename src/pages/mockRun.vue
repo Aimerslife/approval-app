@@ -85,7 +85,7 @@
 
           <!-- 卡 2：业务上下文 -->
           <section class="mock-card">
-            <div class="d-flex align-center ga-2">
+            <div class="d-flex align-center ga-2 mb-4">
               <div class="mock-card-tag mock-mono">Context · 业务上下文 JSON</div>
 
               <v-spacer />
@@ -100,10 +100,6 @@
                 示例值
               </v-btn>
             </div>
-
-            <p class="mock-card-hint mt-1 mb-2">
-              分支条件按这些值选路；「团队」限定接收组别候选，「总库存数量 / 总库存金额」给接收环节
-            </p>
 
             <v-textarea
               v-model="contextText"
@@ -126,11 +122,6 @@
               {{ startError }}
             </v-alert>
           </section>
-        </div>
-
-        <div class="mock-verdict">
-          模拟不会写任何数据：审批单不建、编号不占、附件不传、飞书通知只做预演（运行后右侧栏看「本来会发给谁」）。
-          模板与审批类型的读取口径与建单完全一致 —— 模拟能走通的流程，真建单也能走通。
         </div>
       </template>
 
@@ -711,7 +702,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  color: rgb(var(--v-theme-on-surface-variant));
+  color: rgba(var(--v-theme-on-surface), 0.6);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.18em;

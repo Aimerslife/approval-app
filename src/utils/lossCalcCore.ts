@@ -69,7 +69,7 @@ function rowQtyOf (r: Record<string, unknown> | null): number {
 // ---------- 单件损益 ----------
 export interface LossCalcParams {
   price: number
-  /** 折扣档（0.5 / 0.8） */
+  /** 折扣率（0~1）：默认 0.5 = 5 折，测算页可手改（不再自动在 5/8 折间择优） */
   discount: number
   /** 平台佣金率（%） */
   commission: number
@@ -188,56 +188,19 @@ export function planUnitPnls (p: LossCalcParams): LossCalcUnitRow[] {
   return planFeeDetails(p).map(d => ({ key: d.key, label: d.label, unit: d.unit, ready: d.ready }))
 }
 
-// ---------- 方案 A 折扣档（5 折 / 8 折） ----------
-// 方案 A 是线性单位损益，两档都放进最优解比较：代表档 = 单件损益更高的一档
-// （混合分布的损益一定介于两档角点之间，不可能超过更高档×总量，角点解论证仍成立）。
+// ---------- 方案 A 折扣档（默认 5 折，测算页可手改） ----------
+// 方案 A 是线性单位损益：成交价 = 售价 × discount，折扣由参数决定，
+// 不再自动在 5 折 / 8 折两档间择优 —— 页面只按用户设定的那一档展示与求解。
 
-/** 方案 A 参与求解的折扣档清单（8 折成交价更高，FBA 配送费可能落更高的价格列，两档费用不同） */
-export const SELL_DISCOUNT_TIERS = [0.5, 0.8] as const
-
-/** 折扣档展示文案（0.5 → '5折'、0.8 → '8折'） */
+/** 折扣率展示文案（0.5 → '5折'、0.55 → '5.5折'；保留一位小数，整数省略 .0） */
 export function discountTextOf (d: number): string {
-  return `${Math.round(d * 10)}折`
+  const zhe = Math.round(d * 100) / 10
+  return `${Number.isInteger(zhe) ? zhe : zhe.toFixed(1)}折`
 }
 
 /** 方案 A 带折扣档的展示名（最优徽标 / 方案条 / 明细表组头共用） */
 export function sellPlanLabel (d: number): string {
   return `方案 A · ${discountTextOf(d)}售卖`
-}
-
-/** 方案 A 的一个折扣档变体（成交价随档变化，佣金与 FBA 配送费按成交价档重算） */
-export interface SellVariant {
-  discount: number
-  detail: PlanFeeDetail
-}
-
-/** 方案 A 两档变体（公式单源：对每档调 planFeeDetails） */
-export function sellVariants (p: LossCalcParams): SellVariant[] {
-  return SELL_DISCOUNT_TIERS.map(d => ({ discount: d, detail: planFeeDetails({ ...p, discount: d })[0] }))
-}
-
-/**
- * 方案 A 代表档 = 两档中单件损益更高者；并列（±0.5 分）取 8 折（回款更多、资金回笼快）。
- * 两档都费表缺失时返回第一档（ready=false，pickBestPlan 会把未就绪方案排除）。
- */
-export function pickSellVariant (p: LossCalcParams): SellVariant {
-  const vs = sellVariants(p)
-  let best = vs[0]
-  for (const v of vs) {
-    if (!v.detail.ready) {
-      continue
-    }
-    if (!best.detail.ready) {
-      best = v
-      continue
-    }
-    if (v.detail.unit > best.detail.unit + 0.005) {
-      best = v
-    } else if (Math.abs(v.detail.unit - best.detail.unit) <= 0.005 && v.discount > best.discount) {
-      best = v
-    }
-  }
-  return best
 }
 
 /**
@@ -267,14 +230,14 @@ export interface LiveLossCalcOpts {
   aspPrice?: number | null
   /** 汇率，缺省 LOSS_CALC_DEFAULTS.fxRate */
   fxRate?: number
-  /** 基础折扣档（快照参数记录；方案 A 参与求解会自动在 5 折/8 折两档中取更优），缺省 0.5 */
+  /** 方案 A 折扣率（0~1，0.5 = 5 折），缺省 LOSS_CALC_DEFAULTS.discount */
   discount?: number
 }
 
 /**
  * 由产品行 + 同 SKU 库存行实时构建测算快照：
  * 参数取默认口径（15% 佣金 / 8% 回收 / 头程 $2 / 推算成本 / 汇率 7.2），
- * 方案 A 自动在 5 折 / 8 折两档中取单件损益更高者参与最优解（并列取 8 折），
+ * 方案 A 按 discount 单档（默认 5 折）参与最优解，
  * 分布默认=最优方案全部承接（没有可行最优解时回落「全部售卖」，
  * 与测算页初始分布同口径）。
  */
@@ -314,13 +277,11 @@ export function buildLiveLossCalcSnapshot (
     aspPrice: opts.aspPrice ?? null,
   }
   const units = planUnitPnls(params)
-  // 方案 A 用 5 折 / 8 折两档中单件损益更高者参与最优解（并列取 8 折）；
-  // sellDiscount 记录实际采用档（快照参数），详情页费用明细按它分配件数
-  const sellVar = pickSellVariant(params)
-  const withSell: LossCalcUnitRow[] = [
-    { key: 'sell', label: sellPlanLabel(sellVar.discount), unit: sellVar.detail.unit, ready: sellVar.detail.ready },
-    ...units.filter(u => u.key !== 'sell'),
-  ]
+  // 方案 A 只按参数里这一档（默认 5 折）求解与展示，不再自动在 5 折 / 8 折间择优；
+  // 最优解口径不变：全部库存给单件损益最高的方案（含 A 当前档）。
+  const withSell: LossCalcUnitRow[] = units.map(u =>
+    u.key === 'sell' ? { ...u, label: sellPlanLabel(discount) } : u,
+  )
   const best = pickBestPlan(withSell, totalQty, price)
 
   const qtyOf: Record<PlanKey, number> = best
@@ -351,9 +312,9 @@ export function buildLiveLossCalcSnapshot (
     params: {
       price: round2(price),
       discount,
-      // 方案 A 参与求解实际采用的折扣档（discount 只是基础参数档，A 可能自动选了
-      // 另一档）；历史快照缺该键按 discount 单档口径展示
-      sellDiscount: sellVar.discount,
+      // 方案 A 实际采用的折扣档（与 discount 同值；留键兼容历史快照，
+      // 旧快照的 0.8 是当时两档取优的结果，展示侧按 plans 的 label 走不受影响）
+      sellDiscount: discount,
       commission: LOSS_CALC_DEFAULTS.commission,
       costUnit: round2(costUnit),
       headFreight: LOSS_CALC_DEFAULTS.headFreight,
@@ -365,4 +326,20 @@ export function buildLiveLossCalcSnapshot (
       aspPrice: opts.aspPrice ?? null,
     },
   }
+}
+
+/**
+ * 这份快照有没有可看的测算结论（费表就绪）—— 审批界面**要不要展示**测算块的唯一判据。
+ *
+ * 费表缺失（计费重量等参数查不出任何一档费表，求解时 ready 方案为 0）时 `best` 为 null，
+ * 快照里只有「— / 费表缺失」这种没有信息量的占位 —— 按需求口径（2026-12-15），
+ * 办理页产品卡与详情弹窗据此**整块隐藏**，不再摆占位。
+ * 口径收在这里：回写快照（lossCalc 页）与实时快照（buildLiveLossCalcSnapshot）的 best
+ * 都可能为 null，两处调用方共用同一份判定，避免一处藏了一处没藏。
+ *
+ * 注意只挡「整体缺失」：best 非空（至少一个方案查到了费表）就照常展示，
+ * 方案对比表里个别未就绪方案的「—」行不受影响。
+ */
+export function lossCalcHasResult (snap: LossCalcSnapshot | null | undefined): boolean {
+  return !!snap && snap.best != null
 }

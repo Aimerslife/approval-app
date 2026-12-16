@@ -6,6 +6,7 @@ import { avatarSrcOf } from '@/utils/avatar'
 // 那里不依赖 PocketBase 客户端，能被 tsx 直接跑单测
 import { type BiRowQuery, buildBiFilter } from '@/utils/biQuery'
 import { devLog } from '@/utils/devLog'
+import { ELIMINATE_TEAMS_COLUMN, ELIMINATE_TEAMS_KEY } from '@/utils/eliminateTeams'
 import { fetchWithTimeout } from '@/utils/fetchTimeout'
 import { HANDLE_STATUS_COLUMN, HANDLE_STATUS_KEY, type HandleStatus } from '@/utils/handleStatus'
 // 请求键：bi_rows 有多个读入口（分页列表 / 导出全量 / 轮询取数 / 探针），不给键会互相取消
@@ -184,7 +185,6 @@ export async function fetchOrgTreeCache (): Promise<OrgTreeResponse> {
 export async function refreshOrgTree (): Promise<OrgTreeResponse> {
   const res = await fetchWithTimeout('/api/org-tree/refresh', { method: 'POST' })
   const data = await res.json()
-  console.log('refreshOrgTree', data)
   devLog('[refreshOrgTree] 响应:', data)
   if (!res.ok) {
     throw new Error(`刷新失败: HTTP ${res.status}`)
@@ -335,6 +335,8 @@ export interface BiUploadSummary {
   unchanged: number
   /** 库里存在、但本次没覆盖到的行数（默认**不删**） */
   orphaned: number
+  /** 因审批保护被整行跳过的行数（该行有审批中/已通过的单据，2026-12-16 口径；旧服务端可能不带） */
+  skippedInApproval?: number
   /** 实际删掉的行数（只在传了 prune 时 > 0） */
   pruned: number
   /** 在映射表里找不到、因此进不了真列的列名（数据仍在 data 快照里） */
@@ -635,10 +637,18 @@ export interface MineOrdersResult {
  * ⚠️ 走 **app server**（`/api/mine` 前缀由 vite 代理到它），并带上调用者自己的 PB token：
  *    四档的判据（待办 / 已审批 / 抄送 / 我发起）都要按 flow + decisions **重算链路**，
  *    PocketBase 的 filter 表达不了 —— 放前端算就只能先把全部单拉回来（见 server/mineOrders.ts）。
- *    服务端拿这个 token 去问 PB"你是谁"，前端传什么身份都不作数。
+ *    服务端拿这个 token 去问 PB"你是谁"，调用者的身份以此为准 —— 唯一例外是超管的
+ *    「测试视角」按被模拟者算（见 `asId`，门禁在服务端，这里只负责透传）。
+ *
+ * @param asId 「测试视角」的被模拟者 PB 用户 id：模拟激活时传，服务端校验调用者是
+ *             superAdmin 后**按他**算四档（server/mineOrders.ts 的身份说明）；不传按自己算。
  */
-export async function fetchMineOrders (tab: MineOrderTab): Promise<MineOrdersResult> {
-  const res = await fetchWithTimeout(`/api/mine/orders?tab=${encodeURIComponent(tab)}`, {
+export async function fetchMineOrders (tab: MineOrderTab, asId?: string): Promise<MineOrdersResult> {
+  const query = new URLSearchParams({ tab })
+  if (asId) {
+    query.set('as', asId)
+  }
+  const res = await fetchWithTimeout(`/api/mine/orders?${query.toString()}`, {
     headers: { Authorization: pb.authStore.token },
   })
   const payload = await res.json().catch(() => null)
@@ -679,26 +689,28 @@ export async function fetchBiRows (
     id: string
     data: Record<string, unknown>
     handle_status?: string
+    eliminate_teams?: string
   }>(
     q.page ?? 1,
     q.perPage ?? 20,
     {
       filter: buildBiFilter(q),
       ...(q.sort ? { sort: q.sort } : {}),
-      fields: `id,data,${HANDLE_STATUS_COLUMN}`,
+      fields: `id,data,${HANDLE_STATUS_COLUMN},${ELIMINATE_TEAMS_COLUMN}`,
       requestKey: PB_REQUEST_KEY.biRowsPage,
     },
   )
   return {
     /*
      * ⚠️ 入库时 data 里刻意不含 id（那是每次拉取都会变的行号），这里补上 PB 记录 id 供表格做行 key。
-     * `处理情况` 也不在 data 快照里（人工标记列，BI 同步不会带它）—— 单独从真列取回并挂到行上，
-     * 让单元格 / 导出 / 建单快照都能像普通字段一样读 `row['处理情况']`。
+     * `处理情况` / `淘汰团队` 都不在 data 快照里（人工/流程维护列，BI 同步不会带它们）——
+     * 单独从真列取回并挂到行上，让单元格 / 导出 / 建单快照都能像普通字段一样读 `row['处理情况']`。
      */
     rows: res.items.map(it => ({
       ...it.data,
       id: it.id,
       [HANDLE_STATUS_KEY]: it.handle_status ?? '',
+      [ELIMINATE_TEAMS_KEY]: it.eliminate_teams ?? '',
     })),
     totalItems: res.totalItems,
   }
@@ -710,14 +722,20 @@ export async function fetchAllBiRows (q: BiRowQuery): Promise<Record<string, unk
     id: string
     data: Record<string, unknown>
     handle_status?: string
+    eliminate_teams?: string
   }>({
     filter: buildBiFilter(q),
     ...(q.sort ? { sort: q.sort } : {}),
-    fields: `id,data,${HANDLE_STATUS_COLUMN}`,
+    fields: `id,data,${HANDLE_STATUS_COLUMN},${ELIMINATE_TEAMS_COLUMN}`,
     batch: 500,
     requestKey: PB_REQUEST_KEY.biRowsAll,
   })
-  return items.map(it => ({ ...it.data, id: it.id, [HANDLE_STATUS_KEY]: it.handle_status ?? '' }))
+  return items.map(it => ({
+    ...it.data,
+    id: it.id,
+    [HANDLE_STATUS_KEY]: it.handle_status ?? '',
+    [ELIMINATE_TEAMS_KEY]: it.eliminate_teams ?? '',
+  }))
 }
 
 /* ==================== 处理情况（人工标记：淘汰 / 留存） ==================== */
@@ -741,6 +759,33 @@ export async function updateBiRowHandleStatus (id: string, value: HandleStatus):
   const payload = await res.json().catch(() => null) as { code?: number, msg?: string } | null
   if (!res.ok || !payload || payload.code !== 0) {
     throw new Error(payload?.msg || `保存处理情况失败：HTTP ${res.status}`)
+  }
+}
+
+/**
+ * 按「数据修改」卡片配置定向写一行数据的若干列（审批流推进时自动执行）。
+ *
+ * 为什么走 app server：与上面的「处理情况」同一条路 —— `bi_rows`
+ * 浏览器没有写权限；且列名是**任意业务列**，必须经服务端白名单归一
+ * （中文列名 → 真列 + 类型转换 + data 快照合并，见 server/biRowUpdate.ts），
+ * 不能让前端直接拼 PATCH 载荷。
+ *
+ * @param fields 中文列名 → 新值（不在映射表里的键会被服务端跳过并出现在 skipped 里）
+ * @param opts.appendFields 需要「追加」而非覆盖的中文列名；仅对特批表外列生效（目前即「淘汰团队」）
+ */
+export async function updateBiRowFields (
+  id: string,
+  fields: Record<string, unknown>,
+  opts?: { appendFields?: string[] },
+): Promise<void> {
+  const res = await fetchWithTimeout('/api/bi/row-update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': pb.authStore.token },
+    body: JSON.stringify({ id, fields, appendFields: opts?.appendFields }),
+  })
+  const payload = await res.json().catch(() => null) as { code?: number, msg?: string } | null
+  if (!res.ok || !payload || payload.code !== 0) {
+    throw new Error(payload?.msg || `写入数据修改失败：HTTP ${res.status}`)
   }
 }
 
@@ -1065,4 +1110,42 @@ export async function deleteUser (id: string): Promise<DeleteUserSummary> {
     throw new Error(payload?.msg || `删除失败：HTTP ${res.status}`)
   }
   return payload.data as DeleteUserSummary
+}
+
+/* ==================== 测试视角（通讯录人员权限，仅超级管理员） ==================== */
+
+/**
+ * 「测试视角」选人清单里的一行（与 server/userRoles.ts 的 DirectoryRoleEntry 同形）。
+ *
+ * `role` 是 `users.role` 原始值，用前必须过 `normalizeRole()`（未知值按最低档收敛）。
+ */
+export interface DirectoryRoleEntry {
+  id: string
+  name: string
+  email: string
+  /** 飞书 open_id：进入模拟后按它查头像（与 avatarDirectory 同一匹配口径） */
+  open_id: string
+  role: string
+  department: string
+  department_path: string
+}
+
+/**
+ * 列出全员的角色与部门（`GET /api/users/roles`，仅超级管理员）。
+ *
+ * 走 **app server**（`/api/users` 前缀由 vite 代理到它，与 deleteUser 同一条路），
+ * 并把**调用者自己的 PB token** 放进 Authorization：服务端据此向 PocketBase 核实
+ * "这是谁、role 是不是 superAdmin"。users 的 listRule 不放行跨人读取，
+ * 浏览器直调 PB 必然查不到别人的角色 —— 必须经服务端管理员凭据代读。
+ */
+export async function fetchDirectoryRoles (): Promise<DirectoryRoleEntry[]> {
+  const res = await fetchWithTimeout('/api/users/roles', {
+    headers: { Authorization: pb.authStore.token },
+  })
+  const payload = await res.json().catch(() => null)
+  if (!res.ok || !payload || payload.code !== 0) {
+    throw new Error(payload?.msg || `读取人员权限失败：HTTP ${res.status}`)
+  }
+  const data = payload.data as { users?: DirectoryRoleEntry[] } | null
+  return Array.isArray(data?.users) ? data.users : []
 }

@@ -9,6 +9,7 @@
 import { nextTick } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import pb from '@/pocketbase.ts'
+import { useRoleSimulationStore } from '@/stores/roleSimulation'
 import { canAccess, entryPath, normalizeRole, ROLE_LABELS } from '@/utils/permissions'
 
 const router = createRouter({
@@ -235,7 +236,13 @@ router.beforeEach(to => {
     }
   }
 
-  const role = normalizeRole(pb.authStore.record?.role)
+  /*
+   * 「测试视角」激活时按**被模拟者**的档位判权（菜单、守卫同一口径，见 stores/roleSimulation）；
+   * 未模拟时维持原口径：读 pb.authStore 里的角色快照（首次导航发生在组件 setup 之前，
+   * 那时 userStore.init() 还没跑，读 store 会拿到空值 —— 所以真实角色仍从这里取）。
+   */
+  const simulation = useRoleSimulationStore()
+  const role = simulation.active ? simulation.role ?? normalizeRole(pb.authStore.record?.role) : normalizeRole(pb.authStore.record?.role)
 
   /*
    * ② 已登录却去「只给未登录用户看」的页面（登录页）→ 送回它该去的入口页。

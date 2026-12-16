@@ -33,11 +33,6 @@
 
     <template v-else>
       <div class="detail-body px-3 pb-2">
-        <!--
-          单据信息：每行「key 左 / value 右」两端对齐。
-          上/下一条挪到**单号这一行**里（单号旁边），并带上 n/总数 —— 切换的是同一列表里的相邻单，
-          放在单号旁边比挂在整个面板头部更贴近它作用的对象。
-        -->
         <div class="info-list">
           <div class="info-row">
             <span class="info-key">审批单号:</span>
@@ -88,7 +83,8 @@
           损耗测算：优先展示 /lossCalc 测算页「回写审批单」落下的快照（loss_calc，
           json 字段，见 pb_migrations/1795760000）；从未回写的单用 lossCalcCore 按
           relation 实时测算兜底（打开即显示最佳结果，带「实时」徽标），金额统一 USD；
-          无 relation / 费表拉取失败时整块隐藏。摆在责任划分之前（审批人最先看测算结论）。
+          无 relation / 费表拉取失败、或快照本身费表缺失（best 为空）时整块隐藏
+          （判据见 lossCalcCore 的 lossCalcHasResult）。摆在责任划分之前（审批人最先看测算结论）。
         -->
         <!-- 内核 = LossCalcResult 共用组件（一行最佳方案 + 方案对比 + 去测算）；
              外壳维持详情弹窗原样：loss-calc-block 边框块 + 头部（标题 + 快照日期 + 「实时」徽标）
@@ -142,7 +138,7 @@
         <!-- 轮询各团队已接多少（只读；没有轮询环时组件自己不渲染） -->
         <RotationReceipts class="mt-2" :items="rotationReceipts" label="轮询接收情况" />
 
-        <div class="d-flex align-center ga-2 mt-1 mb-1">
+        <div class="d-flex align-center ga-2  my-3 ">
           <span class="text-[13px] font-bold">审批流程</span>
           <v-chip label size="x-small" variant="tonal">{{ stepGroups.length }} 个环节</v-chip>
         </div>
@@ -264,7 +260,7 @@
   import { loadResponsibilities } from '@/utils/collection'
   // 损耗测算核心：与 /lossCalc 测算页同一份公式（打开即测的实时口径）。
   // 费用明细表（分项 + Excel 导出）已迁到测算页 /lossCalc，详情页只保留方案条。
-  import { buildLiveLossCalcSnapshot, lcUsd, strOf } from '@/utils/lossCalcCore'
+  import { buildLiveLossCalcSnapshot, lcUsd, lossCalcHasResult, strOf } from '@/utils/lossCalcCore'
   // 摊责句子（「运营承担40%，开发承担60%」）：与表格「责任划分」列同一份实现
   import { type ResponsibilityRow, responsibilityRowOf, responsibilitySentence } from '@/utils/responsibility'
   import { formatDate } from '@/utils/utils'
@@ -343,15 +339,23 @@
   // ---------- 损耗测算（打开即测） ----------
   // 单上已有回写快照（/lossCalc 点「回写审批单」）就直接用（业务确认过的结论）；
   // 没有则按 relation 现算一份（默认参数：15% 佣金/8% 回收/推算成本/汇率 7.2，
-  // 方案 A 自动在 5 折/8 折两档中取单件损益更高者参与最优解，分布=最优方案全部承接），
+  // 方案 A 按默认 5 折单档参与最优解，分布=最优方案全部承接），
   // 让每张单打开就看到最佳结论——历史单同样生效，不再依赖有人先去测算页手动回写。
   // 拉不到产品行就不显示，不拦详情。
   const liveCalc = ref<LossCalcSnapshot | null>(null)
   const liveCalcLoading = ref(false)
   let calcToken = 0
 
-  /** 展示口径：回写快照优先，没有才用实时测算 */
-  const calcCard = computed<LossCalcSnapshot | null>(() => props.order?.loss_calc ?? liveCalc.value)
+  /**
+   * 展示口径：回写快照优先，没有才用实时测算。
+   * 费表缺失（best 为空，没有任何一档费表查到）的快照没有结论可看 —— 按需求口径整块隐藏
+   * （加载中仍显示「加载中」文案；加载完仍缺失则整块消失），不再摆「— / 费表缺失」占位
+   * （判据单源在 lossCalcCore 的 lossCalcHasResult，与审批办理页同一份）。
+   */
+  const calcCard = computed<LossCalcSnapshot | null>(() => {
+    const snap = props.order?.loss_calc ?? liveCalc.value
+    return lossCalcHasResult(snap) ? snap : null
+  })
   const calcIsLive = computed(() => !props.order?.loss_calc && !!liveCalc.value)
   /** 「去测算」跳转参数：单据 relation（BI 行 id），测算页（/lossCalc）按 query.id 取数 */
   const calcRelation = computed(() => String(props.order?.relation ?? '').trim())
@@ -429,6 +433,7 @@
       chain: chain.value,
       stepIds: stepIds.value,
       flow: props.order?.chain?.flow,
+      currentStep: currentStep.value,
     }),
   )
 

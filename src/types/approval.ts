@@ -34,6 +34,15 @@ export interface NodeSubmitPayload {
   /** 待上传的附件 */
   files: File[]
   /**
+   * 「数据修改」内联勾选通道（需求 2026-12-16）：办理弹窗里已按环摆出「写入数据」勾选
+   * （勾选决定是否写库，默认勾）并随提交体上交 —— 提交侧跳过确认弹框，
+   * 勾了的（含 requireConfirm 环）视为已确认正常写库，未勾的走 dataUpdateSkip 绕过。
+   * 不传 = 未启用内联（requireConfirm 环照旧走确认弹框，其余环自动写库）。
+   */
+  dataUpdateInline?: boolean
+  /** 内联通道下**未勾选**「写入数据」的环节 id：这些环绕过写库、只留痕（时间线不展示） */
+  dataUpdateSkip?: string[]
+  /**
    * 落库结束后的回调。
    *
    * - `ok = false` → 校验失败 / 写入失败：保持弹窗打开，便于改错后重试；
@@ -141,6 +150,30 @@ export interface ApprovalChainItem {
     content?: string
     /** 提醒对象姓名（仅用于展示"通知谁"；真正发送时从 flow 的 members 取邮箱） */
     to?: string[]
+  }
+
+  /**
+   * 仅「数据修改」环节会带（同时 type === 'dataUpdate'）：**写库环节，不办理**。
+   *
+   * 与 notify 同一套嵌进成员数组的理由：时间线（ApprovalNode.vue）按 chain 逐环渲染，
+   * 放进来就不用改任何页面的渲染入口。它**不阻塞主流程**（写库是异步旁路动作，
+   * 推进时立即继续下一环）；执行留痕从 decisions（result === 'data_update'）回填到
+   * runs 上展示 —— 「驳回/回退后重新写库」的口径也由此保证：写库动作绑定
+   * 「流程推进」事件本身，重新推进就重新执行。
+   */
+  dataUpdate?: {
+    /** 节点名称（画布卡片标题） */
+    title: string
+    /** 本次实际写入的字段（中文列名 → 值），仅用于展示"改了什么"；append = 追加语义（+=） */
+    fields?: { field: string, value: string, append?: boolean }[]
+    /**
+     * 写库结果（需求 2026-12-16：勾了「写入数据」才在时间线展示这一环）：
+     * true = 已写入；false = 未写成（被勾选跳过 / 写库失败）。
+     * ⚠️ 缺省 = 旧数据 —— 没有这个字段的单据一律照旧展示，历史留痕不因这次改动消失。
+     */
+    ok?: boolean
+    /** true = 办理人未勾选「写入数据」主动绕过（时间线据此整环不渲染，见 ApprovalNode） */
+    skipped?: boolean
   }
 
   /**
@@ -443,7 +476,8 @@ export interface ApprovalFlowStep {
   /**
    * 步骤形态：缺省 'approval'（兼容旧数据）；'branch' = 嵌套分支组；'notify' = 飞书提醒；
    * 'probe' = 数据查询；**'loop' = 组间轮询卡片**（按组各走一遍内部子流程，见 ApprovalFlowLoopNode）；
-   * 'independent' = 独立审批（主流程旁路发起、不阻塞主线，见 ApprovalFlowIndependentNode）。
+   * 'independent' = 独立审批（主流程旁路发起、不阻塞主线，见 ApprovalFlowIndependentNode）；
+   * 'dataUpdate' = 数据修改（旁路写库、不阻塞主线，见 ApprovalFlowDataUpdateNode）。
    *
    * 为什么卡片既要是"节点"又要是"步骤"：它在画布上是**一个节点**，但可以摆在两个位置 ——
    * 主流程上（= 顶层节点）或某条分支的链上（= 分支里的步骤）。
@@ -451,7 +485,7 @@ export interface ApprovalFlowStep {
    * 运行时两者走**同一套**建单期展开（见 utils/approvalRotation），只是产物形态不同：
    * 顶层展开成节点、分支里展开成步骤。
    */
-  type?: 'approval' | 'branch' | 'notify' | 'probe' | 'loop' | 'ref' | 'independent'
+  type?: 'approval' | 'branch' | 'notify' | 'probe' | 'loop' | 'ref' | 'independent' | 'dataUpdate'
   /** 该步骤的审批人（多人即会签）；type='branch' 的分支组步骤可留空；
    *  type='notify' 时它是**提醒对象**（同样支持 role 动态负责人） */
   members?: ApprovalChainItem[]
@@ -464,6 +498,11 @@ export interface ApprovalFlowStep {
   options?: string[]
   /** type='probe' 的查询配置（建单期求值，与顶层数据查询节点同一套） */
   probe?: ProbeSpec
+  /**
+   * type='dataUpdate'（数据修改卡片）的写库配置：改哪些列、值支持 `{:列名}` 占位。
+   * 与顶层卡片、分支内步骤同一形状（编译期原样透传，见 compactStep 的白名单）。
+   */
+  dataUpdate?: DataUpdateSpec
   /**
    * type='loop'（组间轮询卡片）的轮询配置：按哪些组、什么顺序。
    * 与顶层卡片、成员级轮询共用同一个 RotationSpec（建单期取数见 utils/rotationData）。
@@ -770,6 +809,24 @@ export const APPROVAL_RESULTS: ReadonlyArray<{ value: string, label: string }> =
  */
 export function approvalResultLabel (result: string): string {
   return APPROVAL_RESULTS.find(r => r.value === result)?.label ?? result
+}
+
+/**
+ * 结论选项的**归一**：手输文字 → 结论码。内置码表的 value 与文案都认
+ * （写「全部接收」等同于写 `receive`），认不出来的文字原样保留 —— 它就是自定义结论
+ * （办理时按原文显示，选路条件里也用这个原文）。
+ *
+ * 全站唯一实现：画布卡片的编辑（components/flow/ApprovalNode）与保存期的编译
+ * （utils/approvalFlow 的 independentOptionsField）共用 —— 卡片上归一过一次，
+ * 落库前还会再归一一遍（防止手改库里塞的是文案），两处口径必须一致。
+ */
+export function normalizeApprovalOption (raw: unknown): string {
+  const v = String(raw ?? '').trim()
+  if (!v) {
+    return ''
+  }
+  const hit = APPROVAL_RESULTS.find(r => r.value === v) ?? APPROVAL_RESULTS.find(r => r.label === v)
+  return hit ? hit.value : v
 }
 
 /**
@@ -1188,6 +1245,59 @@ export interface ApprovalFlowNotifyNode {
 }
 
 /**
+ * 「数据修改」环节的配置（type === 'dataUpdate'）。
+ *
+ * 语义（与 notify 的三分法同源）：
+ *  1. **在主流程时间线上体现**：推进到它时记一环（看得见"什么时候改了哪些字段"）；
+ *  2. **不阻塞主流程**：写库是异步旁路动作，不消费主链 decisions、不设 currentStep；
+ *  3. **驳回/回退后重新写库**：执行绑定在"流程推进"动作上（见 utils/dataUpdateSteps）——
+ *     单据被驳回后重新走到这一环，写库动作**再执行一遍**（这不是缺陷是需求口径：
+ *     驳回意味着此前的修改作废，数据要按新结论重写）。
+ *
+ * 写库目标固定为 `bi_rows`（按 relation / sync_key 定位行），列名必须是
+ * BI 字段映射表（BI_ROW_FIELD_BY_KEY）里的中文列名 —— 保存期校验。
+ */
+export interface DataUpdateSpec {
+  /** 是否启用：关掉 = 流程照走、不写库（临时下线这个动作不用删节点） */
+  enabled: boolean
+  /**
+   * 是否需要办理人确认（需求口径 2026-12-15）：true = 本次推进会到达这一环时**先弹确认框**
+   * （checkbox 默认勾选）——勾选才写库，不勾选则绕过写库、时间线留痕；取消则中止本次提交。
+   * 缺省 false = 到达即写（原行为不变）。
+   */
+  requireConfirm?: boolean
+  /**
+   * 自定义确认框正文文案（需求 2026-12-15）：留空 = 默认文案
+   * （「本次提交将进入「xx」环节，把以下字段写入关联数据行：」）。
+   * 只替换正文一段 —— 写库字段的清单预览始终展示在文案下方，不随文案被吞掉。
+   */
+  confirmText?: string
+  /**
+   * 要写的字段：field = BI 中文列名；value 支持占位符 `{:列名}`（取当前审批单的值）。
+   * append = true 表示**追加**而非覆盖（2026-12-15）：服务端读现值、中英文逗号拆分
+   * 去重后与新值按序拼回 —— 目前仅支持特批表外列「淘汰团队」（DATA_UPDATE_EXTRA_FIELDS），
+   * 普通映射列勾了也会被服务端按覆盖处理。
+   */
+  fields: { field: string, value: string, append?: boolean }[]
+}
+
+/**
+ * 流程节点：数据修改（审批流推进时的定向写库动作）。
+ *
+ * 展开为 type='dataUpdate' 的**步骤**（与 notify 同一套：主流程与分支里都能摆），
+ * 执行入口见 utils/dataUpdateSteps —— 与"到达提醒"同一个时机（流程推进到下一环时）。
+ */
+export interface ApprovalFlowDataUpdateNode {
+  id: string
+  type: 'dataUpdate'
+  /** 环节名（时间线上显示，如「回写评估结论」） */
+  name: string
+  spec: DataUpdateSpec
+  /** 出线（必须恰好 1 条 —— 写库不是判断节点，不分流） */
+  branches: ApprovalBranch[]
+}
+
+/**
  * 流程节点：**独立审批**（主流程旁路发起、不阻塞主线）。
  *
  * 语义（四条，与 notify 的三分法同源）：
@@ -1371,7 +1481,7 @@ export interface ApprovalFlowRefNode {
   branches?: ApprovalBranch[]
 }
 
-export type ApprovalFlowNode = (ApprovalFlowApprovalNode | ApprovalFlowBranchNode | ApprovalFlowNotifyNode | ApprovalFlowIndependentNode | ApprovalFlowProbeNode | ApprovalFlowLoopNode | ApprovalFlowRefNode) & {
+export type ApprovalFlowNode = (ApprovalFlowApprovalNode | ApprovalFlowBranchNode | ApprovalFlowNotifyNode | ApprovalFlowDataUpdateNode | ApprovalFlowIndependentNode | ApprovalFlowProbeNode | ApprovalFlowLoopNode | ApprovalFlowRefNode) & {
   /**
    * 这一环是**一条「脱线支路」的起点**（由 utils/approvalFlow 的 graphToFlowFrom 在
    * 「结束」节点处按支路分段时写入）。
@@ -1479,9 +1589,11 @@ export interface ApprovalNodeData {
   content?: string
   /**
    * 仅 independent 节点用：**结论选项**（结论码数组，如 ['pass','reject']）。
-   * 画布卡片上编辑（见 components/flow/ApprovalNode 的「加结论」）；没配/配空 =
+   * 画布卡片上编辑（见 components/flow/ApprovalNode 的「结论选项」）：默认的 通过 / 驳回
+   * 就是列表里的两行，可直接改文案替换 / 删除，也可继续追加；没配/配空 =
    * 运行期按内置默认「通过 / 驳回」渲染（见 INDEPENDENT_DEFAULT_OPTIONS）。
-   * 编译期由 graphToFlowFrom 的 independentOptionsField 透传成 flow 节点的 options。
+   * 编译期由 graphToFlowFrom 的 independentOptionsField 透传成 flow 节点的 options
+   * （内置结论的**文案**会归一成码，认不出的文字保留为自定义结论）。
    */
   options?: string[]
   /**
@@ -1997,7 +2109,10 @@ export function collectStepResultOptions (flow: ApprovalFlow): Record<string, st
   const items = collectStepOptionItems(flow)
   const map: Record<string, string[]> = {}
   for (const [stepId, list] of Object.entries(items)) {
-    map[stepId] = list.map(i => i.result)
+    // 环节级树 / 信号载体不贡献结论码：树的一级 link 才是结论、载体（result=''）只是
+    // HandleDock 驳回按钮的信号（见 optionsOfApproval 的 injectedOnly 分支）——
+    // 空串混进结论码表，办理端的目录回落会渲染出空白选项。
+    map[stepId] = list.filter(i => !i.nodeLevel).map(i => i.result)
   }
   return map
 }
@@ -2025,6 +2140,16 @@ export function filterOfferedOptions (
   }
   const kept = options.filter(o => (o.offerWhen ?? []).every(c => evalConditionExpr(c, ctx)))
   return kept.length > 0 ? kept : options
+}
+
+/**
+ * 摆给**办理表单**的选项：滤掉「空树的环节级选项」—— 那是 HandleDock 驳回按钮的信号载体
+ * （见 optionsOfApproval 的 injectedOnly 分支：reject 摘出办理下拉后，靠它把 canReject 带出去）。
+ * 表单对它视同"这一环没配选项"，照旧回落结论目录；不滤的话表单会切到空树的树形 UI，
+ * pickedLeaf 取不到值，提交还会被「请选择办理选项」拦死。
+ */
+export function presentableOptionsOf (options?: ApprovalNodeOption[]): ApprovalNodeOption[] {
+  return (options ?? []).filter(o => !(o.nodeLevel && !(o.groups?.length)))
 }
 
 /**
@@ -2215,7 +2340,17 @@ export function collectStepOptionItems (
       && branches.some(b => !!b.loopBackTo && firstResultValueOf(b) === REJECT_RESULT)
       && branches.some(b => !b.loopBackTo && branchConditions(b).length === 0)
     if (injectedOnly) {
-      return []
+      /*
+       * 没得退（回退只会退回自己）→ 照旧一组都不给，办理端回落结论目录。
+       * 有得退 → 不能把 canReject 一起丢了：「驳回」入口在办理条标题行（HandleDock），
+       * 按钮就是按 optionItems 里的 canReject 点亮的 —— 返回空数组按钮跟着消失，
+       * 注入的回退分支成了死路（2026-12-16 用户报「驳回功能不存在了」的根因）。
+       * 这里补一枚**空树**的环节级载体把 canReject 带出去；办理表单对空树环节级选项
+       * 视同没配（presentableOptionsOf 滤掉后照旧回落结论目录），渲染不受影响。
+       */
+      return rejectInfo.byStep[step.id] === undefined
+        ? []
+        : nodeLevelOptionsOf([], branches)
     }
 
     /*
@@ -2472,6 +2607,65 @@ export function collectNotifySteps (flow: ApprovalFlow): Record<string, NotifySt
       continue
     }
     // 子流程模式独立审批：内部提醒同样要能查到配置（NotifyPlan 靠它发消息）
+    if (node.type === 'independent') {
+      walkSteps(node.steps)
+      continue
+    }
+    if (node.type === 'branch') {
+      for (const b of node.branches) {
+        walkSteps(b.steps)
+      }
+    }
+  }
+  return out
+}
+
+/** 一个「数据修改」环节的配置（见 collectDataUpdateSteps） */
+export interface DataUpdateStepInfo {
+  /** 环节名（时间线上显示） */
+  name: string
+  /** 写库配置（enabled / fields，含 `{:列名}` 占位） */
+  spec: DataUpdateSpec
+}
+
+/**
+ * 收集流程里所有「数据修改」节点 / 步骤：stepId → 写库配置。
+ *
+ * 用途与 collectNotifySteps 同源：
+ *   1) rebuildChain 把它们作为一环写进 chain（时间线上看得见），但**不产生待办**；
+ *   2) 流程推进（提交环节 / 建单）时据此执行写库（见 utils/dataUpdateSteps）——
+ *      执行必须发生在"流程刚推进过它"的那一刻，**不能**放在 rebuildChain 里：
+ *      那是纯函数、且每次读取都重算，在里面写库会重复执行。
+ *
+ * 遍历口径与 collectNotifySteps 完全一致（顶层 + 分支内 + 独立审批子链）——
+ * 两处各写一套遍历迟早分叉，改这里时先对照那边。
+ */
+export function collectDataUpdateSteps (flow: ApprovalFlow): Record<string, DataUpdateStepInfo> {
+  const out: Record<string, DataUpdateStepInfo> = {}
+
+  const walkSteps = (steps?: ApprovalFlowStep[]) => {
+    for (const s of steps ?? []) {
+      if (s.type === 'branch') {
+        for (const b of s.branches ?? []) {
+          walkSteps(b.steps)
+        }
+        continue
+      }
+      if (s.type === 'independent') {
+        walkSteps(s.steps)
+        continue
+      }
+      if (s.type === 'dataUpdate' && s.dataUpdate) {
+        out[s.id] = { name: s.name ?? '', spec: s.dataUpdate }
+      }
+    }
+  }
+
+  for (const node of flow) {
+    if (node.type === 'dataUpdate') {
+      out[node.id] = { name: node.name, spec: node.spec }
+      continue
+    }
     if (node.type === 'independent') {
       walkSteps(node.steps)
       continue
@@ -3186,6 +3380,10 @@ export function collectApprovalSteps (flow: ApprovalFlow): Record<string, Approv
       if (s.type === 'notify') {
         continue
       }
+      // 数据修改不是审批环节（没有办理人），不进这张表
+      if (s.type === 'dataUpdate') {
+        continue
+      }
       out[s.id] = { name: s.name ?? '', members: stepMembersOf(s) }
     }
   }
@@ -3202,6 +3400,10 @@ export function collectApprovalSteps (flow: ApprovalFlow): Record<string, Approv
       continue
     }
     if (node.type === 'notify') {
+      continue
+    }
+    // 数据修改节点：没有办理人，同 notify 不进这张表
+    if (node.type === 'dataUpdate') {
       continue
     }
     /*
@@ -3562,6 +3764,9 @@ export function rebuildChain (
   /** stepId → 飞书提醒配置。这类环节**不产生待办**，到达即穿过（见 pushNotify） */
   const notifyById = collectNotifySteps(flow)
 
+  /** stepId → 数据修改配置。同样**不产生待办**，到达即穿过（见 pushDataUpdate） */
+  const dataUpdateById = collectDataUpdateSteps(flow)
+
   /** stepId → 独立审批配置。主流程到达即"发起"，但不阻塞主线（见 pushIndependent） */
   const independentById = collectIndependentSteps(flow, decisions, context)
 
@@ -3610,6 +3815,53 @@ export function rebuildChain (
         ...(info?.members.length
           ? { to: info.members.map(m => m.name || m.email || '').filter(Boolean) }
           : {}),
+      },
+    }])
+    stepIds.push(stepId)
+  }
+
+  /**
+   * 把一个「数据修改」环节写进 chain。
+   *
+   * 与 pushNotify 同一套口径：**不消费 decisions、不设 currentStep** ——
+   * 写库是旁路动作，流程不为它停下等人办理（即需求里的"不阻塞主审批流"）。
+   * 真正的写库发生在流程推进那一刻（见 utils/dataUpdateSteps）：
+   * 本函数是纯函数且每次读取都会重算，在里面写库必然重复执行。
+   *
+   * 执行留痕回填：decisions 里 result='data_update' 的流水按 stepId 对上后，
+   * 把**最新一次**写入的字段清单放进 dataUpdate.fields 展示 ——
+   * 「驳回后重新写库」会执行多次（见需求口径），数组序 = 执行序，取最后一条，
+   * 时间线上永远显示最近一次改了什么（旧留痕被新留痕自然盖住，不丢真、不重复刷屏）。
+   */
+  function pushDataUpdate (stepId: string) {
+    const info = dataUpdateById[stepId]
+    // 取**最新一次**写库流水（decisions 按执行序追加）：目标 lib 不含 ES2023 的
+    // findLast，用循环收尾 —— 只认最后一次命中，旧留痕被新留痕自然盖住。
+    let lastRun: typeof decisions[number] | undefined
+    for (const d of decisions) {
+      if (d.stepId === stepId && d.result === 'data_update') {
+        lastRun = d
+      }
+    }
+    /*
+     * 执行留痕的 ok / skipped 一起带出去（需求 2026-12-16：勾了「写入数据」时间线才展示）：
+     * skipped = true（未勾选绕过）→ ApprovalNode 整环不渲染；ok = false（写库失败等）
+     * 保留可见（"没写成、为什么"仍要在时间线上看得见，见 utils/dataUpdateSteps 的失败口径）。
+     */
+    const trail = (lastRun?.extra ?? {}) as {
+      fields?: { field: string, value: string }[]
+      ok?: boolean
+      skipped?: boolean
+    }
+    const fields = trail.fields
+    chain.push([{
+      type: 'dataUpdate',
+      name: info?.name ?? '',
+      dataUpdate: {
+        title: info?.name ?? '',
+        ...(Array.isArray(fields) ? { fields } : {}),
+        ...(trail.ok === false ? { ok: false } : {}),
+        ...(trail.skipped === true ? { skipped: true } : {}),
       },
     }])
     stepIds.push(stepId)
@@ -4106,6 +4358,12 @@ export function rebuildChain (
         pushNotify(s.id)
         continue
       }
+      // 数据修改步骤：同 notify —— 不等待、直接穿过（写库发生在流程推进那一刻，
+      // 见 utils/dataUpdateSteps；时间线留痕见 pushDataUpdate）
+      if (s.type === 'dataUpdate') {
+        pushDataUpdate(s.id)
+        continue
+      }
       // 独立审批步骤：全并行（2026-12-08）——容器到达即"发起"、主线立即继续
       // （不阻塞、不消费决策）；环节成员各自办理互不等待。
       // 分支里同样支持子流程模式：容器分叉与顶层 walkFlow 同一套
@@ -4186,6 +4444,12 @@ export function rebuildChain (
       // （出线唯一性由 graphToFlowFrom 保证 —— 它没有结论也没有条件，多条出线无从选择）
       if (node.type === 'notify') {
         pushNotify(node.id)
+        i++
+        continue
+      }
+      // 数据修改：同 notify —— 只记一环、不停留；写库由推进动作触发（utils/dataUpdateSteps）
+      if (node.type === 'dataUpdate') {
+        pushDataUpdate(node.id)
         i++
         continue
       }
@@ -4571,6 +4835,9 @@ export function compactFlowSnapshot (flow: ApprovalFlow): CompactFlowSnapshotRes
       ...(members.length > 0 ? { members } : {}),
       ...(s.content ? { content: s.content } : {}),
       ...(s.probe ? { probe: s.probe } : {}),
+      // 数据修改配置（type='dataUpdate'）：同 probe 原样透传 —— 白名单漏了它，
+      // 建单快照里 spec 就没了（PB 对未知字段静默忽略，写库配置凭空消失且无报错）
+      ...(s.dataUpdate ? { dataUpdate: s.dataUpdate } : {}),
       ...(s.rotation ? { rotation: s.rotation } : {}),
       ...(s.afterLoop?.stepId ? { afterLoop: { stepId: stepIdOf(s.afterLoop.stepId) } } : {}),
       ...(s.breakWhen?.length ? { breakWhen: s.breakWhen } : {}),
@@ -4777,7 +5044,7 @@ export interface LossCalcSnapshot {
   params: {
     price: number
     discount: number
-    /** 方案 A 参与求解实际采用的折扣档（5折/8折取优）；历史快照缺该键按 discount 单档口径 */
+    /** 方案 A 实际采用的折扣档（与 discount 同值；历史快照缺该键按 discount 口径） */
     sellDiscount?: number | null
     commission: number
     costUnit: number

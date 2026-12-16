@@ -17,6 +17,8 @@ import { errorMessage } from '../src/utils/errorMessage'
  *    服务端这份必须与它保持一致：库里存的值若有两种写法，唯一键和页面筛选全会失灵。
  */
 import { fetchWithTimeout } from '../src/utils/fetchTimeout'
+// 审批行保护的纯函数（口径与边界见模块头注释）：审批中/已通过的行，上传/同步整行跳过
+import { approvalProtectedSetsOf, PROTECTING_ORDER_STATUSES, splitApprovalProtected } from './biApprovalGuard'
 // 配置统一从 server/config.ts 取：所有 env 只在那里读一次、默认值只有那一份
 // （config 自己 import './env'，所以这里不必再 import —— 顺序问题在那一层解决）。
 import { config } from './config'
@@ -415,6 +417,7 @@ async function pbAuthed (
 /** 读出库里现有的所有行（只取比较需要的列，不拉 data 以外的冗余字段） */
 async function readExistingRows (
   componentId: string,
+  protectedKeys: Set<string> = new Set(),
 ): Promise<Map<string, { id: string, hash: string }>> {
   const map = new Map<string, { id: string, hash: string }>()
   let page = 1
@@ -430,7 +433,9 @@ async function readExistingRows (
     }
     const items: any[] = data?.items ?? []
     for (const it of items) {
-      map.set(String(it.sync_key ?? ''), { id: it.id, hash: stableStringify(it.data ?? null) })
+      // 哈希与「这批数据」同口径：剔除保护字段后再比 —— 否则带保护字段的行
+      // 每次同步都会被判成「变了」→ 全量重写，保护就形同虚设
+      map.set(String(it.sync_key ?? ''), { id: it.id, hash: rowHashOf(it.data ?? null, protectedKeys) })
     }
     if (items.length < PB_PAGE_SIZE) {
       break
@@ -438,6 +443,125 @@ async function readExistingRows (
     page++
   }
   return map
+}
+
+// ========== 字段保护清单（bi_protect_fields，见迁移 1797500000） ==========
+
+/**
+ * 读「字段保护清单」：受保护的 BI 中文列名集合。
+ *
+ * 生效口径（server/biSync 两条写路径共用）：
+ *   · 更新**已存在的行**时，受保护字段从 PATCH 载荷里**省略**（PB 的 PATCH 只更新
+ *     提交的字段，省略 = 保留库内现值）—— 这就是「同步/上传不覆盖这些字段」的实现；
+ *   · 差异判定（unchanged/updated）同样剔除这些字段，否则每次同步都会误报「有更新」。
+ *
+ * 边界：只保护字段值、不保护行（整行从 BI 消失仍会被 prune 删掉）；新增行全字段写入。
+ * 读失败**不拦同步**：回落空集 = 全字段照常覆盖（清单是增强能力，不能因为集合没建
+ * （迁移未执行）把整条同步搞挂 —— 那种失败太贵）。key 不在字段表里的旧列名不生效。
+ */
+export async function loadProtectedKeys (): Promise<Set<string>> {
+  try {
+    const out = new Set<string>()
+    let page = 1
+    for (;;) {
+      const { status, data } = await pbAuthed(
+        'GET',
+        `/api/collections/bi_protect_fields/records?page=${page}&perPage=${PB_PAGE_SIZE}`
+        + '&fields=field_key&skipTotal=1',
+      )
+      if (status !== 200) {
+        throw new Error(`HTTP ${status}`)
+      }
+      const items: Array<{ field_key?: string }> = data?.items ?? []
+      for (const it of items) {
+        const key = String(it.field_key ?? '').trim()
+        if (key && BI_ROW_FIELD_BY_KEY[key]) {
+          out.add(key)
+        }
+      }
+      if (items.length < PB_PAGE_SIZE) {
+        break
+      }
+      page++
+    }
+    return out
+  } catch (error) {
+    console.warn('[biSync] 读字段保护清单失败（按「无保护」继续同步）:', errorMessage(error))
+    return new Set()
+  }
+}
+
+// ========== 审批行保护（口径与边界见 ./biApprovalGuard 的模块头注释） ==========
+
+/**
+ * 读「审批行保护集」：分页拉取**审批中(0) / 已通过(1)** 的审批单，折成行 id 与
+ * sync_key 两把禁止覆盖的键。驳回(2)的单不拉（没改过库，行值仍是办理前原样）。
+ *
+ * 读失败**不拦同步**：回落空集 = 照常覆盖（保护是增强能力，不能因为单据读失败
+ * 把整条同步搞挂 —— 与 loadProtectedKeys 同一个态度）。
+ */
+export async function loadApprovalProtectedRows (): Promise<{ ids: Set<string>, keys: Set<string> }> {
+  try {
+    const orders: Array<{ relation?: unknown, sync_key?: unknown }> = []
+    let page = 1
+    const statusFilter = PROTECTING_ORDER_STATUSES.map(s => `status=${s}`).join('||')
+    for (;;) {
+      const { status, data } = await pbAuthed(
+        'GET',
+        `/api/collections/approval_chain/records?page=${page}&perPage=${PB_PAGE_SIZE}`
+        + `&fields=relation,sync_key&filter=${encodeURIComponent(statusFilter)}`,
+      )
+      if (status !== 200) {
+        throw new Error(`HTTP ${status}`)
+      }
+      const items: Array<{ relation?: unknown, sync_key?: unknown }> = data?.items ?? []
+      orders.push(...items)
+      if (items.length < PB_PAGE_SIZE) {
+        break
+      }
+      page++
+    }
+    const sets = approvalProtectedSetsOf(orders)
+    if (sets.ids.size + sets.keys.size > 0) {
+      console.log(`[biSync] 审批行保护生效：${sets.ids.size} 行有审批中/已通过的单据（整行不覆盖）`)
+    }
+    return sets
+  } catch (error) {
+    console.warn('[biSync] 读审批保护集失败（按「无保护」继续同步）:', errorMessage(error))
+    return { ids: new Set(), keys: new Set() }
+  }
+}
+
+/** 纯函数：一行 data 快照的比较哈希 —— 剔除保护字段后再序列化（导出仅为单测） */
+export function rowHashOf (data: unknown, protectedKeys: Set<string>): string {
+  const row = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>
+  return stableStringify(protectedKeys.size > 0 ? omitKeys(row, protectedKeys) : row)
+}
+
+/**
+ * 纯函数：把保护字段从整份 upsert 载荷里剔掉（导出仅为单测）。
+ *
+ * 两个层面都要剔：`data` 快照（表格单元格的展示真源）与结构化列（筛选/排序用）。
+ * 只剔结构化列不剔快照，表格会显示 BI 新值、列里却是旧值，两边对不上更迷惑。
+ */
+export function stripProtectedFromRecord (
+  record: Record<string, unknown>,
+  protectedKeys: Set<string>,
+): Record<string, unknown> {
+  if (protectedKeys.size === 0) {
+    return record
+  }
+  const out: Record<string, unknown> = { ...record }
+  const data: Record<string, unknown> = { ...((out.data ?? {}) as Record<string, unknown>) }
+  for (const key of protectedKeys) {
+    delete data[key]
+    const f = BI_ROW_FIELD_BY_KEY[key]
+    if (f) {
+      delete out[f.field]
+    }
+  }
+  out.data = data
+  return out
 }
 
 // ========== 同步主流程 ==========
@@ -491,6 +615,10 @@ export interface SyncSummary {
    * 只有 fetched / unique / duplicates / missingKey / conflicts / unmappedColumns 可信。
    */
   existingReadFailed: boolean
+  /** 本次生效的字段保护清单（中文列名）。空数组 = 没配保护或清单读失败按无保护继续 */
+  protectedFields: string[]
+  /** 本次因审批保护被整行跳过的行数（该行有审批中/已通过的单据；0 = 没拦到任何行） */
+  skippedInApproval: number
 }
 
 // ========== 按唯一键去重（纯函数：BI 同步与 Excel 上传共用） ==========
@@ -645,6 +773,10 @@ export interface UpsertResult {
   pruned: number
   /** 读库里现有数据失败（通常是没有管理员凭据）。为 true 时上面几个计数都不可信 */
   existingReadFailed: boolean
+  /** 本次生效的字段保护清单（中文列名；空数组 = 没配保护 / 清单读失败按无保护继续） */
+  protectedFields: string[]
+  /** 本次因审批保护被整行跳过的行数（审批中/已通过的单据在该行上；dryRun 也计入） */
+  skippedInApproval: number
   /** 写入失败的明细（唯一索引冲突 / HTTP 错误），最多保留前 20 条 */
   failures: string[]
 }
@@ -667,6 +799,15 @@ export async function upsertBySyncKey (
 ): Promise<UpsertResult> {
   const dryRun = opts.dryRun === true
 
+  // 读清单（loadProtectedKeys 内部有软回落，永不 throw）
+  const protectedKeys = await loadProtectedKeys()
+  if (protectedKeys.size > 0) {
+    console.log(
+      `[biSync] 字段保护清单生效（${protectedKeys.size} 列，更新已有行时这些列不覆盖）: `
+      + [...protectedKeys].join(', '),
+    )
+  }
+
   // 读库里现有的，做差异比对。dryRun **也要读** —— 否则 created 永远是「全部新建」、
   // orphaned 永远是 0，dryRun 就失去了意义。读是只读操作，没有副作用。
   //
@@ -677,7 +818,7 @@ export async function upsertBySyncKey (
   let existing: Map<string, { id: string, hash: string }>
   let existingReadFailed = false
   try {
-    existing = await readExistingRows(componentId)
+    existing = await readExistingRows(componentId, protectedKeys)
   } catch (error) {
     if (!dryRun) {
       throw error
@@ -692,7 +833,7 @@ export async function upsertBySyncKey (
   }
 
   const toCreate: { key: string, row: Record<string, unknown> }[] = []
-  const toUpdate: { id: string, key: string, row: Record<string, unknown> }[] = []
+  let toUpdate: { id: string, key: string, row: Record<string, unknown> }[] = []
   let unchanged = 0
 
   const fetchedAt = new Date().toISOString()
@@ -703,19 +844,45 @@ export async function upsertBySyncKey (
       toCreate.push({ key, row: payload })
       continue
     }
-    // 只比 data 字段：其余字段都是从 data 派生出来的，data 没变就整行没变
-    if (prev.hash === stableStringify(payload.data)) {
+    // 只比 data 字段：其余字段都是从 data 派生出来的，data 没变就整行没变。
+    // 两侧同口径剔除保护字段：库里那份在 readExistingRows 里剔了，
+    // 这批数据这份必须同样剔 —— 否则带保护字段的行每次都会误判「变了」→ 全量重写。
+    if (prev.hash === rowHashOf(payload.data, protectedKeys)) {
       unchanged++
       continue
     }
-    toUpdate.push({ id: prev.id, key, row: payload })
+    // PATCH 载荷剔掉保护字段：PB 的 PATCH 只更新提交的字段，省略 = 保留库内现值。
+    // 只在「更新已存在的行」时生效；新增行（toCreate）全字段写入，无保护可言。
+    toUpdate.push({ id: prev.id, key, row: stripProtectedFromRecord(payload, protectedKeys) })
   }
 
   // 库里多出来的行（这批数据没覆盖到的）
-  const orphanIds: string[] = []
+  let orphanIds: string[] = []
   for (const [key, info] of existing) {
     if (!byKey.has(key)) {
       orphanIds.push(info.id)
+    }
+  }
+
+  /*
+   * **审批行保护**（2026-12-16 用户拍板：审批中/已通过的行整行跳过 —— 后写者赢的规则
+   * 在审批数据前让步）：待更新行按「单据 relation 命中行 id，或 relation 悬空时单据
+   * sync_key 命中唯一键」拦下；prune 时这些行同样保留（删了比盖掉更糟）。
+   * dryRun 一并计入：skippedInApproval 报的是「将要被拦下」的数量。
+   * 库里一行都没有（空库/读失败）时不查单据 —— 没有可保护的现值。
+   */
+  let skippedInApproval = 0
+  if (existing.size > 0) {
+    const approvalSets = await loadApprovalProtectedRows()
+    if (approvalSets.ids.size + approvalSets.keys.size > 0) {
+      const split = splitApprovalProtected(toUpdate, approvalSets)
+      skippedInApproval = split.skipped.length
+      toUpdate = split.keep
+      const beforePrune = orphanIds.length
+      orphanIds = orphanIds.filter(id => !approvalSets.ids.has(id))
+      if (orphanIds.length < beforePrune) {
+        console.log(`[biSync] 审批行保护：prune 保留 ${beforePrune - orphanIds.length} 行（有审批中/已通过的单据）`)
+      }
     }
   }
 
@@ -729,6 +896,8 @@ export async function upsertBySyncKey (
       orphaned: orphanIds.length,
       pruned: 0,
       existingReadFailed,
+      protectedFields: [...protectedKeys],
+      skippedInApproval,
       failures: [],
     }
   }
@@ -781,7 +950,7 @@ export async function upsertBySyncKey (
     }
   }
 
-  return { created, updated, unchanged, orphaned: orphanIds.length, pruned, existingReadFailed, failures }
+  return { created, updated, unchanged, orphaned: orphanIds.length, pruned, existingReadFailed, protectedFields: [...protectedKeys], skippedInApproval, failures }
 }
 
 /**
@@ -848,11 +1017,14 @@ export async function syncBiRows (
     elapsedMs: Date.now() - start,
     unmappedColumns,
     existingReadFailed: upsert.existingReadFailed,
+    protectedFields: upsert.protectedFields,
+    skippedInApproval: upsert.skippedInApproval,
   }
 
   console.log(
     `[biSync] ${dryRun ? '(dryRun) ' : ''}拉到 ${fetched} 行 → 去重后 ${unique} 行；`
     + `新增 ${upsert.created} / 更新 ${upsert.updated} / 未变 ${upsert.unchanged}`
+    + (upsert.skippedInApproval > 0 ? ` / 审批保护跳过 ${upsert.skippedInApproval}` : '')
     + (opts.prune ? ` / 删除 ${upsert.pruned}` : ` / 库里多余 ${upsert.orphaned}`)
     + `；耗时 ${(summary.elapsedMs / 1000).toFixed(1)}s`,
   )
@@ -1042,13 +1214,18 @@ export async function uploadRows (
     elapsedMs: Date.now() - start,
     unmappedColumns,
     existingReadFailed: upsert.existingReadFailed,
+    protectedFields: upsert.protectedFields,
+    skippedInApproval: upsert.skippedInApproval,
     failures: upsert.failures,
   }
 
   console.log(
     `[biUpload] ${dryRun ? '(dryRun) ' : ''}上传 ${fetched} 行 → 去重后 ${dedupe.unique} 行；`
     + `新增 ${upsert.created} / 更新 ${upsert.updated} / 未变 ${upsert.unchanged}；`
-    + `跳过（唯一键为空）${dedupe.missingKey} 行；耗时 ${(summary.elapsedMs / 1000).toFixed(1)}s`,
+    + `跳过（唯一键为空）${dedupe.missingKey} 行；耗时 ${(summary.elapsedMs / 1000).toFixed(1)}s`
+    + (upsert.skippedInApproval > 0
+      ? `；审批保护 ${upsert.skippedInApproval} 行（审批中/已通过，整行不覆盖）`
+      : ''),
   )
   if (dedupe.conflicts.size > 0) {
     console.warn(

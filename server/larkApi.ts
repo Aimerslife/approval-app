@@ -267,15 +267,15 @@ export async function sendFeishuText (
   })
 }
 
-/** 组织管理员（组织架构缓存里 is_tenant_manager）—— 超时升级的推送对象 */
-export async function orgAdmins (): Promise<Array<{ name?: string, email?: string }>> {
+/** 组织管理员（组织架构缓存里 is_tenant_manager）—— 超时升级的推送对象（open_id 供无邮箱的管理员用） */
+export async function orgAdmins (): Promise<Array<{ name?: string, email?: string, open_id?: string }>> {
   const cached = await readOrgTreeCache()
-  const out: Array<{ name?: string, email?: string }> = []
+  const out: Array<{ name?: string, email?: string, open_id?: string }> = []
   const walk = (nodes: any[]) => {
     for (const n of nodes ?? []) {
       for (const u of n.users ?? []) {
         if (u.is_tenant_manager) {
-          out.push({ name: u.name, email: u.email })
+          out.push({ name: u.name, email: u.email, open_id: u.open_id })
         }
       }
       walk(n.children ?? [])

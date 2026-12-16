@@ -1,17 +1,16 @@
-import type { LossCalcParams } from '@/utils/lossCalcCore'
+import type { LossCalcParams, LossCalcSnapshot } from '@/utils/lossCalcCore'
 import { describe, expect, it } from 'vitest'
 import {
   buildLiveLossCalcSnapshot,
   discountTextOf,
   lcUsd,
   LOSS_CALC_DEFAULTS,
+  lossCalcHasResult,
   numOf,
   pickBestPlan,
-  pickSellVariant,
   planFeeDetails,
   round2,
   sellPlanLabel,
-  sellVariants,
   strOf,
 } from '@/utils/lossCalcCore'
 
@@ -57,10 +56,13 @@ describe('lossCalcCore 数值工具', () => {
     expect(lcUsd(-4.84)).toBe('$-4.84')
   })
 
-  it('折扣档文案与方案名', () => {
+  it('折扣文案（小数折率都可表达，整数不带 .0）', () => {
     expect(discountTextOf(0.5)).toBe('5折')
     expect(discountTextOf(0.8)).toBe('8折')
+    expect(discountTextOf(0.55)).toBe('5.5折')
+    expect(discountTextOf(0.65)).toBe('6.5折')
     expect(sellPlanLabel(0.8)).toBe('方案 A · 8折售卖')
+    expect(sellPlanLabel(0.5)).toBe('方案 A · 5折售卖')
   })
 })
 
@@ -98,24 +100,26 @@ describe('planFeeDetails 三方案公式单源', () => {
   })
 })
 
-describe('pickSellVariant 方案 A 两档', () => {
-  it('8 折单件损益更高时取 8 折', () => {
-    const v = pickSellVariant(baseParams())
-    expect(v.discount).toBe(0.8)
-    expect(v.detail.unit).toBeCloseTo(16 * 0.85 - 3.42 - 4, 6) // 8 折成交 $16 仍在 mid 档
+describe('方案 A 单档折扣（默认 5 折，可手改）', () => {
+  it('折扣率直接决定成交价与单件损益（5.5 折）', () => {
+    const [sell] = planFeeDetails(baseParams({ discount: 0.55 }))
+    // 5.5 折成交 $11 → mid 档
+    expect(sell!.items.find(i => i.label === '成交价')?.value).toBe(11)
+    expect(sell!.unit).toBeCloseTo(11 * 0.85 - 3.42 - 4, 6)
   })
 
-  it('两档都未就绪时回落第一档（0.5）', () => {
-    const v = pickSellVariant(baseParams({ billWeightG: 0 }))
-    expect(v.discount).toBe(0.5)
-    expect(v.detail.ready).toBe(false)
+  it('传到 8 折也只按这一档算（不再自动两档取优）', () => {
+    const [sell] = planFeeDetails(baseParams({ discount: 0.8 }))
+    expect(sell!.items.find(i => i.label === '成交价')?.value).toBe(16)
+    expect(sell!.unit).toBeCloseTo(16 * 0.85 - 3.42 - 4, 6)
   })
 
-  it('sellVariants 对每档独立查费（成交价变了价格档可能变）', () => {
-    const vs = sellVariants(baseParams({ price: 70 }))
-    // 5 折成交 $35 → mid；8 折成交 $56 → high（>$50）
-    expect(vs[0]!.detail.items.find(i => i.label === 'FBA配送费')?.value).toBe(-3.42)
-    expect(vs[1]!.detail.items.find(i => i.label === 'FBA配送费')?.value).toBe(-3.68)
+  it('成交价跨价格列时 FBA 配送费按该档重新查表', () => {
+    // 售价 70：5 折成交 $35 → mid(-3.42)；8 折成交 $56 → high(-3.68)
+    const mid = planFeeDetails(baseParams({ price: 70, discount: 0.5 }))[0]!
+    const high = planFeeDetails(baseParams({ price: 70, discount: 0.8 }))[0]!
+    expect(mid.items.find(i => i.label === 'FBA配送费')?.value).toBe(-3.42)
+    expect(high.items.find(i => i.label === 'FBA配送费')?.value).toBe(-3.68)
   })
 })
 
@@ -161,18 +165,18 @@ describe('buildLiveLossCalcSnapshot 实时快照', () => {
     '总库存数量': '100',
   }
 
-  it('推算成本 = 总金额 ÷ 数量 ÷ 汇率；最优方案承接全部库存', () => {
+  it('推算成本 = 总金额 ÷ 数量 ÷ 汇率；方案 A 默认 5 折并承接全部库存', () => {
     const snap = buildLiveLossCalcSnapshot(row, [])
     expect(snap.sku).toBe('SKU-1')
     expect(snap.totalQty).toBe(100)
     expect(snap.params.costUnit).toBe(10) // 7200 / 100 / 7.2
-    // 方案 A 自动选 8 折：成本按推算 $10/件计，8 折 unit = 16×0.85 − 3.42 − (10+2) = −1.82
-    expect(snap.params.sellDiscount).toBe(0.8)
-    expect(snap.best?.label).toBe(sellPlanLabel(0.8))
+    // 默认 5 折：成交 $10，unit = 10×0.85 − 3.42 − (10+2) = −6.92
+    expect(snap.params.sellDiscount).toBe(0.5)
+    expect(snap.best?.label).toBe(sellPlanLabel(0.5))
     const sellPlan = snap.plans.find(p => p.key === 'sell')!
     expect(sellPlan.qty).toBe(100)
-    expect(sellPlan.unit).toBeCloseTo(-1.82, 6)
-    expect(snap.totalPnl).toBeCloseTo(-182, 2)
+    expect(sellPlan.unit).toBeCloseTo(-6.92, 6)
+    expect(snap.totalPnl).toBeCloseTo(-692, 2)
   })
 
   it('多行库存求和（stockRows 优先于行本身）', () => {
@@ -208,11 +212,58 @@ describe('buildLiveLossCalcSnapshot 实时快照', () => {
     expect(snap.params.discount).toBe(0.5)
   })
 
+  it('opts.discount 直接决定方案 A 折扣档（不再自动两档取优）', () => {
+    const snap = buildLiveLossCalcSnapshot(row, [], { discount: 0.8 })
+    expect(snap.params.discount).toBe(0.8)
+    expect(snap.params.sellDiscount).toBe(0.8)
+    expect(snap.best?.label).toBe(sellPlanLabel(0.8))
+    const sellPlan = snap.plans.find(p => p.key === 'sell')!
+    // 8 折成交 $16：unit = 16×0.85 − 3.42 − (10+2) = −1.82
+    expect(sellPlan.unit).toBeCloseTo(-1.82, 6)
+  })
+
   it('默认参数与 LOSS_CALC_DEFAULTS 同口径', () => {
     const snap = buildLiveLossCalcSnapshot(row, [])
     expect(snap.params.commission).toBe(LOSS_CALC_DEFAULTS.commission)
     expect(snap.params.recoverRate).toBe(LOSS_CALC_DEFAULTS.recoverRate)
     expect(snap.params.headFreight).toBe(LOSS_CALC_DEFAULTS.headFreight)
     expect(snap.version).toBe(1)
+  })
+})
+
+describe('lossCalcHasResult 审批界面展示判据（费表缺失不展示）', () => {
+  const row = {
+    'SKU': 'SKU-1',
+    '产品名称': '测试品',
+    '售价': 20,
+    '单品毛重(g)': 100,
+    '总库存金额': '7,200',
+    '总库存数量': '100',
+  }
+
+  it('费表就绪（best 非空）→ 展示', () => {
+    expect(lossCalcHasResult(buildLiveLossCalcSnapshot(row, []))).toBe(true)
+  })
+
+  it('费表缺失（best=null）→ 不展示', () => {
+    // 计费重量缺失：三档费表全查不出，快照里只有「— / 费表缺失」占位
+    expect(lossCalcHasResult(buildLiveLossCalcSnapshot({ ...row, '单品毛重(g)': 0 }, []))).toBe(false)
+    // 售价缺失：无法求解，同样不展示
+    expect(lossCalcHasResult(buildLiveLossCalcSnapshot({ ...row, 售价: 0 }, []))).toBe(false)
+  })
+
+  it('没有快照 / 残缺快照（从未回写的历史单）→ 不展示', () => {
+    expect(lossCalcHasResult(null)).toBe(false)
+    expect(lossCalcHasResult(undefined)).toBe(false)
+    const broken = {
+      version: 1,
+      at: '',
+      sku: '',
+      name: '',
+      totalQty: 0,
+      totalPnl: 0,
+      plans: [],
+    } as unknown as LossCalcSnapshot
+    expect(lossCalcHasResult(broken)).toBe(false)
   })
 })

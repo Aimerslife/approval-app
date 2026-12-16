@@ -105,6 +105,13 @@
                       <v-icon class="mr-2" color="#C2410C" size="15">mdi-account-group-outline</v-icon>
                     </template>
                   </v-list-item>
+
+                  <!-- 数据修改：旁路写库、不阻塞主线（到达即写入，驳回后重走会再写） -->
+                  <v-list-item title="数据修改" @click="addDataUpdateNode">
+                    <template #prepend>
+                      <v-icon class="mr-2" color="#7C3AED" size="15">mdi-database-edit-outline</v-icon>
+                    </template>
+                  </v-list-item>
                 </v-list>
               </v-menu>
             </div>
@@ -897,6 +904,24 @@
                 </div>
               </template>
 
+              <!-- 数据修改：旁路写库卡片，单出线（保存期校验），不联动分支配置面板 -->
+              <template #node-dataUpdate="{ id, data, selected }">
+                <div class="node-shell">
+                  <DataUpdateNode
+                    :branches="getBranches(id)"
+                    :data-update="dataUpdateDataOf(data)"
+                    :selected="selected"
+                    :title="data?.title"
+                    @remove="removeNodeById(id)"
+                  />
+
+                  <div v-if="nodeErrorOf(id)" class="node-error" :title="nodeErrorOf(id)">
+                    <v-icon size="12">mdi-alert-circle-outline</v-icon>
+                    <span>{{ nodeErrorOf(id) }}</span>
+                  </div>
+                </div>
+              </template>
+
               <!-- 飞书提醒：复用审批节点的卡片（kind=notify 只换配色/文案/图标），
                    交互完全一致，所以成员增删那两个事件直接复用同一个处理函数 -->
               <template #node-notify="{ id, data, selected }">
@@ -923,7 +948,7 @@
               <!--
                 独立审批：主流程旁路发起、不阻塞主线（运行期到达即"发起"并继续走）。
                 复用 ApprovalNode 卡片（kind=independent）：换配色/文案、没有结果分支；
-                多一个「结论选项」行（默认 通过/驳回，可加自定义结论码）。
+                多一块「结论选项」（默认两行 通过/驳回，可直接改文案替换、删除，也能继续加）。
               -->
               <template #node-independent="{ id, data, selected }">
                 <div class="node-shell">
@@ -1175,6 +1200,7 @@
   // 条件左值的「四则运算」弹窗：与卡片内部画布共用同一个（语法检查 / 字段候选都在组件里）
   import ConditionMathDialog from '@/components/flow/ConditionMathDialog.vue'
   import ConditionNode from '@/components/flow/ConditionNode.vue'
+  import DataUpdateNode from '@/components/flow/DataUpdateNode.vue'
   // 组间轮询卡片：画布上的卡片 + 「内部子流程」编辑对话框（内含一张小画布）
   import LoopCardDialog from '@/components/flow/LoopCardDialog.vue'
   import LoopCardNode from '@/components/flow/LoopCardNode.vue'
@@ -2500,6 +2526,38 @@
   }
 
   /**
+   * 加一个「数据修改」节点：流程推进到它时把配置的字段写进关联数据行。
+   *
+   * 旁路写库、**不阻塞主线**（不产生待办、不消费 decisions，与飞书提醒同一类环节）；
+   * 驳回后重新走到它会**再执行一次**（需求口径「驳回后可以重新写库」）。
+   * 默认启用、字段为空 —— 空字段在保存期会被拦下（见 utils/approvalFlow 的 findBadDataUpdate），
+   * 让作者当场配全，而不是建出一张"什么都不写"的空环节。
+   */
+  function addDataUpdateNode () {
+    const seq = nodes.value.filter(n => n.type === 'dataUpdate').length + 1
+    addNodeToCanvas({
+      id: uid(),
+      type: 'dataUpdate',
+      position: { x: 0, y: 0 },
+      data: { title: `数据修改${seq}`, dataUpdate: { enabled: true, requireConfirm: false, fields: [] } },
+    })
+  }
+
+  /**
+   * 卡片里直接改这个对象（父级与卡片持有同一引用，与 probeDataOf 同一套写法），
+   * 取不到时补一个空壳，而不是让卡片炸掉。
+   */
+  function dataUpdateDataOf (data: any): { enabled: boolean, requireConfirm?: boolean, confirmText?: string, fields: { field: string, value: string, append?: boolean }[] } {
+    if (!data) {
+      return { enabled: true, fields: [] }
+    }
+    if (!data.dataUpdate) {
+      data.dataUpdate = { enabled: true, requireConfirm: false, fields: [] }
+    }
+    return data.dataUpdate as { enabled: boolean, confirmText?: string, fields: { field: string, value: string, append?: boolean }[] }
+  }
+
+  /**
    * 卡片里直接改这个对象（父级与卡片持有同一引用，与 roleOf / rotationOf 同一套写法），
    * 所以取不到时补一个空壳，而不是返回 undefined 让卡片炸掉。
    */
@@ -2536,7 +2594,8 @@
    * 主链推进到它时"发起"（时间线上出现这一环、成员可见办理入口），然后**立即继续**往下走 ——
    * 主单可以比独立审批先办结；独立审批的结论按办理人回填到时间线那一环上展示
    * （见 types/approval 的 pushIndependent / subApprovalStateOf）。
-   * 结论选项默认「通过 / 驳回」，卡片上可加自定义结论码（data.options）。
+   * 结论选项默认是「通过 / 驳回」两行 —— 在卡片上直接改文案即替换、删掉即去掉，
+   * 也可以继续加（data.options；空数组 = 运行期回落内置默认）。
    */
   function addIndependentNode () {
     const seq = nodes.value.filter(n => n.type === 'independent').length + 1
@@ -2598,7 +2657,7 @@
 
   /** 画布上的"卡片型"节点：摆放避让时按卡片高度估算（start/end 是小胶囊） */
   function isCardNode (type?: string): boolean {
-    return type === 'approval' || type === 'condition' || type === 'notify' || type === 'probe' || type === 'loop' || type === 'ref' || type === 'independent'
+    return type === 'approval' || type === 'condition' || type === 'notify' || type === 'probe' || type === 'loop' || type === 'ref' || type === 'independent' || type === 'dataUpdate'
   }
 
   /**

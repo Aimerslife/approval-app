@@ -3,7 +3,7 @@
     <!-- 产品概览：图片 / 名称 / 关键标签 -->
     <div class="d-flex align-center ga-4 pa-4">
       <v-img
-        v-if="view['图片链接']"
+        v-if="deptAllows('图片链接') && view['图片链接']"
         class="mx-auto cursor-pointer"
         height="70"
         rounded="10"
@@ -18,19 +18,19 @@
 
       <div class="flex-grow-1 min-w-0">
         <div class="text-[18px] font-weight-bold">
-          <span class="product-name">{{ view['产品名称'] || '未命名产品' }}</span>
+          <span class="product-name">{{ deptAllows('产品名称') ? (view['产品名称'] || '未命名产品') : '未命名产品' }}</span>
         </div>
 
         <div class="d-flex flex-wrap ga-2 mt-1">
-          <span class="text-grey-darken-1 text-[12px] mr-2 font-weight-bold">[{{ view['是否属于灯具'] == '是' ? '灯具' : '非灯具' }}]</span>
-          <v-chip color="primary" size="x-small" variant="flat">{{ view['SKU'] || '—' }}</v-chip>
-          <v-chip color="secondary" size="x-small" variant="tonal">{{ view['SPU'] || '—' }}</v-chip>
+          <span v-if="deptAllows('是否属于灯具')" class="text-grey-darken-1 text-[12px] mr-2 font-weight-bold">[{{ view['是否属于灯具'] == '是' ? '灯具' : '非灯具' }}]</span>
+          <v-chip v-if="deptAllows('SKU')" color="primary" size="x-small" variant="flat">{{ view['SKU'] || '—' }}</v-chip>
+          <v-chip v-if="deptAllows('SPU')" color="secondary" size="x-small" variant="tonal">{{ view['SPU'] || '—' }}</v-chip>
 
-          <v-chip :color="statusColor(view['销售状态'])" size="x-small" variant="tonal">
+          <v-chip v-if="deptAllows('销售状态')" :color="statusColor(view['销售状态'])" size="x-small" variant="tonal">
             {{ view['销售状态'] || '—' }}
           </v-chip>
           <!-- 与 BI 真实取值对齐：待评估 / 无需评估（详见 mockProduct.ts 同名字段注释） -->
-          <v-chip v-if="view['是否属于待评估库存'] === '待评估'" color="warning" size="x-small" variant="flat">
+          <v-chip v-if="deptAllows('是否属于待评估库存') && view['是否属于待评估库存'] === '待评估'" color="warning" size="x-small" variant="flat">
             待评估
           </v-chip>
         </div>
@@ -148,6 +148,11 @@
             当前显示 {{ visibleFieldCount }} 个字段
           </v-chip>
 
+          <span
+            v-if="deptHidden.size > 0"
+            class="text-[12px] text-medium-emphasis"
+          >另有 {{ deptHidden.size }} 个字段由「数据字段显示」（部门规则）隐藏</span>
+
           <v-spacer />
           <v-btn size="small" variant="text" @click="resetVisibleSettings">恢复默认</v-btn>
         </v-card-title>
@@ -218,6 +223,7 @@
   import type { DroppedItem } from '@/types/drop'
   // 损耗测算展示块（一行最佳方案 + 方案对比展开 + 去测算跳转）：与详情页（mine 右侧）同一份渲染
   import LossCalcResult from '@/components/approval/LossCalcResult.vue'
+  import { useFieldVisibilityStore } from '@/stores/fieldVisibility'
   import { useUserStore } from '@/stores/user'
   import { toProductView } from '@/utils/biRowFields'
   import { PRODUCT_GROUPS, PRODUCT_HEADERS, type ProductGroupSection, type ProductHeader } from '@/utils/mockProduct'
@@ -251,6 +257,21 @@
    * 存量字段的存法照搬那边：**只存与默认值（显示）不同的项**，内容就是 `{ 字段: false }`。
    */
   const userStore = useUserStore()
+
+  /**
+   * 部门级「数据字段显示」（规则设置 → 数据字段显示）关掉的字段（含继承）：
+   * 管理员没勾的字段这里一律不显示，**个人字段设置开不回来** ——
+   * 与两张 BI 表格（useDataTableLayout）同一份规则；概览行硬编码的标签也按它走。
+   */
+  const fieldVisibility = useFieldVisibilityStore()
+  void fieldVisibility.ensure()
+  const deptHidden = computed(() => fieldVisibility.hiddenForUser)
+
+  /** 部门规则没关掉该字段（概览行/设置面板统一走这一个判定） */
+  function deptAllows (key: string): boolean {
+    return !deptHidden.value.has(key)
+  }
+
   const settingsOpen = ref(false)
   const colVisible = ref<Record<string, boolean>>({})
 
@@ -262,8 +283,9 @@
    */
   const colHighlight = ref<Record<string, boolean>>({})
 
-  /** 默认显示；偏好里只存**被关掉**的 */
+  /** 默认显示；偏好里只存**被关掉**的；部门规则关掉的字段优先级最高（个人设置开不回来） */
   function isVisible (key: string): boolean {
+    if (deptHidden.value.has(key)) return false
     return colVisible.value[key] ?? true
   }
 
@@ -382,7 +404,8 @@
    * 面板不区分左右块 —— 显隐 / 高亮是按字段的，与它在卡片上的哪一块无关。
    */
   function panelKeysOf (group: { keys: string[], asideKeys?: string[] }): string[] {
-    return [...group.keys, ...(group.asideKeys ?? [])]
+    // 部门规则关掉的字段不进面板（个人设置开不回来，与表格列设置同一口径）
+    return [...group.keys, ...(group.asideKeys ?? [])].filter(key => deptAllows(key))
   }
 
   /**

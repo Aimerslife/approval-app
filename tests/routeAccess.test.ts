@@ -87,8 +87,27 @@ describe('registerRouteAccessOverrides + canAccess 翻转', () => {
   })
 
   it('PROTECTED_PATHS 覆盖 entryPath 的全部角色', () => {
-    for (const role of ['superAdmin', 'approval', 'normal'] as const) {
+    for (const role of ['superAdmin', 'approval', 'approver', 'deptApprover', 'normal'] as const) {
       expect(PROTECTED_PATHS[role]).toContain(entryPath(role))
     }
+  })
+
+  it('审批人员/部门审批人：静态口径 = 员工页面 + /home，/roleSetting 仍不给', () => {
+    for (const role of ['approver', 'deptApprover'] as const) {
+      expect(canAccess(role, '/home')).toBe(true)
+      expect(canAccess(role, '/mine')).toBe(true)
+      expect(canAccess(role, '/analyze')).toBe(true)
+      expect(canAccess(role, '/home/newStream')).toBe(false)
+      expect(canAccess(role, '/roleSetting')).toBe(false)
+    }
+  })
+
+  it('审批人员/部门审批人的规则可清洗注册（覆盖翻转同样生效）', () => {
+    expect(normalizeRouteAccessRule({ role: 'deptApprover', paths: ['/home', '//x.com', 42] }))
+      .toEqual({ role: 'deptApprover', paths: ['/home'] })
+    registerRouteAccessOverrides([{ role: 'approver', paths: [] }])
+    // 空覆盖 + 保底页：只有 /home 放行
+    expect(canAccess('approver', '/home')).toBe(true)
+    expect(canAccess('approver', '/mine')).toBe(false)
   })
 })

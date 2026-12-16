@@ -39,6 +39,9 @@ export const PURGE_KEPT = [
   'app_chain',
   'approval_files',
   'group_approvers',
+  // 字段保护清单是**配置**不是 BI 镜像数据：清空 BI 数据后重新同步，清单依然要管住
+  // 新同步的写入 —— 删了它保护就静默失效（且无任何报错），违背「清空时不可删除」的口径
+  'bi_protect_fields',
 ] as const
 
 /**

@@ -1,5 +1,10 @@
 import { normalizePeople, type PersonRow } from '@/types/people'
 import peopleConfig from '../../data/people.json'
+import {
+  approverDeptsOf as approverDeptsOfPure,
+  approverTeamsOf as approverTeamsOfPure,
+
+} from './approverIdentity'
 
 /*
  * ===== 团队表（团队 → 部门 / 团队负责人 / 部门负责人）=====
@@ -307,6 +312,94 @@ export function parentTeams (keyword = ''): ParentTeamRow[] {
   )
 }
 
+/* ==================== 审批人身份（「审批人员」/「部门审批人」的前端消费口） ==================== */
+
+/*
+ * 判定本体在 utils/approverIdentity（**零依赖**纯函数，服务端 mineOrders 也用它 ——
+ * 见那个文件的说明：两端必须同一份口径，另写一份就是"页面说他是部门审批人、
+ * 列表里却看不到部门内的单"这类分歧的来源）。这里只负责把**内存态**喂给它：
+ * 团队表（groupManage，启动时被服务端那份 JSON 覆盖过）+ 两个覆盖 Map（本模块私有）。
+ */
+
+/** 前端消费口：这个姓名担任「团队审批人」的团队清单（覆盖值优先，默认表兜底） */
+export function approverTeamsOf (name?: string | null): string[] {
+  return approverTeamsOfPure(name, {
+    rows: groupManage.map(r => ({
+      parent: String(r.parent ?? ''),
+      group: String(r.group ?? ''),
+      manager: String(r.manager ?? ''),
+      ...(r.parentManager ? { parentManager: String(r.parentManager) } : {}),
+    })),
+    groupOverrides: [...groupManagerOverrides].map(([key, manager]) => ({ key, manager })),
+    deptOverrides: [...deptManagerOverrides].map(([key, manager]) => ({ key, manager })),
+  })
+}
+
+/** 前端消费口：这个姓名担任「部门审批人」的部门清单（口径同上） */
+export function approverDeptsOf (name?: string | null): string[] {
+  return approverDeptsOfPure(name, {
+    rows: groupManage.map(r => ({
+      parent: String(r.parent ?? ''),
+      group: String(r.group ?? ''),
+      manager: String(r.manager ?? ''),
+      ...(r.parentManager ? { parentManager: String(r.parentManager) } : {}),
+    })),
+    groupOverrides: [...groupManagerOverrides].map(([key, manager]) => ({ key, manager })),
+    deptOverrides: [...deptManagerOverrides].map(([key, manager]) => ({ key, manager })),
+  })
+}
+
+/** 前端消费口：是不是「审批人员」（任一团队审批人或部门审批人都算） */
+export function isApprover (name?: string | null): boolean {
+  return approverTeamsOf(name).length > 0 || approverDeptsOf(name).length > 0
+}
+
+/**
+ * 这张单是不是"他部门内的"（数据行「部门」列 ∈ 部门清单，squash 比较）。
+ *
+ * 判定本体在 utils/approverIdentity（与服务端 mineOrders 共用同一份），这里转发导出：
+ * 消费方（审批页队列）从本模块拿，与 approverDeptsOf 同一个 import 口，不用关心分层。
+ */
+
+/**
+ * 全部审批人**名单**（自动对齐人员配置）：每个出现过的人 → 他名下的团队 / 部门清单。
+ *
+ * 名字来源 = 人员配置表的 manager / parentManager 两列 + 两张覆盖表里出现过的审批人
+ * （覆盖值优先合并，与 approverTeamsOf / approverDeptsOf 同一口径）。权限设置页的
+ * 「审批人员」「部门审批人」两张展示卡按它渲染 —— 注意 Map 无响应性，覆盖值灌入后
+ * 调用方要自己重新取一次（roleSetting 的 loadApprovers 完成后就是这么做的）。
+ */
+export function approverRosterOf (): Array<{ name: string, teams: string[], depts: string[] }> {
+  const names = new Set<string>()
+  for (const r of groupManage as TeamGroupRow[]) {
+    const m = String(r.manager ?? '').trim()
+    if (m) {
+      names.add(m)
+    }
+    const pm = String(r.parentManager ?? '').trim()
+    if (pm) {
+      names.add(pm)
+    }
+  }
+  for (const [, manager] of groupManagerOverrides) {
+    const m = String(manager ?? '').trim()
+    if (m) {
+      names.add(m)
+    }
+  }
+  for (const [, manager] of deptManagerOverrides) {
+    const m = String(manager ?? '').trim()
+    if (m) {
+      names.add(m)
+    }
+  }
+  return [...names].map(name => ({
+    name,
+    teams: approverTeamsOf(name),
+    depts: approverDeptsOf(name),
+  }))
+}
+
 /* ==================== 姓名 → 部门（人从哪个团队来） ==================== */
 
 /** 名字的比较键：去空白 + 忽略大小写（中文姓名无大小写之分，统一处理无害；口径同本文件其余比较） */
@@ -368,3 +461,5 @@ export function isDeptName (name?: string | null): boolean {
   }
   return (groupManage as TeamGroupRow[]).some(r => r.parent.replace(/\s+/g, '') === key)
 }
+
+export { deptOwnsOrder } from './approverIdentity'

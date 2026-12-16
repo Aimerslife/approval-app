@@ -77,6 +77,11 @@ export interface NudgePlanOptions {
   lastAtOf: (personKey: string) => number | undefined
   /** 白名单：名单内的人一条都不发（与定时提醒同一口径） */
   whitelist?: readonly PushPerson[]
+  /**
+   * 每张单的直达链接（深链口径见 utils/approvalLink，服务端用 PUBLIC_BASE_URL 拼）：
+   * 传了就在催办消息的每张单下面补一行「👉 点击去处理」；不传正文保持原样。
+   */
+  linkOf?: (orderNo: string) => string
 }
 
 /** 冷却过了没有 —— 没催过 / 冷却值非法 = 可以发 */
@@ -111,9 +116,17 @@ export function contactOf (person: NudgePerson): { id: string, type: 'open_id' |
 }
 
 /** 单条催办消息的正文：一个人名下所有单编号列出，越久的排前面 */
-export function nudgeTextOf (orders: readonly NudgeOrderRef[]): string {
-  const lines = orders.map((o, i) =>
-    `${i + 1}. ${o.orderNo} · 第 ${o.stepIndex} 环 · 已等待 ${o.hours} 个工作日小时`)
+export function nudgeTextOf (
+  orders: readonly NudgeOrderRef[],
+  /** 每张单的直达链接（见 utils/approvalLink）；不传就不拼，正文保持原样 */
+  linkOf?: (orderNo: string) => string,
+): string {
+  const lines = orders.map((o, i) => {
+    const base = `${i + 1}. ${o.orderNo} · 第 ${o.stepIndex} 环 · 已等待 ${o.hours} 个工作日小时`
+    const link = linkOf?.(o.orderNo)
+    // 飞书文本消息会把裸 URL 自动渲染成可点的蓝字；没配前缀就没有这一行
+    return link ? `${base}\n   👉 点击去处理：${link}` : base
+  })
   return [
     `【审批催办】你有 ${orders.length} 张单待处理`,
     ...lines,
@@ -174,7 +187,7 @@ export function planNudges (tasks: readonly NudgeTask[], opts: NudgePlanOptions)
       blocked.push({ personKey, person: entry.person, orders, reason: 'cooling', ...(lastAt === undefined ? {} : { lastAt }) })
       continue
     }
-    deliveries.push({ personKey, person: entry.person, orders, text: nudgeTextOf(orders) })
+    deliveries.push({ personKey, person: entry.person, orders, text: nudgeTextOf(orders, opts.linkOf) })
   }
 
   // 压得最久的先发：越严重的越早被看到

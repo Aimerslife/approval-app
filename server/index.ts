@@ -97,6 +97,7 @@ http.createServer(dispatch(routes)).listen(PORT, () => {
   console.log(`  人员配置: GET /api/people（读） / POST /api/people（新增） / PATCH /api/people（改部门）→ ${PEOPLE_FILE_PATH}`)
   console.log(`  我的审批: GET /api/mine/orders?tab=pending（按档懒加载，需登录 token）`)
   console.log(`  删除成员: DELETE /api/users?id=xxx（仅超级管理员）`)
+  console.log(`  测试视角: GET /api/users/roles（列全员角色/部门，仅超级管理员）`)
   console.log(`  超时提醒: POST /api/reminders/run（默认 dry-run；?send=1 真发）`)
   console.log(`  执行日志: GET /api/reminders/log（「提醒设置」页的「执行日志」板块读它；只记本次启动以来的轮次）`)
 })

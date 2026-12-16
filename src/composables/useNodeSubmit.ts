@@ -22,6 +22,8 @@ import { flowContextOfOrder } from '@/utils/approvalFlow'
 // 「下一环还是不是同一个人办」：与页面上「连续同人环节合并成一条节点」同一口径
 import { nextStepSameApprover } from '@/utils/approvalRuntime'
 import { updateApprovalOrder, uploadApprovalFile } from '@/utils/collection'
+// 数据修改：这一步办完后**新到达**的「数据修改」环要写库（见 utils/dataUpdateSteps）
+import { planArrivedDataUpdates, resolveDataUpdateValue, runArrivedDataUpdates } from '@/utils/dataUpdateSteps'
 // 到达提醒：这一步办完后**新到达**的「飞书提醒」环要发消息（与建单时同一套，见 utils/notifySteps）
 import { sendArrivedNotifies } from '@/utils/notifySteps'
 
@@ -60,6 +62,49 @@ function fireArrivedNotifies (args: {
 }
 
 /**
+ * 数据修改：把这一步办完**新到达**的「数据修改」环真正执行掉（写库）。
+ *
+ * 与 fireArrivedNotifies 同一套差分（见 utils/dataUpdateSteps 的文件头）：
+ * ⚠️ **没有 reachedBefore 闸** —— 需求口径「驳回后可以重新写库」：
+ * 驳回回退后再走到同一环，要**再执行一遍**按新结论重写数据。
+ *
+ * ⚠️ 故意**不 await**：审批主链路已经落库，写库慢（读保护清单 + PATCH）不该把弹窗卡住；
+ *    失败只记日志并留痕（decisions 里 extra.ok=false）—— 与"失败绝不回滚审批"同口径。
+ */
+function fireArrivedDataUpdates (args: {
+  flow: ApprovalFlow
+  /** 提交**前**的整份快照（只用它的 decisions 重算"推进前"到过哪些写库环节） */
+  snapshot: ApprovalOrder['chain']
+  terminalMap: ReturnType<typeof branchTerminalMapOf>
+  context: ReturnType<typeof flowContextOfOrder>
+  afterStepIds: string[]
+  /** 当前单据（定位写库目标行 + 回填执行留痕都靠它） */
+  order: ApprovalOrder
+  by?: string
+  /** 「需要确认」环节是否已勾选确认（见 submitNode 的 3.8 确认闸；false = 绕过写库只留痕） */
+  confirmed?: boolean
+  /**
+   * 内联勾选通道（需求 2026-12-16）：办理弹窗「写入数据」**未勾选**的环节 id，
+   * 这些环绕过写库只留痕（extra.skipped = true，时间线不展示；见 utils/dataUpdateSteps）。
+   * 不传 = 未启用内联，requireConfirm 环照旧由 confirmed 闸把关。
+   */
+  skip?: string[]
+}) {
+  void runArrivedDataUpdates({
+    flow: args.flow,
+    before: rebuildChain(args.flow, args.snapshot?.decisions ?? [], args.terminalMap, args.context).stepIds,
+    after: args.afterStepIds,
+    order: args.order,
+    context: args.context,
+    by: args.by,
+    confirmed: args.confirmed,
+    skip: args.skip,
+  }).catch(error => {
+    console.warn('[useNodeSubmit] 数据修改执行异常（不影响已保存的审批）:', error)
+  })
+}
+
+/**
  * 审批环节「提交办理」的**唯一实现**：
  * 上传附件 → 追加一条办理流水 → 用流水重算 chain → 定终态 status → 写库。
  *
@@ -79,6 +124,20 @@ export function useNodeSubmit (options: {
   onUpdated?: (updated: ApprovalOrder) => void
   /** 提示回调（各页面的 snackbar 不同，交回调用方展示） */
   onMessage?: (text: string, color: 'success' | 'error' | 'warning') => void
+  /**
+   * 「需要确认」数据修改环节的确认回调（卡片配了 requireConfirm 且本次推进会到达时触发）：
+   * resolve(true) = 勾选确认 → 正常写库；resolve(false) = 不勾选 → 绕过写库（留痕）；
+   * resolve(null) = 取消 → 中止本次提交（主链不写、办理表单保持打开）。
+   * 不传 = 默认确认（与确认框 checkbox 默认勾选同一口径）。
+   */
+  onDataUpdateConfirm?: (info: {
+    /** 将到达的写库环节名（多个用「、」相连；需求口径：一次只穿一个） */
+    name: string
+    /** 要写入的字段预览（占位符已按当前上下文解出；解不出的保留原样；append=追加语义） */
+    fields: { field: string, value: string, append?: boolean }[]
+    /** 自定义确认框正文（卡片配了 confirmText 时透传；空 = 确认框用默认文案） */
+    text: string
+  }) => Promise<boolean | null>
 }) {
   /** 提交中：防止连点造成两条流水 */
   const submitting = ref(false)
@@ -202,6 +261,45 @@ export function useNodeSubmit (options: {
         return null
       }
 
+      /*
+       * 3.8 数据修改确认闸（需求口径 2026-12-15）：本次推进若会到达配了「需要确认」
+       *     的写库环节，先弹确认框（checkbox 默认勾选）——
+       *     取消 = 中止本次提交（主链还没写，弹窗保持打开）；
+       *     不勾选 = 继续提交但绕过写库（时间线留痕）；
+       *     勾选 = 正常写库。没接确认弹窗的调用方 = 默认确认。
+       *     预览字段按当前上下文解出 {:列名} 占位符；解不出的保留原样（执行时会报出来）。
+       */
+      const duBefore = rebuildChain(flow, snapshot?.decisions ?? [], terminalMap, context).stepIds
+      const duPlan = planArrivedDataUpdates({ flow, before: duBefore, after: rebuilt.stepIds })
+      const duToConfirm = duPlan.pending.filter(p => p.spec.requireConfirm === true)
+      let duConfirmed = true
+      /*
+       * 内联勾选通道（需求 2026-12-16）：办理弹窗已按环摆出「写入数据」勾选并随提交体上交
+       * （dataUpdateInline / dataUpdateSkip，见 ApprovalHandleForm 的预览卡）——
+       * 确认框不再弹：勾了的（含 requireConfirm 环）视为已确认正常写库，
+       * 未勾的走 skip 绕过（留痕 skipped = true，时间线整环不展示）。
+       */
+      const duInline = payload.dataUpdateInline === true
+      if (!duInline && duToConfirm.length > 0 && options.onDataUpdateConfirm) {
+        const answer = await options.onDataUpdateConfirm({
+          name: duToConfirm.map(p => p.name).join('、'),
+          fields: duToConfirm.flatMap(p => p.spec.fields.map(f => {
+            const { text, unknown } = resolveDataUpdateValue(f.value, context)
+            // append 透传给确认框（「+=」= 追加而非覆盖，见 DataUpdateNode 的说明）
+            return f.append === true
+              ? { field: f.field, value: unknown.length > 0 ? f.value : text, append: true as const }
+              : { field: f.field, value: unknown.length > 0 ? f.value : text }
+          })),
+          // 自定义确认文案：口径一次只穿一个 dataUpdate，取第一个非空的 confirmText
+          text: duToConfirm.map(p => p.spec.confirmText?.trim()).find(Boolean) ?? '',
+        })
+        if (answer === null) {
+          payload.done(false)
+          return null
+        }
+        duConfirmed = answer
+      }
+
       // 4. 终态写进 status：还有环节待办 → 进行中；否则按终止走向判通过 / 驳回
       const status = STATUS_BY_OUTCOME[rebuilt.outcome]
 
@@ -235,6 +333,23 @@ export function useNodeSubmit (options: {
         afterStepIds: rebuilt.stepIds,
         afterChain: rebuilt.chain,
         orderNo: order.order_no,
+      })
+
+      /*
+       * 6.5 数据修改：这一步办完**新到达**的「数据修改」环执行写库 ——
+       *     与到达提醒同一时机、同一差分（无 reachedBefore：驳回重走会再执行），
+       *     异步不阻塞、失败只留痕（见 fireArrivedDataUpdates 与 utils/dataUpdateSteps）。
+       */
+      fireArrivedDataUpdates({
+        flow,
+        snapshot,
+        terminalMap,
+        context,
+        afterStepIds: rebuilt.stepIds,
+        order,
+        by: useUserStore().member?.name,
+        confirmed: duConfirmed,
+        skip: duInline ? (payload.dataUpdateSkip ?? []) : undefined,
       })
       options.onMessage?.('审批信息已保存', 'success')
       /*

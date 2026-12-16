@@ -247,8 +247,9 @@
       let metrics: PaperMetrics = { rowBreaks: [], blocks: [] }
       try {
         canvas = await html2canvas(paper, {
-          // 2 倍绘制：打印时不糊（1 倍在 A4 上字会发虚）
-          scale: 2,
+          // 3 倍绘制（745px × 3 ≈ 294 DPI，够到打印清晰标准）：
+          // 2 倍只有 ~196 DPI，小字（10-12px）压进 A4 后仍会发虚；1 倍 ≈ 98 DPI 必糊
+          scale: 3,
           backgroundColor: '#ffffff',
           useCORS: true,
           logging: false,
@@ -285,14 +286,16 @@
         const h = page.bottom - page.top
         // 改高度会重置画布状态，所以先改尺寸再铺底、再画
         sliceCanvas.height = h
-        // 先铺白底：JPEG 没有透明通道，透明像素导出后会变成黑块
+        // 先铺白底：PNG 有透明通道，透明像素在部分查看器里会渲染成黑块
         sliceCtx.fillStyle = '#ffffff'
         sliceCtx.fillRect(0, 0, sliceCanvas.width, h)
         sliceCtx.drawImage(canvas, 0, page.top, canvas.width, h, 0, 0, canvas.width, h)
         if (index > 0) {
           pdf.addPage()
         }
-        pdf.addImage(sliceCanvas.toDataURL('image/jpeg', 0.95), 'JPEG', margin, margin, drawW, h * scale)
+        // PNG 无损：JPEG 的色度抽样（4:2:0）会把小字边缘抹糊——字迹发虚的主因；
+        // 表格是白底高对比内容，PNG 体积可控
+        pdf.addImage(sliceCanvas.toDataURL('image/png'), 'PNG', margin, margin, drawW, h * scale)
       }
 
       pdf.save(`${data.fileName}.pdf`)

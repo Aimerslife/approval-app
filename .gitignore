@@ -28,7 +28,13 @@ coverage
 *.njsproj
 *.sln
 *.sw?
+# Markdown：只忽略根目录/其它位置的临时草稿；正式文档（README、docs/、根目录指引）要进版本库。
+# 以前是一刀切 `*.md`，结果 docs/工具发布说明 与 根目录《审批流构建指引》被静默挡在库外。
 *.md
+!README.md
+!deploy/README.md
+!docs/*.md
+!/审批流构建指引.md
 
 *.tsbuildinfo
 

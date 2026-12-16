@@ -16,31 +16,45 @@ import { PROTECTED_PATHS, routeAccessPathsOf } from '@/utils/routeAccess'
 /**
  * 权限档位（即 `users.role` 里存的值）。
  * 与「角色设置」页 `roleSetting.vue` 的 roleList 一一对应：
- *   superAdmin = 超级管理员 / approval = 管理员 / normal = 一般员工
+ *   superAdmin = 超级管理员 / approval = 管理员 / approver = 审批人员 /
+ *   deptApprover = 部门审批人 / normal = 一般员工
+ *
+ * 审批人员 / 部门审批人的**单据范围**由 approverIdentity（utils/approverIdentity：
+ * 人员配置 + 覆盖表）自动判定，不占档位；档位只管**页面访问** ——
+ * 两档 = 一般员工的页面范围 ∪ 审批工作台（/home），用于办流到手上的单。
  */
-export type AppRole = 'superAdmin' | 'approval' | 'normal'
+export type AppRole = 'superAdmin' | 'approval' | 'approver' | 'deptApprover' | 'normal'
 
 /** 档位中文名（提示文案 / 日志用） */
 export const ROLE_LABELS: Record<AppRole, string> = {
   superAdmin: '超级管理员',
   approval: '管理员',
+  approver: '审批人员',
+  deptApprover: '部门审批人',
   normal: '一般员工',
 }
 
 /**
- * 把 `users.role` 的原始值收敛成三档。
+ * 把 `users.role` 的原始值收敛成五档。
  *
  * ⚠️ 未知值、空值、字段没设（历史用户）**一律按最低档** `normal` 处理 ——
  *    权限判断必须 fail-closed：宁可少给，不能因为数据脏就放行。
  */
 export function normalizeRole (raw?: string | null): AppRole {
-  return raw === 'superAdmin' || raw === 'approval' ? raw : 'normal'
+  return raw === 'superAdmin' || raw === 'approval' || raw === 'approver' || raw === 'deptApprover'
+    ? raw
+    : 'normal'
 }
 
-/** 三档都有权限的路由（写全，避免下面重复） */
-const ALL_ROLES: AppRole[] = ['superAdmin', 'approval', 'normal']
+/** 五档都有权限的路由（写全，避免下面重复） */
+const ALL_ROLES: AppRole[] = ['superAdmin', 'approval', 'approver', 'deptApprover', 'normal']
 /** 管理员及以上（超级管理员 + 管理员） */
 const ADMIN_UP: AppRole[] = ['superAdmin', 'approval']
+/**
+ * 审批链路上的人员（管理员 + 审批人员 + 部门审批人）：
+ * 只比「一般员工」多一个审批工作台（/home），编排类页面仍不给 —— 那是 ADMIN_UP 的领地。
+ */
+const APPROVER_UP: AppRole[] = ['superAdmin', 'approval', 'approver', 'deptApprover']
 
 /**
  * 路由路径 → 允许的档位。
@@ -48,6 +62,7 @@ const ADMIN_UP: AppRole[] = ['superAdmin', 'approval']
  * 口径（按需求）：
  *   · 超级管理员：全部，含「角色设置」；
  *   · 管理员：除「角色设置」外全部；
+ *   · 审批人员/部门审批人：一般员工的页面 + 审批工作台（/home，办自己名下的单）；
  *   · 一般员工：我的审批单 / 分析 / 数据 / 设置 / 说明文档
  *     （外加从"我的审批单"点进去的审批详情页，否则员工连自己的单子都打不开）。
  *
@@ -59,8 +74,9 @@ const ROUTE_ROLES: Record<string, AppRole[]> = {
   // 只有超级管理员
   '/roleSetting': ['superAdmin'],
 
-  // 管理员及以上（编排审批流、看全部单据）
-  '/home': ADMIN_UP,
+  // 审批链路上的人员都能进工作台（审批人员/部门审批人要在这里办流到手上的单）；
+  // 编排类页面（newStream/workStream 等）仍只给管理员及以上
+  '/home': APPROVER_UP,
   '/home/newStream': ADMIN_UP,
   '/workStream': ADMIN_UP,
   // 「测算」页（/lossCalc）：从工作流表格行内进入，权限随 workStream 同档
@@ -74,7 +90,7 @@ const ROUTE_ROLES: Record<string, AppRole[]> = {
   // 「费用设置」（/feeSettings）：运营参考费率表（FBA 配送费），管理员及以上维护/查看
   '/feeSettings': ADMIN_UP,
 
-  // 三档都能进
+  // 五档都能进
   '/': ALL_ROLES,
   '/mine': ALL_ROLES,
   '/analyze': ALL_ROLES,
@@ -91,7 +107,10 @@ const ROUTE_ROLES: Record<string, AppRole[]> = {
 /** 没权限时往哪送：取该档位的**首页**，避免又落在一个它进不去的地方（会来回跳） */
 const ENTRY_PATH: Record<AppRole, string> = {
   superAdmin: '/home',
+  // 审批人员/部门审批人也从工作台进（那里有他们名下的在办单）
   approval: '/home',
+  approver: '/home',
+  deptApprover: '/home',
   // 员工看不到「所有审批单」，落在「我的审批单」
   normal: '/mine',
 }

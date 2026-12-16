@@ -415,6 +415,9 @@
       :visible-count="visibleColumnCount"
     />
 
+    <!-- 「数据修改」写库确认框（requireConfirm 卡片在提交时拉起，见 useNodeSubmit） -->
+    <DataUpdateConfirmDialog ref="duConfirm" />
+
   </div>
 </template>
 
@@ -424,6 +427,8 @@
   import { type DeleteOrderSummary, fetchMineOrders } from '@/api/api'
   // 右侧「审批详情」：与首页抽屉共用同一个组件（信息 + 流程时间线 + 办理入口）
   import ApprovalDetailView from '@/components/approval/ApprovalDetailView.vue'
+  // 「数据修改」写库确认框：requireConfirm 卡片在提交时二次确认（见 useNodeSubmit 的 onDataUpdateConfirm）
+  import DataUpdateConfirmDialog from '@/components/approval/DataUpdateConfirmDialog.vue'
   // 订单号旁的「内部 / 外部流转」标识（可见范围与判定口径见组件与 utils/approvalRuntime）
   import FlowScopeChip from '@/components/approval/FlowScopeChip.vue'
   // 办理面板（弹窗内**只放办理**，详情改到「查看」页/审批页）：与右栏详情里的办理栏同一份组件
@@ -446,12 +451,16 @@
   import { useAvatarDirectory } from '@/stores/avatarDirectory'
   // 责任划分规则的全局缓存（历史表「责任划分」列的句子从这里查；进场拉一次，多页共用）
   import { useResponsibilityStore } from '@/stores/responsibility'
+  // 测试视角：模拟激活时「我的审批」按被模拟者算（服务端 as 参数，见 simulatedId / loadTab）
+  import { useRoleSimulationStore } from '@/stores/roleSimulation'
   // 登录者（审批链成员的形状）：三档"我的单"都拿它跟链上成员比（见 orderPendingOn / orderCcTo）
   import { useUserStore } from '@/stores/user'
   import {
     APPROVAL_STATUS,
     collectStepOptionItems,
     receivedQuantities,
+    // 链上认人（open_id 优先 → email → 姓名）：办理归属闸拿它跟登录人比
+    sameApprover,
   } from '@/types/approval'
   /*
    * 展示状态（未审批 / 审批中 / 待定 / 通过 / 驳回）与首页表格共用同一份派生口径；
@@ -498,6 +507,14 @@
   import { toProductView } from '@/utils/biRowFields'
   // 千分位（产品数字列）：与数据页/单据判定页同一份实现
   import { formatNumber } from '@/utils/number'
+  /*
+   * 审批人身份与部门归属（「部门审批人可办部门内的单」）：与服务端 mineOrders 的
+   * history 收口、审批页队列 loadApproverQueue **同一份**判定（approverIdentity）——
+   * 另写一份的结局就是"列表里看得见、点办理却说不归属"。
+   */
+  import { approverDeptsOf, deptOwnsOrder } from '@/utils/organazation'
+  // 权限判定表：管理员及以上不受归属闸限制（见 canManageAllOrders）
+  import { canAct } from '@/utils/permissions'
   // 产品字段唯一清单（数据页/单据判定页同源）：「所有审批单」的产品列按它渲染
   import { PRODUCT_FIELDS } from '@/utils/productFields'
   // 推送规则（只为了拿「超时阈值」）：与提醒设置、超时跑批同源，读不到就用默认规则
@@ -509,12 +526,22 @@
 
   const router = useRouter()
   const userStore = useUserStore()
+  const simulation = useRoleSimulationStore()
   const appStore = useAppStore()
   /*
    * 登录者的 open_id / email / name 不在这里比对了 —— 四档归类都在服务端算
-   * （server/mineOrders.ts 用同一个 useUserStore.member 口径的成员对象）。
+   * （server/mineOrders.ts 按调用者 token 问 PB「这是谁」；测试视角激活时带
+   * `as=<被模拟者 id>`，服务端核验超管后按被模拟者算，见 simulatedId / loadTab）。
    * 页面只用到 isLoggedIn 决定要不要发请求、以及空态文案。
    */
+
+  /**
+   * 测试视角生效时的**被模拟者 PB 用户 id**；未模拟 = undefined（按登录者自己算）。
+   * 传的是 PB 记录 id 而不是 open_id / 姓名：服务端只认 id 现查（可伪造字段一律不采信）。
+   */
+  function simulatedId (): string | undefined {
+    return simulation.active ? simulation.person?.id || undefined : undefined
+  }
 
   /*
    * 左栏的五个分类。值即状态，模板里据此决定中栏渲染卡片还是表格。
@@ -769,7 +796,8 @@
     }
     tabLoading.value = true
     try {
-      const res = await fetchMineOrders(target)
+      // 模拟激活时按被模拟者算（服务端校验超管后以他的身份重算四档）
+      const res = await fetchMineOrders(target, simulatedId())
       tabOrders[target] = res.rows
       Object.assign(tabCounts, res.counts)
       tabLoaded[target] = true
@@ -781,6 +809,25 @@
       tabLoading.value = false
     }
   }
+
+  /*
+   * 测试视角切换人员 / 退出模拟：服务端按被模拟者（或回到自己）重算四档 ——
+   * 已加载的缓存全是**旧身份**的，全部作废。前后两张名单没有任何继承关系，
+   * 直接清空并重拉当前档；其余档的 tabLoaded 一并归零，切过去时会重新取。
+   */
+  watch(simulatedId, (next, prev) => {
+    if (next === prev) {
+      return
+    }
+    for (const key of TAB_KEYS) {
+      tabOrders[key] = []
+      tabCounts[key] = 0
+      tabLoaded[key] = false
+    }
+    if (userStore.isLoggedIn) {
+      void loadTab(tab.value)
+    }
+  })
 
   /**
    * 「超时阈值」的来源：与「提醒设置」的推送规则**同源** —— 那边把阈值改成 24，
@@ -812,7 +859,10 @@
   }))
 
   /**
-   * 所有审批单：**全部单**，不按"我经手过"过滤（那是「已审批」的口径）。
+   * 所有审批单：**服务端按身份收口后的范围**（server/mineOrders 的 history 档）——
+   * 管理员及以上是全部单；部门审批人是「我相关 ∪ 部门内」；其余只看与自己相关的单
+   * （旧口径是"无条件全部单"，2026-12-16 随审批人权限收口收紧；判定只在服务端做，
+   * 见 server/mineOrders 的 history 分支与 utils/approverIdentity 的口径说明）。
    * 命名沿用 history（这一档就是原来那张表，筛选条 / 分页 / 删除都在）。
    */
   const historyRows = computed(() => rowsByTab.value.history)
@@ -1022,14 +1072,41 @@
   /**
    * 操作列「审批」：按行打开 HandleDock 的办理弹窗（受控 open，见 HandleDock 的 defineExpose）。
    * 单据已办结（status ≠ 0）或链上没有待办环时没有"我这一环"可办 —— 不弹窗，如实提示。
+   *
+   * 归属闸（**列表可见 ≠ 可办理**）：非管理员只能办 ——
+   *   · 流到自己手上的环节：当前待办环节的负责人是登录人（sameApprover 认人，
+   *     open_id 优先 —— 与审批页 sameApprover / approverOfOrder 同一口径）；
+   *   · 自己任「部门审批人」的部门内的单（approverDeptsOf / deptOwnsOrder，与
+   *     审批页队列、服务端 mineOrders 的 history 收口同一份判定）。
+   * 链路指派不受影响：被指派的环节负责人本来就是登录人，自然通过。
    */
   const handleDialogDock = ref<{ open: () => void } | null>(null)
+  /** 管理员及以上不受归属闸限制（口径同审批页的 canManageAllOrders，走权限判定表） */
+  const canManageAllOrders = computed(() => canAct(userStore.appRole, 'approval:manageAll'))
+  /** 这张单"该谁办"（口径同审批页 approverOfOrder：在办取当前待办环节负责人，办结取最后已办的人） */
+  function approverOfOrder (order: ApprovalOrder) {
+    const rt = runtimeOf(order)
+    if (rt.chain.length === 0) return undefined
+    return rt.currentStep < 0 ? lastHandledOf(rt.chain) : mainOf(rt.chain[rt.currentStep])
+  }
   function openHandleDialog (row: ApprovalRow) {
     const source = tabOrders.history.find(o => o.id === row.id)
     const pending = source ? runtimeOf(source).currentStep : -1
     if (row.status !== 0 || pending < 0) {
       appStore.notify('该单没有可办理的环节', 'warning')
       return
+    }
+    if (!canManageAllOrders.value && source) {
+      // 认人按**生效身份**（测试视角 = 被模拟者，见 stores/user 的 effectiveMember）：
+      // 模拟一般员工时按他的部门/链上位判归属，才能测出真实的收口效果；
+      // 列表数据本身仍按真实登录态拉取（服务端核验真实 token，口径不变）。
+      const myDepts = approverDeptsOf(userStore.effectiveMember?.name)
+        .map(d => d.replace(/\s+/g, '').toLowerCase())
+      const isMine = sameApprover(approverOfOrder(source), userStore.effectiveMember ?? undefined)
+      if (!isMine && !deptOwnsOrder(source, myDepts)) {
+        appStore.notify('该环节不是你的审批环节，无法办理', 'warning')
+        return
+      }
     }
     handleDialogId.value = row.id
     void nextTick(() => {
@@ -1088,10 +1165,13 @@
    * （handleDialogSourceOrder）—— 两个 useNodeSubmit 实例各跟各的 latest，互不串数据。
    * 弹窗的开关全部由 HandleDock 原生管理（表单 finish → close），页面不插手。
    */
+  /** 「数据修改」写库确认框实例（requireConfirm 卡片提交时由 useNodeSubmit 拉起；两个提交入口共用一个） */
+  const duConfirm = ref<InstanceType<typeof DataUpdateConfirmDialog> | null>(null)
   const { submitNode: submitDialogNode } = useNodeSubmit({
     order: handleDialogSourceOrder,
     onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: onOrderUpdated,
+    onDataUpdateConfirm: info => duConfirm.value?.ask(info) ?? Promise.resolve(true),
   })
 
   function onHandleDialogSubmit (payload: NodeSubmitPayload) {
@@ -1719,6 +1799,7 @@
     order: selectedOrder,
     onMessage: (text, color) => appStore.notify(text, color),
     onUpdated: onOrderUpdated,
+    onDataUpdateConfirm: info => duConfirm.value?.ask(info) ?? Promise.resolve(true),
   })
 
   /**

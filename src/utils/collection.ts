@@ -10,6 +10,8 @@ import type { RouteAccessRule } from '@/utils/routeAccess'
 import type { WarehouseRow } from '@/utils/warehouse'
 import pb from '@/pocketbase.ts'
 import { APPROVAL_STATUS, branchTerminalMapOf, rebuildChain } from '@/types/approval'
+// 数据修改：流程**开头**就是「数据修改」环时，写库发生在建单这一刻（与建单提醒同一时机）
+import { runArrivedDataUpdates } from '@/utils/dataUpdateSteps'
 import { normalizeDeptPath, normalizeFieldVisibilityRule, normalizeHiddenFields } from '@/utils/fieldVisibility'
 // 流程快照层（模板版本化）：写侧引用化 + 读侧解包，见 utils/flowSnapshot 的文件头
 import { chainFlowRefForStore, materializeOrders } from '@/utils/flowSnapshot'
@@ -359,6 +361,29 @@ async function notifyOnCreate (
     // 测试期闸门跳过的那些也留个痕（见 utils/notifyGate）；闸门关掉后这里恒为空
     if (res.skipped.length > 0) {
       console.info('[createApprocalModel] 建单提醒按测试闸门跳过:', res.skipped.join('；'))
+    }
+
+    /*
+     * 数据修改：流程**开头**就是「数据修改」环时，写库发生在建单这一刻
+     * （与"建单即发"的提醒同一时机 —— 到达发生在建单，而不是第一次办理）。
+     * 差分 before=[]：建单前什么都没到达过，initial.stepIds 里新出现的就是要执行的。
+     * 失败只留痕、不往外抛（与上面提醒同一条铁律：写库失败 ≠ 单子没建成）。
+     */
+    const du = await runArrivedDataUpdates({
+      flow,
+      before: [],
+      after: initial.stepIds,
+      order,
+      context,
+      // 建单期没有人可以勾选确认：配了「需要确认」的写库环节一律绕过、只留痕
+      // （正常确认发生在办理提交时，见 useNodeSubmit 的 onDataUpdateConfirm）。
+      confirmed: false,
+    })
+    if (du.failed.length > 0) {
+      console.warn('[createApprocalModel] 建单数据修改未全部成功:', du.failed.join('；'))
+    }
+    if (du.skipped.length > 0) {
+      console.info('[createApprocalModel] 建单数据修改跳过:', du.skipped.join('；'))
     }
   } catch (error) {
     console.warn('[createApprocalModel] 建单提醒异常（不影响建单）:', error)

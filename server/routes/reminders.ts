@@ -1,6 +1,9 @@
 import type { Route } from '../router'
+// 深链：催办消息里每张单的「👉 点击去处理」直达链接（前缀来自 config.publicBaseUrl）
+import { approvalDeepLink } from '../../src/utils/approvalLink'
 import { errorMessage } from '../../src/utils/errorMessage'
 import { contactOf, type NudgeTask, planNudges } from '../../src/utils/nudgePlan'
+import { config } from '../config'
 import { json, readBody } from '../http'
 import { sendFeishuText } from '../larkApi'
 import { lastNudgeAtOf, type NudgeDeliveryRecord, readNudgeLog, recordNudgeRun } from '../nudgeLog'
@@ -122,6 +125,14 @@ export const reminderRoutes: Route[] = [
           cooldownHours: rules.nudgeCooldownHours,
           lastAtOf: lastNudgeAtOf,
           whitelist: rules.whitelist,
+          /*
+           * 每张单一条深链：收件人点单号行下的「👉 点击去处理」直达该单办理页
+           * （口径见 src/utils/approvalLink）。没配 PUBLIC_BASE_URL 就不传 ——
+           * planNudges 不拼链接行，消息保持原样。
+           */
+          ...(config.publicBaseUrl
+            ? { linkOf: (orderNo: string) => approvalDeepLink(orderNo, config.publicBaseUrl) }
+            : {}),
         })
 
         const deliveries: NudgeDeliveryRecord[] = []

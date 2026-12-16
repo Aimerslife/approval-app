@@ -1,5 +1,9 @@
+// 深链：把「直达该单办理页」的链接拼进超时提醒（与到达通知/催办同一个口径）
+import { approvalDeepLink } from '../src/utils/approvalLink'
 import { errorMessage } from '../src/utils/errorMessage'
 import { fetchWithTimeout } from '../src/utils/fetchTimeout'
+// 发送渠道解析（open_id 优先、email 兜底）：与手动催办（routes/reminders）同一份纯函数、同一个口径
+import { contactOf } from '../src/utils/nudgePlan'
 /**
  * 审批超时提醒。
  *
@@ -195,8 +199,17 @@ export interface ReminderDeps {
   /** PB 地址，如 http://127.0.0.1:8091 */
   pbUrl: string
   sendText: SendText
-  /** 升级（5 个工作日）推送对象，一般是组织管理员 */
-  admins?: () => Promise<Array<{ name?: string, email?: string }>>
+  /**
+   * 升级（5 个工作日）推送对象，一般是组织管理员。
+   * open_id 与收件人同一口径：没有邮箱的管理员也能按 open_id 收到升级提醒（见 contactOf）。
+   */
+  admins?: () => Promise<Array<{ name?: string, email?: string, open_id?: string }>>
+  /**
+   * 审批系统的**公网前缀**（环境变量 PUBLIC_BASE_URL，见 server/config.ts）：
+   * 有值时超时提醒消息末尾带「👉 点击去处理」深链，直达该单的办理页
+   * （口径见 src/utils/approvalLink）。不配就不拼链接，消息保持原样。
+   */
+  baseUrl?: string
   /**
    * 「提醒设置」页面里的推送规则。不传 = 默认规则（改造前的行为）。
    * 由调用方负责去 PB 把规则读出来（本模块保持纯逻辑，不碰库、不碰网络里除 sendText 外的东西）。
@@ -312,15 +325,33 @@ export async function runReminders (
 
     /*
      * 收件人 = 当前审批人 + 固定收件人（按页面配的口径取），白名单在 resolveReceivers 里已经剔掉。
-     * 所以"没人可发"有三种原因，报错文案要把三种都说出来，不然运维只能猜：
-     * 审批人没邮箱 / 被白名单排除了 / 口径选了"仅指定人员"但名单是空的。
+     * 发送渠道**放开所有人**：open_id 优先（新单成员瘦身后链条里只剩它 + 姓名，见 types/approval 的
+     * slimFlowMembers），老单据没有 open_id 的才退回邮箱 —— 与手动催办（routes/reminders 的
+     * contactOf）同一份纯函数、同一个口径。原先这里只按 email 过滤、也只按邮箱发，
+     * 等于把所有新口径单据的到达人员（当前审批人）整环挡在门外 —— 每环都报
+     * 「没有可发的收件人」，提醒设置里的推送人员功能因此整个发不出去。
+     * 同一个人只发一条：按最终用的发送渠道去重（both 口径下"审批人 + 指定人员"可能是同一个人）。
      */
     const people = resolveReceivers(task.waiting, rules)
-    const getters = people.filter(m => m.email)
+    const getters: Array<{ name: string, contact: { id: string, type: 'open_id' | 'email' } }> = []
+    const seen = new Set<string>()
+    for (const m of people) {
+      const contact = contactOf(m)
+      if (!contact) {
+        continue
+      }
+      const key = `${contact.type}:${contact.id}`
+      if (seen.has(key)) {
+        continue
+      }
+      seen.add(key)
+      getters.push({ name: m.name || contact.id, contact })
+    }
+    // 字段名沿用 noEmail（报告/执行日志的形状不变）：含义扩成"没有任何可发渠道的人数"
     report.noEmail += people.length - getters.length
     if (getters.length === 0) {
       report.errors.push(
-        `${task.orderNo} 第${task.stepIndex}环没有可发的收件人（缺邮箱 / 被白名单排除 / 未配置指定人员）`,
+        `${task.orderNo} 第${task.stepIndex}环没有可发的收件人（缺 open_id 与邮箱 / 被白名单排除 / 未配置指定人员）`,
       )
       continue
     }
@@ -334,18 +365,28 @@ export async function runReminders (
     const head = task.level === '5d'
       ? `【审批超时·升级】${task.orderNo}`
       : `【审批超时提醒】${task.orderNo}`
-    const who = getters.map(m => m.name || m.email).join('、')
+    const who = getters.map(g => g.name).join('、')
     const body = task.level === '5d'
       ? `第 ${task.stepIndex} 环已等待 ${task.hours} 个工作日小时（超过 5 个工作日），待 ${who} 处理，请协助跟进。`
       : `第 ${task.stepIndex} 环已等待 ${task.hours} 个工作日小时，待 ${who} 处理，请尽快办理。`
+    /*
+     * 直达链接：收件人点一下进到该单的办理页（深链口径见 src/utils/approvalLink）。
+     * 没配 PUBLIC_BASE_URL（deps.baseUrl 为空）就不拼这一行 —— 服务端没有 window，
+     * 猜域名只会发出打不开的链接，宁缺勿错。
+     */
+    const link = deps.baseUrl
+      ? `\n👉 点击去处理：${approvalDeepLink(task.orderNo, deps.baseUrl)}`
+      : ''
     try {
-      for (const m of getters) {
-        await deps.sendText(m.email!, 'email', `${head}\n${body}`)
+      // 按每个人实际可用的渠道发（open_id 优先）：email 只是老单据的兜底，不再是硬门槛
+      for (const g of getters) {
+        await deps.sendText(g.contact.id, g.contact.type, `${head}\n${body}${link}`)
       }
       if (task.level === '5d') {
         for (const a of admins) {
-          if (a.email) {
-            await deps.sendText(a.email, 'email', `${head}\n${body}`)
+          const contact = contactOf(a)
+          if (contact) {
+            await deps.sendText(contact.id, contact.type, `${head}\n${body}${link}`)
           }
         }
         report.escalated++

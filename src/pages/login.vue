@@ -51,16 +51,15 @@
 
       <!-- 唯一登录方式：飞书扫码授权（整块主按钮，loading 期间禁用防重复点击） -->
       <v-btn
-        block
         class="mt-2"
         color="primary"
         :disabled="loading"
         :loading="loading"
         size="large"
-        variant="flat"
+        variant="tonal"
         @click="loginWithLarks"
       >
-        <v-avatar class="mr-2" :image="feishu" size="18" />
+        <v-avatar class="mr-2" :image="feishu" size="20" />
         使用飞书登录
       </v-btn>
     </v-sheet>

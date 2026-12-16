@@ -299,6 +299,116 @@ describe('discardMarksOf', () => {
     expect(marksNormal[1]).toEqual({ seq: 0, size: 2 })
   })
 
+  /*
+   * 实测单 1797323012143（2026-12-15，美2组模板）：part_receive 剩余段（b555「保留（部分保留）」）
+   * 的**前半截是善后**——「数据修改1（写淘汰团队）→ 责任审批-其他原因（独立容器大矩阵）」
+   * 在弃置/轮询分流组（s428）之前，处置结论藏在分流组的**深层**（轮询支里的 dispose 出线）。
+   * 旧口径整棵子树收下，把「进入弃置流程」标志提前挂到数据修改1 上（用户报「还没进入
+   * 弃置环节就有背景色」）。收窄后：善后前缀不标，从分流组起才算弃置段。
+   */
+  it('part_receive 剩余段的善后前缀（数据修改1/责任审批）不算弃置 —— 实测单 1797323012143', () => {
+    const flow = [
+      {
+        id: 'n1',
+        type: 'branch',
+        branches: [
+          {
+            id: 'b555',
+            name: '保留（部分保留）',
+            conditions: [
+              { field: 'result', op: 'eq', value: 'part_receive' },
+              { field: 'qty', op: 'lt', value: '@剩余接收数量' },
+            ],
+            steps: [
+              { id: 's425', name: '数据修改1', type: 'dataUpdate' },
+              { id: 's426', type: 'branch', branches: [branchOf('reject', [])] },
+              {
+                id: 's427',
+                name: '责任审批-其他原因',
+                type: 'independent',
+                steps: [{ id: 's203', type: 'branch', branches: [branchOf('reject', [])] }],
+              },
+              {
+                id: 's428',
+                type: 'branch',
+                branches: [
+                  // 业务命名分流（无结论码）：弃置支 → 弃置审批
+                  { id: 'b638', name: '弃置', isEnd: true, steps: [step('s430', '弃置审批')] },
+                  // 轮询支：处置结论藏在深层（s477 的 dispose 出线）
+                  {
+                    id: 'b704',
+                    name: '轮询',
+                    isEnd: true,
+                    steps: [{ id: 's477', type: 'branch', branches: [branchOf('dispose', [step('s483', '处置审批')])] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ] as unknown as ApprovalFlow
+    // 真实链路：善后前缀已到达，弃置审批/处置还在后面
+    const stepIds = ['s425', 's427', 's430', 's483']
+    const marks = discardMarksOf({ chain: [[], [], [], []], stepIds, flow })
+    // 善后前缀不标；分流组起（弃置审批/处置）才是弃置段
+    expect(marks[0]).toBeUndefined()
+    expect(marks[1]).toBeUndefined()
+    expect(marks[2]).toEqual({ seq: 0, size: 2 })
+    expect(marks[3]).toEqual({ seq: 1, size: 2 })
+  })
+
+  it('存量快照的旧整段烙印：善后前缀带着 discard:true 读取时也裁掉（含组合 id 的容器前缀）', () => {
+    const flow = [
+      {
+        id: 'n1',
+        type: 'branch',
+        branches: [
+          {
+            id: 'b555',
+            name: '保留（部分保留）',
+            conditions: [
+              { field: 'result', op: 'eq', value: 'part_receive' },
+              { field: 'qty', op: 'lt', value: '@剩余接收数量' },
+            ],
+            steps: [
+              { id: 's425', name: '数据修改1', type: 'dataUpdate' },
+              {
+                id: 's427',
+                name: '责任审批-其他原因',
+                type: 'independent',
+                steps: [{ id: 's203', type: 'branch', branches: [branchOf('reject', [])] }],
+              },
+              {
+                id: 's428',
+                type: 'branch',
+                branches: [
+                  { id: 'b638', name: '弃置', isEnd: true, steps: [step('s430', '弃置审批')] },
+                  {
+                    id: 'b704',
+                    name: '轮询',
+                    isEnd: true,
+                    steps: [{ id: 's477', type: 'branch', branches: [branchOf('dispose', [step('s483', '处置审批')])] }],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ] as unknown as ApprovalFlow
+    // 模拟旧口径整段烙印时期保存的存量快照：善后前缀也被烙了
+    ;(flow[0] as any).branches[0].steps[0].discard = true
+    ;(flow[0] as any).branches[0].steps[1].discard = true
+    // 真实链路：数据修改1、责任审批的子环节（组合 id）与弃置审批
+    const stepIds = ['s425', 's427:s203', 's430']
+    const marks = discardMarksOf({ chain: [[], [], []], stepIds, flow })
+    // 旧烙印被收窄后的弃置子树裁掉（直取 id 与容器前缀两条路都不认）；真段照标
+    expect(marks[0]).toBeUndefined()
+    expect(marks[1]).toBeUndefined()
+    expect(marks[2]).toEqual({ seq: 0, size: 1 })
+  })
+
   it('badge 字典：预设按 label 反查存码、自定义存原文、normal/discard 判定只认预设码', () => {
     // 文案 → 存储码（预设）
     expect(badgeValueOfText('正常审批流')).toBe('normal')
@@ -322,5 +432,48 @@ describe('discardMarksOf', () => {
     expect(isDiscardBadge('discard')).toBe(true)
     expect(isDiscardBadge(' 弃置环节 ')).toBe(false)
     expect(isDiscardBadge(undefined)).toBe(false)
+  })
+
+  /*
+   * 到达门控（2026-12-15，实测单 1797321003448）：单据进行中只给已到达的环节打标，
+   * 走到哪亮到哪 —— 链路投影含 currentStep 之后的环，不打门控未到达的弃置环会提前带标。
+   */
+  const gatingFlow = [
+    {
+      id: 'n1',
+      type: 'branch',
+      branches: [branchOf('discard', [step('s10', '弃置审批'), step('s11', '清仓通知')])],
+    },
+  ] as unknown as ApprovalFlow
+  const gatingStepIds = ['n0', 's10', 's11']
+
+  it('进行中（currentStep=0）：弃置环未到达不标', () => {
+    const marks = discardMarksOf({ chain: [[], [], []], stepIds: gatingStepIds, flow: gatingFlow, currentStep: 0 })
+    expect(marks).toEqual([undefined, undefined, undefined])
+  })
+
+  it('进行中（currentStep=1）：已到达的弃置环标段首，段长按已到达部分重算', () => {
+    const marks = discardMarksOf({ chain: [[], [], []], stepIds: gatingStepIds, flow: gatingFlow, currentStep: 1 })
+    expect(marks[0]).toBeUndefined()
+    expect(marks[1]).toEqual({ seq: 0, size: 1 })
+    expect(marks[2]).toBeUndefined()
+  })
+
+  it('进行中（currentStep=2）：全段到达照旧标整段', () => {
+    const marks = discardMarksOf({ chain: [[], [], []], stepIds: gatingStepIds, flow: gatingFlow, currentStep: 2 })
+    expect(marks[1]).toEqual({ seq: 0, size: 2 })
+    expect(marks[2]).toEqual({ seq: 1, size: 2 })
+  })
+
+  it('已办结（currentStep=-1）：链上各环都已到达，不设限', () => {
+    const marks = discardMarksOf({ chain: [[], [], []], stepIds: gatingStepIds, flow: gatingFlow, currentStep: -1 })
+    expect(marks[1]).toEqual({ seq: 0, size: 2 })
+    expect(marks[2]).toEqual({ seq: 1, size: 2 })
+  })
+
+  it('不传 currentStep（旧调用方）：行为不变（不回归）', () => {
+    const marks = discardMarksOf({ chain: [[], [], []], stepIds: gatingStepIds, flow: gatingFlow })
+    expect(marks[1]).toEqual({ seq: 0, size: 2 })
+    expect(marks[2]).toEqual({ seq: 1, size: 2 })
   })
 })

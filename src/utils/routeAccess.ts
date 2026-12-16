@@ -22,12 +22,14 @@ import { ref } from 'vue'
  * 各角色的「保底页面」：无论勾选结果如何都放行（防止把自己锁死）。
  * 顺序即入口页顺序（permissions.ts 的 entryPath 取第一个）：
  *   · superAdmin 入口 /home，权限管理页 /roleSetting 额外保底——它是唯一改配置的入口；
- *   · approval 入口 /home；
+ *   · approval / approver / deptApprover 入口 /home；
  *   · normal 入口 /mine。
  */
 export const PROTECTED_PATHS: Record<AppRole, string[]> = {
   superAdmin: ['/home', '/roleSetting'],
   approval: ['/home'],
+  approver: ['/home'],
+  deptApprover: ['/home'],
   normal: ['/mine'],
 }
 
@@ -76,13 +78,16 @@ export function resetRouteAccessOverrides (): void {
 }
 
 /**
- * 清洗 PB 记录成规则：role 必须是三档之一，paths 必须是「以 / 开头、非协议相对」的
+ * 清洗 PB 记录成规则：role 必须是五档之一，paths 必须是「以 / 开头、非协议相对」的
  * 路径数组（去重、保序）。role 非法 / paths 不是数组 → null（脏行直接丢弃）。
  */
 export function normalizeRouteAccessRule (raw: unknown): RouteAccessRule | null {
   const record = (raw ?? {}) as Record<string, unknown>
   const role = record.role
-  if (role !== 'superAdmin' && role !== 'approval' && role !== 'normal') {
+  if (
+    role !== 'superAdmin' && role !== 'approval'
+    && role !== 'approver' && role !== 'deptApprover' && role !== 'normal'
+  ) {
     return null
   }
   if (!Array.isArray(record.paths)) {

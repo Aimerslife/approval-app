@@ -62,6 +62,16 @@
           @click="openSnapshotDialog"
         >同步快照</v-btn>
 
+        <!-- 字段保护清单：BI 同步 / Excel 上传更新已有行时不覆盖勾选的字段 -->
+        <v-btn
+          color="primary"
+          prepend-icon="mdi-shield-lock-outline"
+          size="x-small"
+          title="配置字段保护清单：同步 / 上传更新已有行时，勾选的字段不会被覆盖"
+          variant="tonal"
+          @click="openProtectDialog"
+        >字段保护</v-btn>
+
         <v-btn
           v-if="canPurge"
           color="error"
@@ -446,6 +456,57 @@
         </v-card>
       </v-dialog>
 
+      <!-- 字段保护清单：勾选的字段在同步 / 上传更新**已存在的行**时不被覆盖（集合 bi_protect_fields） -->
+      <v-dialog v-model="protectDialog" max-width="640" scrollable>
+        <v-card>
+          <v-card-title class="text-[15px]">字段保护清单</v-card-title>
+
+          <v-divider />
+
+          <v-card-text>
+            <p class="text-app-head mb-1">
+              勾选的字段在「BI 同步 / Excel 上传」更新<strong>已存在的行</strong>时<strong>不会被覆盖</strong>。
+            </p>
+
+            <p class="text-app-body mb-3 text-medium-emphasis">
+              只保字段、不保行：整行从 BI 消失仍会按同步口径删掉；新出现的行照常全字段写入。
+              「清空 BI 数据」<strong>不会删除</strong>本清单。
+            </p>
+
+            <v-text-field
+              v-model="protectSearch"
+              clearable
+              density="compact"
+              hide-details
+              placeholder="搜索字段"
+              variant="outlined"
+            />
+
+            <div v-if="protectLoading" class="text-app-body text-medium-emphasis mt-2">正在读取…</div>
+
+            <div v-else class="protect-groups mt-2">
+              <label v-for="f in filteredProtectFields" :key="f.field" class="protect-row">
+                <input
+                  :checked="protectedKeys.has(f.key)"
+                  type="checkbox"
+                  @change="toggleProtect(f.key, ($event.target as HTMLInputElement).checked)"
+                >
+
+                <span>{{ f.key }}</span>
+              </label>
+            </div>
+          </v-card-text>
+
+          <v-divider />
+
+          <v-card-actions>
+            <span v-if="protectError" class="text-error text-[12px] mr-2">{{ protectError }}</span>
+            <v-spacer />
+            <v-btn variant="text" @click="protectDialog = false">关闭</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
+
       <!--
         取数中：表格上方一条细进度条。表格自己也有 loading（表体遮罩），
         但首屏"暂无数据"那几秒尤其需要这条，否则看不出是在读还是真没数据。
@@ -535,6 +596,19 @@
         </template>
 
         <!--
+        淘汰团队：只读展示。值只存在 bi_rows.eliminate_teams 真列里，
+        不在 data 快照、不在 BI 映射表，BI 同步 / Excel 上传不会把它刷掉；
+        写入由审批流程按需配置（原「不接收」自动追加逻辑已移除）。
+      -->
+        <template #item.淘汰团队="{ item }">
+          <span
+            class="text-[12px] text-truncate d-inline-block"
+            style="max-width: 108px"
+            :title="String(item[ELIMINATE_TEAMS_KEY] ?? '')"
+          >{{ String(item[ELIMINATE_TEAMS_KEY] ?? '') || '—' }}</span>
+        </template>
+
+        <!--
         任务状态：一行数据只对应一张单 —— 有单的行显示状态，且勾选框是灰的（见 isRowSelectable）。
         「进行中」但实际办不下去（流程卡住 / 该环节没有审批人）时补警示图标，悬浮提示给出原因。
         A1：chip 可点 —— 直达该行的审批单（approvalPage 支持 ?order_no= 深链）；
@@ -608,10 +682,12 @@
   // 「勾选数据行 → 开启任务」的全部逻辑（任务状态 / 闸门 / 模板解析 / 建单 / 执行记录）都在这里，
   // 与「数据页」（pages/workStream）共用同一份实现
   import { useTaskStarter } from '@/composables/useTaskStarter'
+  import pb from '@/pocketbase'
   import { useAppStore } from '@/stores/app'
   import { useUserStore } from '@/stores/user'
   // 与服务端**同一个**唯一键实现，用来预告「这份文件入库后是多少行」
-  import { makeSyncKey } from '@/utils/biRowFields'
+  import { BI_ROW_FIELD_BY_KEY, BI_ROW_FIELDS, makeSyncKey } from '@/utils/biRowFields'
+  import { ELIMINATE_TEAMS_KEY } from '@/utils/eliminateTeams'
   import { errorMessage } from '@/utils/errorMessage'
   // Excel 解析放在独立模块里（纯函数，能被 tsx 直接跑单测），页面只负责接线
   import { type ParsedExcelSheet, parseExcelSheet } from '@/utils/excelTable'
@@ -939,6 +1015,79 @@
     }
   }
 
+  /* ==================== 字段保护清单（bi_protect_fields） ==================== */
+
+  /**
+   * 保护清单 UI：直接经 PB client CRUD `bi_protect_fields` 集合。
+   *
+   * 为什么不走 app server：清单的写规则是「superAdmin || approval」（见迁移 1797500000），
+   * 登录用户自己带着 token，PB 规则直接放行/拒绝 —— 没必要再绕一层；
+   * 读规则是"登录用户"，同页其它查询也是这么读的。
+   * 生效口径在**服务端同步侧**（server/biSync.ts 的 loadProtectedKeys）：
+   * 这里只是改配置，改完下一次同步 / 上传即生效，无需刷新。
+   */
+  const protectDialog = ref(false)
+  const protectLoading = ref(false)
+  const protectError = ref('')
+  const protectSearch = ref('')
+  /** 库里当前受保护的中文列名 */
+  const protectedKeys = ref<Set<string>>(new Set())
+
+  const filteredProtectFields = computed(() => {
+    const kw = (protectSearch.value ?? '').trim()
+    if (!kw) {
+      return BI_ROW_FIELDS
+    }
+    return BI_ROW_FIELDS.filter(f => f.key.includes(kw) || f.field.includes(kw))
+  })
+
+  async function openProtectDialog () {
+    protectDialog.value = true
+    protectError.value = ''
+    protectLoading.value = true
+    try {
+      const recs = await pb.collection('bi_protect_fields').getFullList<{ field_key?: string }>({
+        fields: 'id,field_key',
+        requestKey: 'biProtectFieldsList',
+        sort: 'field_key',
+      })
+      protectedKeys.value = new Set(recs.map(r => String(r.field_key ?? '')))
+    } catch (error) {
+      // 集合还没建（迁移未执行）也会走到这里：PB 对未知集合直接 404
+      protectError.value = '读取保护清单失败（若刚加的集合请重启 PocketBase 执行迁移）: ' + errorMessage(error)
+    } finally {
+      protectLoading.value = false
+    }
+  }
+
+  /** 勾上 = 建一条保护记录；取消 = 删掉那条。失败把错误摆在对话框底部，勾选状态回落。 */
+  async function toggleProtect (key: string, on: boolean) {
+    protectError.value = ''
+    try {
+      if (on) {
+        if (protectedKeys.value.has(key)) {
+          return
+        }
+        await pb.collection('bi_protect_fields').create({
+          field_key: key,
+          field: BI_ROW_FIELD_BY_KEY[key]?.field ?? '',
+          note: '',
+        })
+        protectedKeys.value = new Set([...protectedKeys.value, key])
+      } else {
+        const rec = await pb.collection('bi_protect_fields').getFirstListItem<{ id: string }>(
+          pb.filter('field_key = {:k}', { k: key }),
+        )
+        await pb.collection('bi_protect_fields').delete(rec.id)
+        const next = new Set(protectedKeys.value)
+        next.delete(key)
+        protectedKeys.value = next
+      }
+    } catch (error) {
+      protectError.value = '保存失败（写权限仅限超级管理员 / 审批角色）: ' + errorMessage(error)
+    }
+  }
+
   /* ==================== 清空数据（仅超级管理员） ==================== */
 
   /**
@@ -1026,6 +1175,8 @@
       // 处理情况不在字段清单里（人工列，见 utils/handleStatus），但它显示在右侧固定列上，
       // 导出必须跟着出去 —— 否则"筛了淘汰再导"，导出的文件里看不出哪些是淘汰。
       { key: HANDLE_STATUS_KEY, title: HANDLE_STATUS_KEY, width: 96 },
+      // 淘汰团队同样不在字段清单里（审批自动追加，见 utils/eliminateTeams），跟着导出
+      { key: ELIMINATE_TEAMS_KEY, title: ELIMINATE_TEAMS_KEY, width: 120 },
     ]
   }
 
@@ -1155,6 +1306,16 @@
       fixed: 'end' as const,
       width: 96,
       minWidth: 96,
+    },
+    // 淘汰团队：审批「不接收」自动追加的流程维护列，与处理情况并排钉在右侧
+    {
+      title: ELIMINATE_TEAMS_KEY,
+      key: ELIMINATE_TEAMS_KEY,
+      sortable: true,
+      align: 'center' as const,
+      fixed: 'end' as const,
+      width: 120,
+      minWidth: 120,
     },
     // 任务状态：永远排在最后、固定在右侧。
     {
@@ -1469,6 +1630,7 @@
       if (res.pruned) parts.push(`删除旧数据 ${res.pruned} 行`)
       if (res.missingKey) parts.push(`跳过 ${res.missingKey} 行（无 SKU）`)
       if (res.conflictRows) parts.push(`同键冲突丢弃 ${res.conflictRows} 行`)
+      if (res.skippedInApproval) parts.push(`审批保护 ${res.skippedInApproval} 行（审批中/已通过，未覆盖）`)
       const failed = res.failures.length
       const detailCount = res.conflicts.length + res.unmappedColumns.length + failed
       const failedTail = detailCount ? `；${detailCount} 项需处理（见「下载失败清单」）` : ''
@@ -1590,6 +1752,36 @@
   background: color-mix(in srgb, var(--ig-surface) 55%, transparent);
   border: 1px dashed var(--ig-line);
   border-radius: var(--ig-radius-lg);
+}
+
+/* 字段保护清单：70 列两列铺开、可滚动（v-dialog scrollable 让卡体自己滚） */
+.protect-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px 16px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.protect-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  font-size: 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.protect-row:hover {
+  background: color-mix(in srgb, var(--ig-surface) 70%, var(--ig-line));
+}
+
+.protect-row input {
+  accent-color: rgb(var(--v-theme-primary));
+  flex: none;
 }
 
 /* 表格：ig 表面。height="100%" 在 flex 列里吃剩余高度，内滚 */

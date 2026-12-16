@@ -1,5 +1,5 @@
 <template>
-  <v-sheet class="mt-3 mb-8">
+  <v-sheet class="mt-3 mb-3">
     <div class="d-flex justify-space-between mb-2">
       <div />
 
@@ -81,6 +81,11 @@
             当前显示 {{ fields.length }} 列
           </v-chip>
 
+          <span
+            v-if="deptHidden.size > 0"
+            class="text-[12px] text-medium-emphasis"
+          >另有 {{ deptHidden.size }} 个字段由「数据字段显示」（部门规则）隐藏</span>
+
           <v-spacer />
           <v-btn size="small" variant="text" @click="resetColumnSettings">恢复默认</v-btn>
         </v-card-title>
@@ -97,7 +102,7 @@
 
           <!-- 拖动排序用原生 HTML5 拖拽（与「数据」页的列设置同一套做法，项目没装 sortablejs，不引新依赖） -->
           <div
-            v-for="(item, index) in orderedFields"
+            v-for="(item, index) in panelFields"
             :key="item.key"
             class="col-item"
             :class="{ 'col-item--drag': dragIndex === index, 'col-item--over': overIndex === index }"
@@ -168,6 +173,7 @@
 </template>
 <script lang="ts" setup>
   import HoverImage from '@/components/HoverImage.vue'
+  import { useFieldVisibilityStore } from '@/stores/fieldVisibility'
   import { useUserStore } from '@/stores/user'
   import { toProductView } from '@/utils/biRowFields'
   import { formatNumber } from '@/utils/number'
@@ -241,6 +247,15 @@
   const userStore = useUserStore()
   const settingsOpen = ref(false)
 
+  /**
+   * 部门级「数据字段显示」（规则设置 → 数据字段显示）关掉的字段（含继承）：
+   * 管理员没勾的字段这里一律不显示，**个人字段设置开不回来** ——
+   * 与两张 BI 表格（useDataTableLayout）、产品卡（ProductInfoCard）同一份规则。
+   */
+  const fieldVisibility = useFieldVisibilityStore()
+  void fieldVisibility.ensure()
+  const deptHidden = computed(() => fieldVisibility.hiddenForUser)
+
   const colVisible = ref<Record<string, boolean>>({})
   const colHighlight = ref<Record<string, boolean>>({})
   /** 面板拖出来的顺序（字段 key 数组）。空数组 = 没重排过，走字段清单的默认顺序 */
@@ -268,8 +283,12 @@
     return out
   })
 
-  /** 默认显示；偏好里只存被**关掉**的（见 persistPreferences） */
+  /** 设置面板列出的字段：再滤掉部门规则关掉的（个人设置开不回来，不进面板 —— 与表格列设置同一口径） */
+  const panelFields = computed(() => orderedFields.value.filter(f => !deptHidden.value.has(f.key)))
+
+  /** 默认显示；偏好里只存被**关掉**的（见 persistPreferences）；部门规则关掉的优先级最高 */
   function isVisible (key: string): boolean {
+    if (deptHidden.value.has(key)) return false
     return colVisible.value[key] ?? true
   }
 
@@ -405,10 +424,21 @@
     const from = dragIndex.value
     onDragEnd()
     if (from < 0 || from === index) return
-    const next = orderedFields.value.map(f => f.key)
-    const [moved] = next.splice(from, 1)
-    next.splice(index, 0, moved)
-    colOrder.value = next
+    /*
+     * 面板下标只对应「面板字段」（部门规则可能藏掉中间若干列），落库存的是全量顺序 ——
+     * 先按字段 key 换算出全量里的位置再 splice，直接拿面板下标动全量数组会错位。
+     */
+    const panel = panelFields.value
+    const fromKey = panel[from]?.key
+    const toKey = panel[index]?.key
+    if (!fromKey || !toKey || fromKey === toKey) return
+    const order = orderedFields.value.map(f => f.key)
+    const fromFull = order.indexOf(fromKey)
+    const toFull = order.indexOf(toKey)
+    if (fromFull === -1 || toFull === -1) return
+    const [moved] = order.splice(fromFull, 1)
+    order.splice(toFull, 0, moved)
+    colOrder.value = order
     scheduleSave()
   }
 

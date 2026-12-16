@@ -728,6 +728,9 @@
     @deleted="onOrdersCleared"
     @error="onDeleteFailed"
   />
+
+  <!-- 「数据修改」写库确认框（requireConfirm 卡片在提交时拉起，见 useNodeSubmit） -->
+  <DataUpdateConfirmDialog ref="duConfirm" />
 </template>
 
 <script setup lang="ts">
@@ -745,6 +748,8 @@
   } from '@/api/api'
   // 与「我的审批单」右栏**共用同一个组件**：头部 / 单据信息 / 时间线 / 办理栏都在里面
   import ApprovalDetailView from '@/components/approval/ApprovalDetailView.vue'
+  // 「数据修改」写库确认框：requireConfirm 卡片在提交时二次确认（见 useNodeSubmit 的 onDataUpdateConfirm）
+  import DataUpdateConfirmDialog from '@/components/approval/DataUpdateConfirmDialog.vue'
   // 订单号旁的「内部 / 外部流转」标识（可见范围与判定口径见组件与 utils/approvalRuntime）
   import FlowScopeChip from '@/components/approval/FlowScopeChip.vue'
   import ApprovalFilterBar from '@/components/ApprovalFilterBar.vue'
@@ -1525,9 +1530,12 @@
     appStore.notify(`已清空 ${summary.deletedOrders} 张${label}${files}`, 'success')
   }
 
+  /** 「数据修改」写库确认框实例（requireConfirm 卡片提交时由 useNodeSubmit 拉起） */
+  const duConfirm = ref<InstanceType<typeof DataUpdateConfirmDialog> | null>(null)
   const { submitNode } = useNodeSubmit({
     order: selectedOrder,
     onMessage: (text, color) => appStore.notify(text, color),
+    onDataUpdateConfirm: info => duConfirm.value?.ask(info) ?? Promise.resolve(true),
     onUpdated: updated => {
       // 抽屉的时间线由 selectedOrder 派生、而它来自 orders ——
       // 必须更新**列表里那条**（applyUpdated 就是干这件事）；只改 selectedNode 的话时间线不会动。

@@ -120,6 +120,85 @@
     -->
     <PageHeader class="my-3" description="按角色勾选可访问的页面；保存后守卫与侧边栏菜单立即同口径生效" icon="mdi-shield-check-outline" title="权限设置" />
 
+    <!--
+      审批人权限（自动对齐人员配置，**只读展示、不在此勾选**）：
+        · 审批人员 —— 人员配置的「团队审批人」（含覆盖值）：有审批权限，但只能审批流到自己手上的单子；
+        · 部门审批人 —— 人员配置的「部门审批人」（含覆盖值）：可审批属于自己部门内的全部审批单。
+      名单由 utils/organazation 的 approverRosterOf 汇总（覆盖值灌入后 loadApprovers 会重取），
+      维护入口就是下方「人员配置」区块 —— 这里勾选不了，改名单去那边换人。
+    -->
+    <div class="approver-cards d-flex flex-wrap ga-4 my-3">
+      <v-sheet class="card-border pa-4 approver-card">
+        <div class="d-flex align-center ga-2 pb-2">
+          <v-icon icon="mdi-account-check-outline" size="18" />
+          <span class="text-subtitle-2 font-weight-medium">审批人员</span>
+
+          <v-chip color="info" label size="x-small" variant="tonal">
+            {{ approverRoster.filter(r => r.teams.length > 0).length }} 人
+          </v-chip>
+        </div>
+
+        <p class="text-[12px] text-medium-emphasis pb-2">
+          有审批权限，但只能审批<strong>流到自己手上</strong>的审批单。名单自动取人员配置的「团队审批人」（含更换过的覆盖值），无需在此勾选。
+        </p>
+
+        <div class="d-flex flex-wrap ga-1">
+          <v-chip
+            v-for="r in approverRoster.filter(r => r.teams.length > 0)"
+            :key="`team-${r.name}`"
+            label
+            size="small"
+            variant="tonal"
+          >
+            {{ r.name }}
+            <span class="text-[10px] text-medium-emphasis">&nbsp;（{{ r.teams.join('、') }}）</span>
+          </v-chip>
+
+          <span
+            v-if="!approverRoster.some(r => r.teams.length > 0)"
+            class="text-[12px] text-medium-emphasis"
+          >
+            还没有团队审批人 —— 到下方「人员配置」维护
+          </span>
+        </div>
+      </v-sheet>
+
+      <v-sheet class="card-border pa-4 approver-card">
+        <div class="d-flex align-center ga-2 pb-2">
+          <v-icon icon="mdi-office-building-outline" size="18" />
+          <span class="text-subtitle-2 font-weight-medium">部门审批人</span>
+
+          <v-chip color="info" label size="x-small" variant="tonal">
+            {{ approverRoster.filter(r => r.depts.length > 0).length }} 人
+          </v-chip>
+        </div>
+
+        <p class="text-[12px] text-medium-emphasis pb-2">
+          可审批<strong>属于自己部门内</strong>的全部审批单（含该部门下所有团队）。名单自动取人员配置的「部门审批人」（含更换过的覆盖值），无需在此勾选。
+        </p>
+
+        <div class="d-flex flex-wrap ga-1">
+          <v-chip
+            v-for="r in approverRoster.filter(r => r.depts.length > 0)"
+            :key="`dept-${r.name}`"
+            label
+            size="small"
+            variant="tonal"
+          >
+            {{ r.name }}
+            <span class="text-[10px] text-medium-emphasis">&nbsp;（{{ r.depts.join('、') }}）</span>
+          </v-chip>
+
+          <span
+            v-if="!approverRoster.some(r => r.depts.length > 0)"
+            class="text-[12px] text-medium-emphasis"
+          >
+            还没有部门审批人 —— 到下方「人员配置」维护
+          </span>
+        </div>
+      </v-sheet>
+    </div>
+
     <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
       <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
         <v-select
@@ -450,7 +529,7 @@
 
     <PageHeader
       class="my-3"
-      description="按部门控制「任务 / 数据管理」表格里显示哪些产品字段；默认全部可见，子部门未单独设置时继承上级"
+      description="按部门控制「任务 / 数据管理」表格里显示哪些产品字段；默认全部可见，子部门未单独设置时继承上级；部门可多选，保存即批量应用"
       icon="mdi-table-eye"
       title="数据字段显示"
     />
@@ -458,16 +537,19 @@
     <v-sheet class="overflow-hidden card-border px-4 pt-4 pb-2">
       <div class="d-flex align-center flex-wrap ga-4 pr-5 pl-2 pt-1 pb-3">
         <v-autocomplete
-          v-model="fieldVisDeptPath"
+          v-model="fieldVisDeptPaths"
+          chips
           class="filter-input"
           clearable
+          closable-chips
           density="compact"
           hide-details
           item-title="label"
           item-value="path"
           :items="fieldVisDeptOptions"
-          label="选择部门"
+          label="选择部门（可多选）"
           :loading="fieldVisLoading"
+          multiple
           prepend-inner-icon="mdi-account-group-outline"
           style="max-width: 420px"
           variant="outlined"
@@ -492,7 +574,7 @@
 
         <v-btn
           color="primary"
-          :disabled="!fieldVisDeptPath || !fieldVisDirty"
+          :disabled="fieldVisDeptPaths.length === 0 || !fieldVisDirty"
           :loading="fieldVisSaving"
           size="small"
           variant="flat"
@@ -502,8 +584,8 @@
 
       <v-divider />
 
-      <div v-if="!fieldVisDeptPath" class="pa-8 text-center text-[13px] text-medium-emphasis">
-        选择一个部门后，勾选该部门可见的数据字段（不勾选 = 隐藏；默认全部可见）
+      <div v-if="fieldVisDeptPaths.length === 0" class="pa-8 text-center text-[13px] text-medium-emphasis">
+        选择一个或多个部门后，勾选可见的数据字段（不勾选 = 隐藏；默认全部可见）；多选保存即对所选部门批量应用同一套配置
       </div>
 
       <div v-else class="py-3">
@@ -523,6 +605,10 @@
 
           <span v-if="fieldVisInheritedFrom" class="text-[12px] text-medium-emphasis">
             本部门尚未单独设置，当前勾选状态来自上级「{{ fieldVisInheritedFrom }}」；保存后仅对本部门生效
+          </span>
+
+          <span v-else-if="fieldVisDeptPaths.length > 1" class="text-[12px] text-medium-emphasis">
+            已选 {{ fieldVisDeptPaths.length }} 个部门，保存将对所选部门写入相同的勾选状态
           </span>
 
           <span v-else class="text-[12px] text-medium-emphasis">
@@ -1266,7 +1352,7 @@
     mergeGroupApprovers,
   } from '@/utils/groupApprovers'
   // 覆盖值灌进动态审批人的取人状态（teamManagerOf / parentManagerOf 先查覆盖值）
-  import { applyApproverOverrides } from '@/utils/organazation'
+  import { applyApproverOverrides, approverRosterOf } from '@/utils/organazation'
   /*
    * 人员配置的落库口：数据只有一份 data/people.json（见 types/people 的文件头）。
    * addPersonRow 会经 app server 写文件、并把写完的整份清单换进内存表 ——
@@ -1368,6 +1454,24 @@
       ],
     },
     {
+      key: 'approver' as AppRole,
+      title: ROLE_LABELS.approver,
+      permission: [
+        { key: 'handleApproval', title: '办理名下审批单' },
+        { key: 'viewApproval', title: '查看审批单' },
+        { key: 'searchApproval', title: '搜索审批单' },
+      ],
+    },
+    {
+      key: 'deptApprover' as AppRole,
+      title: ROLE_LABELS.deptApprover,
+      permission: [
+        { key: 'handleDeptApproval', title: '办理部门审批单' },
+        { key: 'viewApproval', title: '查看审批单' },
+        { key: 'searchApproval', title: '搜索审批单' },
+      ],
+    },
+    {
       key: 'normal' as AppRole,
       title: ROLE_LABELS.normal,
       permission: [
@@ -1392,8 +1496,8 @@
    *     保存后 reload，守卫/菜单/页面判定立即同口径生效。
    */
 
-  /** 三档角色按原有顺序展示（superAdmin → approval → normal） */
-  const APP_ROLES: AppRole[] = ['superAdmin', 'approval', 'normal']
+  /** 五档角色按原有顺序展示（superAdmin → approval → approver → deptApprover → normal） */
+  const APP_ROLES: AppRole[] = ['superAdmin', 'approval', 'approver', 'deptApprover', 'normal']
 
   const routeAccess = useRouteAccessStore()
 
@@ -1781,6 +1885,9 @@
    * 覆盖值读取失败时按"没有任何覆盖"处理（见 getGroupApproverOverrides / getDeptApproverOverrides），
    * 于是 PB 还没应用迁移时也能看到默认值，不至于整页白屏。
    */
+  /** 审批人名单（「审批人员」「部门审批人」两张展示卡的数据源）：覆盖值灌入后要重取（覆盖 Map 无响应性） */
+  const approverRoster = ref(approverRosterOf())
+
   async function loadApprovers () {
     approverLoading.value = true
     try {
@@ -1796,6 +1903,8 @@
       // 数据已在手，顺手灌进动态审批人的取人状态（organazation 的覆盖表）——
       // 这样本页换人后建单立刻按新人解析，不必等用户刷新页面走启动时的 hydrate
       applyApproverOverrides(teamOverrides, deptOverrides)
+      // 名单卡也跟着重取：approverRosterOf 读的覆盖 Map 没有响应性（见它的说明）
+      approverRoster.value = approverRosterOf()
     } finally {
       approverLoading.value = false
     }
@@ -2282,15 +2391,16 @@
   interface FieldGroupView { name: string, fields: ProductField[], shown: ProductField[], visible: number }
 
   const fieldVisDeptOptions = ref<DeptOption[]>([])
-  const fieldVisDeptPath = ref('')
+  /** 选中的部门路径（多选：保存时对所选部门批量写入同一套勾选状态） */
+  const fieldVisDeptPaths = ref<string[]>([])
+  /** 单选语义下的「当前部门」（取第一个；继承提示 / 恢复默认按钮等单部门逻辑用它） */
+  const fieldVisDeptPath = computed(() => fieldVisDeptPaths.value[0] ?? '')
   const fieldVisLoading = ref(false)
   const fieldVisSaving = ref(false)
   const fieldVisSearch = ref('')
   /** 草稿里隐藏的字段（界面上勾选 = 可见，所以这里是"没勾的"那批） */
   const fieldVisDraftHidden = ref<Set<string>>(new Set())
-  /** 进入该部门时的草稿快照（判断有没有改过；数组即可，比较时按集合语义） */
-  const fieldVisBaseline = ref<string[]>([])
-  /** 本部门没有自己的规则、当前显示的是继承来的配置时，记下上级路径 */
+  /** 本部门没有自己的规则、当前显示的是继承来的配置时，记下上级路径（仅单选时给出） */
   const fieldVisInheritedFrom = ref('')
 
   const fieldByKey = new Map(PRODUCT_FIELDS.map(f => [f.key, f]))
@@ -2328,17 +2438,40 @@
 
   const fieldVisVisibleCount = computed(() => PRODUCT_FIELDS.length - fieldVisDraftHidden.value.size)
 
-  /** 草稿是否改过（按"隐藏集合"比较，与勾选顺序无关） */
-  const fieldVisDirty = computed(() => {
-    const baseline = fieldVisBaseline.value
-    if (baseline.length !== fieldVisDraftHidden.value.size) {
-      return true
+  /** 部门当前「实际生效」的隐藏字段集合：自己的规则优先，否则继承最近上级；都没有 = 全部可见 */
+  function effectiveFieldVisOf (deptPath: string): string[] {
+    const path = normalizeDeptPath(deptPath)
+    if (!path) {
+      return []
     }
-    return baseline.some(key => !fieldVisDraftHidden.value.has(key))
+    const own = ownFieldVisRule(path)
+    if (own) {
+      return normalizeHiddenFields(own.hidden_fields)
+    }
+    const resolved = resolveFieldVisibility(fieldVisibility.rules, { department_path: path })
+    return resolved ? normalizeHiddenFields(resolved.rule.hidden_fields) : []
+  }
+
+  /**
+   * 草稿是否改过（按"隐藏集合"比较，与勾选顺序无关）。
+   * 多选时与「任一选中部门」的当前生效配置比较：哪怕草稿与第一个部门一致，
+   * 只要和某个所选部门不同就允许保存（支持不改勾选、直接把配置复制到其它部门）。
+   */
+  const fieldVisDirty = computed(() => {
+    const draft = fieldVisDraftHidden.value
+    return fieldVisDeptPaths.value.some(rawPath => {
+      const effective = effectiveFieldVisOf(rawPath)
+      if (effective.length !== draft.size) {
+        return true
+      }
+      return effective.some(key => !draft.has(key))
+    })
   })
 
-  /** 本部门有没有自己的规则（false 时「恢复默认」没有意义） */
-  const fieldVisHasOwnRule = computed(() => ownFieldVisRule(fieldVisDeptPath.value) !== null)
+  /** 唯一选中部门有没有自己的规则（false 时「恢复默认」没有意义；多选时该按钮不出现） */
+  const fieldVisHasOwnRule = computed(() =>
+    fieldVisDeptPaths.value.length === 1 && ownFieldVisRule(fieldVisDeptPath.value) !== null,
+  )
 
   /** 本部门自己的规则（不含继承） */
   function ownFieldVisRule (deptPath: string) {
@@ -2350,29 +2483,33 @@
   }
 
   /**
-   * 切部门 / 保存后：把草稿重置成该部门的"实际生效值"。
+   * 切部门 / 保存后：把草稿重置成「第一个选中部门」的实际生效值。
    * 本部门没配过时展示继承到的配置（管理员看到的就是成员实际看到的），保存才会落成本部门的规则。
+   * 多选时同样取第一个部门的配置作起点，保存再对全部所选部门写入同一套勾选状态。
    */
-  function applyFieldVisDraft () {
+  function applyFieldVisDraft (next?: unknown) {
+    // v-model 之外再接一层 @update:model-value：清空（null）/ 单值都归一成字符串数组
+    if (next !== undefined) {
+      const list = Array.isArray(next) ? next : (next == null ? [] : [next])
+      fieldVisDeptPaths.value = list.map(String)
+    }
+
     const path = normalizeDeptPath(fieldVisDeptPath.value)
+    fieldVisInheritedFrom.value = ''
     if (!path) {
       fieldVisDraftHidden.value = new Set()
-      fieldVisBaseline.value = []
-      fieldVisInheritedFrom.value = ''
       return
     }
 
-    const own = ownFieldVisRule(path)
-    const resolved = resolveFieldVisibility(fieldVisibility.rules, { department_path: path })
-    const effective = own
-      ? normalizeHiddenFields(own.hidden_fields)
-      : (resolved
-        ? normalizeHiddenFields(resolved.rule.hidden_fields)
-        : [])
-
+    const effective = effectiveFieldVisOf(path)
     fieldVisDraftHidden.value = new Set(effective)
-    fieldVisBaseline.value = [...effective]
-    fieldVisInheritedFrom.value = !own && resolved?.inherited ? resolved.rule.dept_path : ''
+
+    // 继承提示只对单选部门给出：多选时各部门继承来源可能不同，用顶部的批量提示替代
+    if (fieldVisDeptPaths.value.length === 1) {
+      const own = ownFieldVisRule(path)
+      const resolved = resolveFieldVisibility(fieldVisibility.rules, { department_path: path })
+      fieldVisInheritedFrom.value = !own && resolved?.inherited ? resolved.rule.dept_path : ''
+    }
   }
 
   /** 撤销本次改动（回到进入该部门时的状态） */
@@ -2412,9 +2549,11 @@
   }
 
   async function saveFieldVis () {
-    const path = normalizeDeptPath(fieldVisDeptPath.value)
-    const option = fieldVisDeptOptions.value.find(o => o.path === path)
-    if (!path || !option) {
+    // 多选 = 批量：对每个选中部门写入同一套勾选状态（一部门一行，逐个 save）
+    const options = fieldVisDeptPaths.value
+      .map(raw => fieldVisDeptOptions.value.find(o => o.path === normalizeDeptPath(raw)))
+      .filter((o): o is DeptOption => !!o)
+    if (options.length === 0) {
       return
     }
 
@@ -2427,17 +2566,20 @@
 
     fieldVisSaving.value = true
     try {
-      await fieldVisibility.save({
-        dept_id: option.id,
-        dept: option.name,
-        dept_path: path,
-        hidden_fields: hidden,
-      })
+      for (const option of options) {
+        await fieldVisibility.save({
+          dept_id: option.id,
+          dept: option.name,
+          dept_path: option.path,
+          hidden_fields: hidden,
+        })
+      }
       applyFieldVisDraft()
+      const names = options.map(o => o.name).join('、')
       appStore.notify(
         hidden.length > 0
-          ? `已保存「${option.name}」的字段显示（隐藏 ${hidden.length} 个字段）`
-          : `「${option.name}」已设为全部字段可见`,
+          ? `已保存 ${options.length} 个部门的字段显示（隐藏 ${hidden.length} 个字段）：${names}`
+          : `${options.length} 个部门已设为全部字段可见：${names}`,
         'success',
       )
     } catch (error) {
@@ -2505,8 +2647,8 @@
 
       // 预选登录人所在部门（树里能对上才选）
       const mine = normalizeDeptPath(userStore.user?.department_path)
-      if (!fieldVisDeptPath.value && mine && fieldVisDeptOptions.value.some(o => o.path === mine)) {
-        fieldVisDeptPath.value = mine
+      if (fieldVisDeptPaths.value.length === 0 && mine && fieldVisDeptOptions.value.some(o => o.path === mine)) {
+        fieldVisDeptPaths.value = [mine]
       }
     } finally {
       fieldVisLoading.value = false
@@ -3107,5 +3249,11 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   column-gap: 8px;
+}
+
+/* ===== 审批人权限展示卡（自动对齐人员配置，只读）：窄屏单列、并排时等宽 ===== */
+.approver-card {
+  flex: 1 1 340px;
+  min-width: min(100%, 300px);
 }
 </style>

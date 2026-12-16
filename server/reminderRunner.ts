@@ -46,7 +46,15 @@ export async function runReminderBatch (dryRun: boolean, now?: Date, trigger: Re
   try {
     const rules = await readPushRules()
     const report = await runReminders(
-      { pbUrl: config.pbUrl, sendText: sendFeishuText, admins: orgAdmins, rules, log: console.log },
+      {
+        pbUrl: config.pbUrl,
+        sendText: sendFeishuText,
+        admins: orgAdmins,
+        rules,
+        // 深链前缀：超时提醒消息末尾的「👉 点击去处理」靠它（没配就不带链接）
+        baseUrl: config.publicBaseUrl,
+        log: console.log,
+      },
       { dryRun, ...(now ? { now } : {}) },
     )
     recordReminderRun({ at, trigger, dryRun, ms: Date.now() - startedAt, report })

@@ -13,7 +13,6 @@
           <span class="brand-name text-[14px] font-bold cursor-pointer" @click="routerGo('/')">🆈🅰🅽🆇🆄🅽</span>
 
           <div
-            v-if="canOpenPbAdmin"
             class="brand-name font-bold cursor-pointer"
             title="打开 PocketBase 后台（Collection）"
             @click="openPbAdmin"
@@ -64,8 +63,20 @@
         </div>
       </v-system-bar>
 
-      <v-navigation-drawer v-show="!isEditorFullscreen" v-model="drawer" class="!fixed top-24 ig-drawer" width="240">
-        <v-sheet class="pa-4">
+      <!--
+        收起 = rail 模式（56px 只留图标），不再整条消失（需求 2026-12-16）：
+        drawerSet=true 展开（240px）；false 收起 —— 导航项只剩 prepend 图标，
+        头像区 / 分组标题 / 角标偏移 / 底部块都按 drawerSet 分状态渲染（见下面各处）。
+      -->
+      <v-navigation-drawer
+        v-show="!isEditorFullscreen"
+        v-model="drawer"
+        class="!fixed top-24 ig-drawer"
+        :rail="!drawerSet"
+        rail-width="56"
+        width="240"
+      >
+        <v-sheet class="pa-4" :class="{ 'rail-head': !drawerSet }">
           <div class="relative">
             <!-- v-menu 必须由 #activator 提供锚点元素，否则 location / offset 全部失效，菜单会飘在默认位置。
                  这里把 v-avatar 作为锚点，菜单就会定位在头像正下方。 -->
@@ -79,8 +90,9 @@
             >
               <template #activator="{ props }">
                 <!-- 菜单锚点必须是真实元素（见上面的说明），所以这里把头像本身当锚点。
-                     v-bind="props" 照旧：菜单的定位/键盘交互都靠它。 -->
-                <UserAvatar class="mb-2" interactive :size="50" v-bind="props" />
+                     v-bind="props" 照旧：菜单的定位/键盘交互都靠它。
+                     收起态头像缩小居中（50px 在 56px 栏里放不下） -->
+                <UserAvatar class="mb-2" interactive :size="drawerSet ? 50 : 34" v-bind="props" />
               </template>
 
               <v-card min-width="200">
@@ -130,12 +142,14 @@
               </v-card>
             </v-menu>
 
-            <div class="absolute top-8 left-8  p-0.3 d-flex justify-center items-center rounded-full w-[20px]">
+            <!-- 品牌 logo 角标：贴着展开态头像右上角定位，收起态没有意义，隐藏 -->
+            <div v-show="drawerSet" class="absolute top-8 left-8  p-0.3 d-flex justify-center items-center rounded-full w-[20px]">
               <v-img height="15" :src="logo" />
             </div>
           </div>
 
-          <div class="text-[14px] ml-2 d-flex flex-column">
+          <!-- 姓名 / 邮箱：收起态（rail 只留图标）没有空间，隐藏 -->
+          <div v-if="drawerSet" class="text-[14px] ml-2 d-flex flex-column">
             <div v-if="userStore.isLoggedIn">
               <span class="text-[12px] font-bold">{{ userStore.displayName }}</span>
               <span class="text-medium-emphasis text-[12px]">{{ userStore.user?.email }}</span>
@@ -147,7 +161,8 @@
 
         <v-list nav>
           <template v-for="group in links" :key="group.title">
-            <v-list-subheader>{{ group.title }}</v-list-subheader>
+            <!-- 分组标题：收起态（rail）没有文字空间，隐藏（分组在图标栏里不表达） -->
+            <v-list-subheader v-show="drawerSet">{{ group.title }}</v-list-subheader>
 
             <v-list-item
               v-for="item in group.items"
@@ -158,17 +173,22 @@
               :to="item.to"
             >
               <template #prepend>
-                <v-icon :icon="item.icon" size="20" />
-
+                <!--
+                  角标：v-badge 直接包住图标（默认插槽内容 = 锚点本体），红点钉在图标右上角。
+                  旧写法是"零尺寸锚点悬在图标后面 + offset-x/y 手调"——收起态（56px rail）里
+                  红点从图标右缘一直铺到栏外被裁掉一半（见需求截图），两态各配一份偏移也救不回来；
+                  锚点换成图标本身后，展开/收起两态都不再依赖手调偏移，任何栏宽红点都出不了栏。
+                -->
                 <v-badge
                   v-if="item.to === '/mine' && pending.count > 0"
                   bordered
                   color="error"
                   :content="pending.count > 99 ? '99+' : String(pending.count)"
                   location="top right"
-                  :offset-x="-100"
-                  :offset-y="-10"
-                />
+                >
+                  <v-icon :icon="item.icon" size="20" />
+                </v-badge>
+
                 <!-- 责任审批：轮到我办 / 可代批的独立审批环数。判定埋在 chain JSON 里没法 COUNT，
                      登录时算一次 + 责任审批页 load 后回写（见 stores/pending.refreshSj） -->
                 <v-badge
@@ -177,9 +197,11 @@
                   color="error"
                   :content="pending.sjCount > 99 ? '99+' : String(pending.sjCount)"
                   location="top right"
-                  :offset-x="-100"
-                  :offset-y="-10"
-                />
+                >
+                  <v-icon :icon="item.icon" size="20" />
+                </v-badge>
+
+                <v-icon v-else :icon="item.icon" size="20" />
               </template>
 
               <v-list-item-title class="text-[12px]">{{ item.text }}</v-list-item-title>
@@ -188,7 +210,67 @@
         </v-list>
 
         <template #append>
-          <div class="pa-2">
+          <!-- 底部块（测试视角 / 版权 footer）：收起态（rail 只留图标）没有空间，整块隐藏 -->
+          <div v-if="drawerSet" class="pa-2">
+            <!-- 测试视角（左下角）：真实超管可见的入口；模拟中变成状态条，随时可退出 -->
+            <div v-if="simulation.active" class="sim-box mb-2" data-test="simulation-banner">
+              <div class="d-flex align-center ga-1 text-[12px] font-bold">
+                <v-icon color="warning" size="14">mdi-flask-outline</v-icon>
+                测试视角
+              </div>
+
+              <div class="text-[12px] mt-1">
+                正在以 <b>{{ simulation.person?.name || simulation.person?.email || '未知成员' }}</b> 浏览
+              </div>
+
+              <div class="text-[11px] text-medium-emphasis">
+                {{ simulation.person?.department || '未分组' }} · {{ ROLE_LABELS[userStore.appRole] }}
+              </div>
+
+              <!-- 临时角色（角色切换）：会话级，只改本次模拟的档位口径，不改成员真实角色，退出模拟即失效 -->
+              <div class="d-flex align-center flex-wrap ga-1 mt-1">
+                <span class="text-[11px] text-medium-emphasis">临时角色</span>
+
+                <v-chip
+                  v-for="(label, r) in ROLE_LABELS"
+                  :key="r"
+                  :color="simulation.role === r ? 'warning' : undefined"
+                  label
+                  size="x-small"
+                  :variant="simulation.role === r ? 'tonal' : 'outlined'"
+                  @click="switchSimRole(r)"
+                >
+                  {{ label }}
+                </v-chip>
+              </div>
+
+              <v-btn
+                block
+                class="mt-2"
+                color="warning"
+                data-test="simulation-exit"
+                size="x-small"
+                variant="tonal"
+                @click="exitSimulation"
+              >
+                退出测试视角
+              </v-btn>
+            </div>
+
+            <v-btn
+              v-else-if="canEnterSimulation"
+              block
+              class="mb-2"
+              color="primary"
+              data-test="simulation-entry"
+              prepend-icon="mdi-account-switch-outline"
+              size="small"
+              variant="tonal"
+              @click="openSimulationDialog"
+            >
+              测试视角
+            </v-btn>
+
             <v-footer class="d-flex flex-column ig-foot" rounded="lg">
               <div class="d-flex ga-2 ms-auto w-100 justify-center">
                 <v-btn
@@ -245,11 +327,106 @@
         </v-card-actions>
       </v-card>
     </v-dialog>
+    <!-- 测试视角选人：列通讯录人员的角色与部门（数据来自 /api/users/roles，仅真实超管可拉） -->
+    <v-dialog v-model="simDialog" max-width="560" scrollable>
+      <v-card>
+        <v-card-title class="d-flex align-center text-[15px]">
+          测试视角 · 选择要模拟的成员
+          <v-spacer />
+
+          <v-icon-btn aria-label="关闭" size="24" @click="simDialog = false">
+            <v-icon size="16">mdi-close</v-icon>
+          </v-icon-btn>
+        </v-card-title>
+
+        <v-card-text class="pa-4">
+          <p class="text-[12px] text-medium-emphasis mb-3">
+            以该成员的角色与部门进入系统：菜单与页面权限按他的档位展示。登录仍是你的账号，仅用于查看，不会以对方身份提交任何数据。
+          </p>
+
+          <v-text-field
+            v-model="simSearch"
+            clearable
+            density="compact"
+            hide-details
+            placeholder="搜索姓名 / 邮箱 / 部门"
+            prepend-inner-icon="mdi-magnify"
+            variant="outlined"
+          />
+
+          <div v-if="simLoading" class="text-center pa-6">
+            <v-progress-circular indeterminate size="28" />
+          </div>
+
+          <v-alert
+            v-else-if="simError"
+            class="mt-3"
+            density="compact"
+            type="error"
+            variant="tonal"
+          >
+            {{ simError }}
+          </v-alert>
+
+          <template v-else>
+            <v-list class="sim-list mt-2" density="compact" max-height="360">
+              <v-list-item
+                v-for="p in simFiltered"
+                :key="p.id"
+                :active="simulation.person?.id === p.id"
+                rounded="lg"
+                @click="enterSimulation(p)"
+              >
+                <template #prepend>
+                  <v-avatar color="primary" size="30">
+                    <span class="text-[12px]">{{ (p.name || p.email || '?').slice(0, 1) }}</span>
+                  </v-avatar>
+                </template>
+
+                <v-list-item-title class="text-[13px]">{{ p.name || p.email || '未命名' }}</v-list-item-title>
+
+                <v-list-item-subtitle class="text-[11px]">
+                  {{ p.department_path || p.department || '未分组' }}<template v-if="p.email"> · {{ p.email }}</template>
+                </v-list-item-subtitle>
+
+                <template #append>
+                  <v-icon-btn
+                    :aria-label="isSimFav(p) ? '取消收藏' : '收藏'"
+                    :color="isSimFav(p) ? 'warning' : undefined"
+                    density="comfortable"
+                    size="24"
+                    @click.stop="toggleSimFav(p)"
+                  >
+                    <v-icon size="16">{{ isSimFav(p) ? 'mdi-star' : 'mdi-star-outline' }}</v-icon>
+                  </v-icon-btn>
+
+                  <v-chip
+                    :color="p.role === 'superAdmin' ? 'primary' : p.role === 'approval' ? 'info' : 'default'"
+                    label
+                    size="x-small"
+                    variant="tonal"
+                  >
+                    {{ ROLE_LABELS[normalizeRole(p.role)] }}
+                  </v-chip>
+                </template>
+              </v-list-item>
+            </v-list>
+
+            <div v-if="simFiltered.length === 0" class="text-center text-[12px] text-medium-emphasis pa-4">
+              没有匹配的成员
+            </div>
+          </template>
+        </v-card-text>
+      </v-card>
+    </v-dialog>
+
   </v-app>
 </template>
 
 <script lang="ts" setup>
+  import type { AppRole } from '@/utils/permissions'
   import { useTheme } from 'vuetify'
+  import { type DirectoryRoleEntry, fetchDirectoryRoles } from '@/api/api'
   import logo from '@/assets/logo_.png'
   import UserAvatar from '@/components/UserAvatar.vue'
   import { drawerSet, isEditorFullscreen } from '@/composables/useEditorFullscreen'
@@ -257,9 +434,10 @@
   import { PB_ADMIN_URL } from '@/pocketbase'
   import { useAppStore } from '@/stores/app'
   import { usePendingStore } from '@/stores/pending'
+  import { useRoleSimulationStore } from '@/stores/roleSimulation'
   import { useRouteAccessStore } from '@/stores/routeAccess'
   import { useUserStore } from '@/stores/user'
-  import { canAccess, canAct, entryPath, normalizeRole } from '@/utils/permissions'
+  import { canAccess, canAct, entryPath, normalizeRole, ROLE_LABELS } from '@/utils/permissions'
   // routeAccessVersion：覆盖表是模块级 Map（computed 追踪不到），菜单 computed 读这个版本号才有响应性
   import { resetRouteAccessOverrides, routeAccessVersion } from '@/utils/routeAccess'
 
@@ -272,6 +450,130 @@
   const appStore = useAppStore()
   const userStore = useUserStore()
   const routeAccess = useRouteAccessStore()
+
+  /* ==================== 测试视角（身份模拟，仅真实超管可用） ==================== */
+
+  const simulation = useRoleSimulationStore()
+  const simDialog = ref(false)
+  const simSearch = ref('')
+  const simLoading = ref(false)
+  const simError = ref('')
+  const simPeople = ref<DirectoryRoleEntry[]>([])
+
+  /** 收藏的成员（localStorage 持久化）：模拟高频成员置顶，免每次搜索 */
+  const SIM_FAV_KEY = 'sim-fav-ids'
+
+  function loadSimFavs (): string[] {
+    try {
+      const raw: unknown = JSON.parse(localStorage.getItem(SIM_FAV_KEY) ?? '[]')
+      return Array.isArray(raw) ? raw.map(String) : []
+    } catch {
+      return []
+    }
+  }
+
+  const simFavIds = ref<string[]>(loadSimFavs())
+
+  function saveSimFavs () {
+    localStorage.setItem(SIM_FAV_KEY, JSON.stringify(simFavIds.value))
+  }
+
+  function isSimFav (p: DirectoryRoleEntry): boolean {
+    return simFavIds.value.includes(p.id)
+  }
+
+  function toggleSimFav (p: DirectoryRoleEntry) {
+    simFavIds.value = isSimFav(p)
+      ? simFavIds.value.filter(id => id !== p.id)
+      : [...simFavIds.value, p.id]
+    saveSimFavs()
+  }
+
+  /**
+   * 入口只看**真实**身份（realRole）：模拟期间自己被"降级"了，入口与退出条也必须还在，
+   * 否则以一般员工视角进入后就再也回不来了 —— 用 appRole 判定是自锁。
+   */
+  const canEnterSimulation = computed(() => userStore.isLoggedIn && userStore.realRole === 'superAdmin')
+
+  const simFiltered = computed(() => {
+    const kw = simSearch.value.trim().toLowerCase()
+    const list = kw
+      ? simPeople.value.filter(p =>
+        [p.name, p.email, p.department, p.department_path].some(v => !!v && v.toLowerCase().includes(kw)),
+      )
+      : simPeople.value
+    // 收藏置顶（稳定分桶：收藏内与普通成员都保持通讯录原序；
+    // 不用 sort/toSorted —— 项目 TS lib 未开 es2023，旧内核里 toSorted 还会直接抛错）
+    const favs = list.filter(p => isSimFav(p))
+    return [...favs, ...list.filter(p => !isSimFav(p))]
+  })
+
+  /** 打开选人弹窗（清单一个会话拉一次；失败后下次打开重试） */
+  async function openSimulationDialog () {
+    simDialog.value = true
+    if (simPeople.value.length > 0 || simLoading.value) {
+      return
+    }
+    simLoading.value = true
+    simError.value = ''
+    try {
+      simPeople.value = await fetchDirectoryRoles()
+    } catch (error) {
+      simError.value = error instanceof Error ? error.message : String(error)
+    } finally {
+      simLoading.value = false
+    }
+  }
+
+  /**
+   * 进入模拟：先跳到该档位的入口页、再落模拟态。
+   *
+   * 顺序有讲究：App.vue 已有 appRole 的 watch（模拟落库 → appRole 变化 → 若当前页
+   * 新角色进不去就跳工作台并提示）。先 replace 到 entryPath 再 enter，watch 触发时
+   * 当前页就是新档位的入口页、必然可进，不会触发"权限已更新"的重复提示。
+   */
+  async function enterSimulation (p: DirectoryRoleEntry) {
+    const role = normalizeRole(p.role)
+    simDialog.value = false
+    if (router.currentRoute.value.path !== entryPath(role)) {
+      await router.replace(entryPath(role))
+    }
+    simulation.enter({
+      id: p.id,
+      name: p.name,
+      email: p.email,
+      open_id: p.open_id,
+      role: p.role,
+      department: p.department,
+      department_path: p.department_path,
+    })
+    appStore.notify(`已进入测试视角：${p.name || p.email || '成员'}（${ROLE_LABELS[role]} · ${p.department || '未分组'}）`)
+  }
+
+  /**
+   * 退出模拟：只清模拟态。若当前页真实角色进不去，由既有的 appRole watch
+   * （模拟态清掉 → appRole 变回真实角色 → 不可访问则跳工作台）负责跳转与提示。
+   */
+  function exitSimulation () {
+    simulation.exit()
+    appStore.notify('已退出测试视角，恢复自己的角色')
+  }
+
+  /* ---------- 测试视角 · 临时角色（角色切换，会话级，口径见 stores/roleSimulation） ---------- */
+
+  /**
+   * 切换临时角色（状态条上的三档 chip）：此后菜单/路由/一切读 appRole 的门控
+   * 都按这一档算 —— 不落库、不改该成员的真实角色，退出模拟/换人即清空。
+   * 当前页若新档位进不去，由既有的 appRole watch（下方「权限已更新」分支）
+   * 自动跳工作台并提示，这里不用再兜底导航。
+   */
+  function switchSimRole (role: AppRole) {
+    if (simulation.role === role) {
+      return
+    }
+    simulation.setRole(role)
+    appStore.notify(`临时角色已切换为：${ROLE_LABELS[role]}（仅本次测试会话）`)
+  }
   const menu = ref(false)
   userStore.init()
   // 再从服务端拉一次最新记录覆盖 cookie 快照。
@@ -333,7 +635,12 @@
       }))
       .filter(group => group.items.length > 0)
   })
-  const drawer = computed(() => !isEditorFullscreen.value && drawerSet.value)
+  /*
+   * 抽屉可见性：编辑器全屏时整条隐藏，其余时候**恒显示** —— 收起不再等于消失
+   * （需求 2026-12-16），收起走 rail 模式（:rail="!drawerSet"，56px 只留图标）。
+   * getter-only computed：Vuetify 内部的开合更新会被丢弃，开关只有顶栏那颗汉堡按钮。
+   */
+  const drawer = computed(() => !isEditorFullscreen.value)
   const icons = [
     'mdi-vuetify',
     'mdi-language-typescript',
@@ -521,6 +828,20 @@
   border-right: 1px solid var(--ig-line);
 }
 
+/*
+ * 收起态（rail，56px 只留图标）的顶部头像区：
+ * pa-4 是 Vuetify 的 !important 工具类，同权覆盖必须也带 !important；
+ * 头像行居中（展开态的姓名/邮箱、logo 角标已按 drawerSet 隐藏）。
+ */
+.ig-drawer .rail-head {
+  padding: 10px 8px !important;
+}
+
+.ig-drawer .rail-head .relative {
+  display: flex;
+  justify-content: center;
+}
+
 /* 导航条目上下各收 1px（Vuetify 默认 padding-block 4px + margin-top 4px → 3px）：列表更紧凑。
    只命中抽屉内的列表 —— 顶栏用户下拉菜单 teleport 到 body，不是 .ig-drawer 后代，不受影响 */
 .ig-drawer :deep(.v-list .v-list-item) {
@@ -547,6 +868,14 @@
 
 /* 用户菜单行：悬停底色走令牌（--app-hover-bg），
  * 原来是 hover:bg-[#F2F2F2] —— 死灰在暗色主题下不变色，令牌会跟随主题切换 */
+/* 测试视角状态条：暖色描边 + 软底 —— 一眼能看出"现在不是自己的身份" */
+.sim-box {
+  border: 1px solid rgba(var(--v-theme-warning), 0.5);
+  background: rgba(var(--v-theme-warning), 0.08);
+  border-radius: 10px;
+  padding: 10px;
+}
+
 .menu-row {
   display: flex;
   align-items: center;

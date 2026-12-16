@@ -15,8 +15,15 @@ import {
   orderHandledBy,
   orderPendingOn,
 } from '../src/utils/approvalRuntime'
+import {
+  approverDeptsOf,
+  type ApproverIdentityCtx,
+  deptOwnsOrder,
+} from '../src/utils/approverIdentity'
 import { fetchWithTimeout } from '../src/utils/fetchTimeout'
-import { adminToken, assertUser, PB_URL } from './pbAdmin'
+import { adminToken, assertUser, type CallerIdentity, PB_URL } from './pbAdmin'
+import { readPeople } from './people'
+import { readDirectoryMembers } from './userRoles'
 
 /** 左栏的五个分类（与 pages/mine.vue 的 MineTab 一一对应） */
 export type MineTab = 'pending' | 'approved' | 'cc' | 'created' | 'history'
@@ -44,11 +51,23 @@ export interface MineOrdersResult {
  *
  * ## 身份
  *
- * 不接受前端传来的 open_id / email：拿调用者的 PB token 去问 PocketBase（assertUser）。
+ * 默认不接受前端传来的 open_id / email：拿调用者的 PB token 去问 PocketBase（assertUser）。
  * 否则随便伪造一个 open_id 就能看别人的待办。
+ *
+ * **唯一的例外**是「测试视角」的身份覆盖（`as` = 被模拟者的 PB 用户 id）：
+ * 门禁有两道 —— 调用者真实角色必须是 superAdmin（与模拟入口同一门槛），
+ * 且只认 PB 用户 id、按 id 现查他的真实记录（姓名等可伪造字段一律不采信）。
+ * 查不到显性报错，不悄悄回落自己 —— 那会让超管以为在看别人的单。
  */
-export async function readMineOrders (opts: { token: string, tab: string }): Promise<MineOrdersResult> {
-  const me = await assertUser(opts.token)
+export async function readMineOrders (opts: { token: string, tab: string, as?: string }): Promise<MineOrdersResult> {
+  const caller = await assertUser(opts.token)
+  let me = caller
+  if (opts.as && opts.as !== caller.id) {
+    if (caller.role !== 'superAdmin') {
+      throw new Error('只有超级管理员可以按他人身份查看审批单')
+    }
+    me = await readUserById(opts.as)
+  }
   // 与 stores/user 的 member 同一个形状（sameApprover 先比邮箱、没有邮箱才比姓名）
   const who: ApprovalChainItem = {
     ...(me.open_id ? { open_id: me.open_id } : {}),
@@ -56,7 +75,19 @@ export async function readMineOrders (opts: { token: string, tab: string }): Pro
     ...(me.email ? { email: me.email } : {}),
   }
 
-  const orders = await readAllOrders()
+  const [orders, approverCtx] = await Promise.all([readAllOrders(), readApproverCtx()])
+  /*
+   * 「审批单可见范围」的三档口径（2026-12-16 权限收口，口径见 utils/approverIdentity）：
+   *   · 管理员及以上（superAdmin / approval）→ 全部单（原有口径不变）；
+   *   · 部门审批人（人员配置 parentManager / dept_approvers 命中）→ **我相关** ∪ **部门内**；
+   *   · 其余（一般员工 / 仅团队审批人）→ 只看与我相关的四档并集 —— "审批人员只能审批
+   *     流到自己手上的单子"（团队审批人）、"一般员工没有审批权限"都在这条里落地。
+   */
+  const isAdminUp = me.role === 'superAdmin' || me.role === 'approval'
+  const myDepts = approverDeptsOf(me.name ?? '', approverCtx)
+    .map(d => d.replace(/\s+/g, '').toLowerCase())
+  const isDeptApprover = myDepts.length > 0
+
   const buckets: Record<MineTab, ApprovalOrder[]> = {
     pending: [],
     approved: [],
@@ -66,6 +97,11 @@ export async function readMineOrders (opts: { token: string, tab: string }): Pro
   }
 
   for (const order of orders) {
+    const mine
+      = orderPendingOn(order, who)
+        || orderHandledBy(order, who)
+        || orderCcTo(order, who)
+        || orderCreatedBy(order, me.id)
     if (orderPendingOn(order, who)) {
       buckets.pending.push(order)
     }
@@ -86,7 +122,16 @@ export async function readMineOrders (opts: { token: string, tab: string }): Pro
     if (orderCreatedBy(order, me.id)) {
       buckets.created.push(order)
     }
-    buckets.history.push(order)
+    /*
+     * 「所有审批单」（history 档）收口：
+     *   · 管理员及以上 → 全部（原有口径不动）；
+     *   · 部门审批人 → 我相关（四个判据任一命中）∪ **部门内的单**（数据行「部门」列
+     *     ∈ 他担任部门审批人的部门清单，squash 比较）；
+     *   · 其余 → 只收我相关的单 —— 与他无关的单子不再出现（原来这里无条件全收）。
+     */
+    if (isAdminUp || mine || (isDeptApprover && deptOwnsOrder(order, myDepts))) {
+      buckets.history.push(order)
+    }
   }
 
   const tab = normalizeTab(opts.tab)
@@ -107,6 +152,103 @@ function normalizeTab (raw: unknown): MineTab {
   const tab = String(raw ?? '').trim() as MineTab
   // 认不出就按「待办」：这是进页面默认看的那一档，不会给出一个空表格
   return TABS.has(tab) ? tab : 'pending'
+}
+
+/**
+ * 按 PB 用户 id 取一个用户的身份（测试视角的服务端依据）。
+ *
+ * 用管理员凭据查：普通 token 只能读自己，而这里的调用者已经过了 superAdmin 门禁。
+ * 只取判据需要的五个字段；查不到显性报错（调用方不回落自己，见 readMineOrders 的身份说明）。
+ */
+async function readUserById (id: string): Promise<CallerIdentity> {
+  // 「仅通讯录」成员没有 PB 账号：弹窗清单里他们的 id 是 `org:<open_id>` 占位
+  // （见 userRoles 合并通讯录的口径），拿去查 users 记录必然 404 —— 改按组织架构
+  // 缓存反查身份。role 置空（与清单口径一致，前端 normalizeRole 归一 normal）；
+  // 建单走 PB 账号，这类成员永远没有"我发起的单"（org: 前缀撞不上任何 PB 记录 id），
+  // 链上认人 open_id/name/email 足够（sameApprover 先比 open_id）。
+  if (id.startsWith('org:')) {
+    const openId = id.slice('org:'.length)
+    const directory = await readDirectoryMembers()
+    const member = directory.get(openId)
+    if (!member) {
+      throw new Error(`被模拟的用户不在通讯录中（open_id: ${openId}，试试刷新组织架构后重进）`)
+    }
+    return { id, open_id: openId, name: member.name, email: member.email, role: '' }
+  }
+  const token = await adminToken()
+  const url = new URL(`/api/collections/users/records/${encodeURIComponent(id)}`, PB_URL)
+  url.searchParams.set('fields', 'id,open_id,name,email,role')
+  const res = await fetchWithTimeout(url.toString(), { headers: { Authorization: token } })
+  if (!res.ok) {
+    throw new Error(`被模拟的用户不存在（HTTP ${res.status}）`)
+  }
+  const rec = await res.json() as Record<string, unknown>
+  return {
+    id: String(rec.id ?? ''),
+    open_id: String(rec.open_id ?? ''),
+    name: String(rec.name ?? ''),
+    email: String(rec.email ?? ''),
+    role: String(rec.role ?? ''),
+  }
+}
+
+/**
+ * 组装「审批人身份」判定上下文：人员配置文件 + PB 两张覆盖表（group_approvers /
+ * dept_approvers，管理员凭据分页拉全量）。
+ *
+ * 覆盖表拉取失败**降级为空表**（只认人员配置默认列）而不炸接口：审批人身份判定
+ * 失败不该让整个"我的审批"挂掉 —— 降级的表现是"角色设置里换过的审批人暂时按
+ * 默认表认"，比整页 500 好得多。
+ */
+async function readApproverCtx (): Promise<ApproverIdentityCtx> {
+  const rows = (await readPeople()).map(r => ({
+    parent: String(r.parent ?? ''),
+    group: String(r.group ?? ''),
+    manager: String(r.manager ?? ''),
+    ...(r.parentManager ? { parentManager: String(r.parentManager) } : {}),
+  }))
+  const [groupOverrides, deptOverrides] = await Promise.all([
+    readOverrideRows('group_approvers', 'group'),
+    readOverrideRows('dept_approvers', 'dept'),
+  ])
+  return { rows, groupOverrides, deptOverrides }
+}
+
+/**
+ * 分页拉一张覆盖表（PB 集合 → { key, manager } 行）。
+ *
+ * 失败返回空数组并打日志（见 readApproverCtx 的降级说明），不向上抛。
+ */
+async function readOverrideRows (collection: string, keyField: string) {
+  try {
+    const token = await adminToken()
+    const out: Array<{ key: string, manager: string }> = []
+    for (let page = 1; ; page++) {
+      const url = new URL(`/api/collections/${collection}/records`, PB_URL)
+      url.searchParams.set('perPage', '200')
+      url.searchParams.set('page', String(page))
+      url.searchParams.set('fields', `${keyField},manager`)
+      const res = await fetchWithTimeout(url.toString(), { headers: { Authorization: token } })
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`)
+      }
+      const body = await res.json() as { items?: Array<Record<string, unknown>>, totalPages?: number }
+      for (const rec of body.items ?? []) {
+        const key = String(rec[keyField] ?? '').trim()
+        const manager = String(rec.manager ?? '').trim()
+        if (key && manager) {
+          out.push({ key, manager })
+        }
+      }
+      if (page >= (body.totalPages ?? 1)) {
+        break
+      }
+    }
+    return out
+  } catch (error) {
+    console.warn(`[mineOrders] 读取覆盖表 ${collection} 失败（按空表降级）:`, error instanceof Error ? error.message : error)
+    return []
+  }
 }
 
 /**

@@ -349,6 +349,11 @@
             当前显示 {{ goodsVisibleCount }} 列
           </v-chip>
 
+          <span
+            v-if="deptHidden.size > 0"
+            class="text-[12px] text-medium-emphasis"
+          >另有 {{ deptHidden.size }} 个字段由「数据字段显示」（部门规则）隐藏</span>
+
           <v-spacer />
           <v-btn size="small" variant="text" @click="resetGoodsSettings">恢复默认</v-btn>
         </v-card-title>
@@ -365,7 +370,7 @@
 
           <!-- 拖动排序用原生 HTML5 拖拽（与 GoodsInfo 的字段设置同一套做法，不引新依赖） -->
           <div
-            v-for="(item, index) in goodsOrderedFields"
+            v-for="(item, index) in goodsPanelFields"
             :key="item.key"
             class="sj-col-item"
             :class="{ 'sj-col-item--drag': goodsDragIndex === index, 'sj-col-item--over': goodsOverIndex === index }"
@@ -580,6 +585,7 @@
   import HoverImage from '@/components/HoverImage.vue'
   import { useIndependentSubmit } from '@/composables/useNodeSubmit'
   import { useAppStore } from '@/stores/app'
+  import { useFieldVisibilityStore } from '@/stores/fieldVisibility'
   import { usePendingStore } from '@/stores/pending'
   // 责任划分规则的全局缓存（表格「责任划分」列与办理弹窗共用同一份规则；进场拉一次）
   import { useResponsibilityStore } from '@/stores/responsibility'
@@ -678,6 +684,15 @@
 
   const userStore = useUserStore()
   const appStore = useAppStore()
+
+  /**
+   * 部门级「数据字段显示」（规则设置 → 数据字段显示）关掉的字段（含继承）：
+   * 管理员没勾的字段本页产品列一律不显示，**个人列设置开不回来** ——
+   * 与两张 BI 表格、产品卡/产品详情同一份规则。
+   */
+  const fieldVisibility = useFieldVisibilityStore()
+  void fieldVisibility.ensure()
+  const deptHidden = computed(() => fieldVisibility.hiddenForUser)
   // 侧边栏「责任审批」角标：load() 后回写最新的待办数（登录时 App.vue 已算过一次）
   const pending = usePendingStore()
   /** 跳主审批单办理页：?order_no= 与 home/mine、飞书深链同一 query 口径 */
@@ -803,9 +818,11 @@
 
   /**
    * 该字段本页是否显示。偏好里存过用存过的；没存过回落**本页默认**（主页同款 4 列）。
+   * 部门级「数据字段显示」关掉的优先级最高（个人设置开不回来，与表格/产品卡同一份规则）。
    * 注意与 PRODUCT_FIELDS.visualable 无关 —— 那是产品详情的默认口径。
    */
   function isGoodsVisible (key: string): boolean {
+    if (deptHidden.value.has(key)) return false
     const saved = sjColVisible.value[key]
     return typeof saved === 'boolean' ? saved : SJ_DEFAULT_GOODS_KEYS.has(key)
   }
@@ -833,6 +850,10 @@
     out.push(...byKey.values())
     return out
   })
+
+  /** 设置面板列出的字段：再滤掉部门规则关掉的（个人设置开不回来，不进面板 —— 与其它产品面同一口径） */
+  const goodsPanelFields = computed(() =>
+    goodsOrderedFields.value.filter(f => !deptHidden.value.has(f.key)))
 
   /**
    * 表头里的产品列（插在单号之后）。列 key 带 goods. 前缀（模板插槽 #[`item.goods.${key}`]）。
@@ -948,10 +969,21 @@
     const from = goodsDragIndex.value
     onGoodsDragEnd()
     if (from < 0 || from === index) return
-    const next = goodsOrderedFields.value.map(f => f.key)
-    const [moved] = next.splice(from, 1)
-    next.splice(index, 0, moved)
-    sjColOrder.value = next
+    /*
+     * 面板下标只对应「面板字段」（部门规则可能藏掉中间若干列），落库存的是全量顺序 ——
+     * 先按字段 key 换算出全量里的位置再 splice，直接拿面板下标动全量数组会错位（同 GoodsInfo）。
+     */
+    const panel = goodsPanelFields.value
+    const fromKey = panel[from]?.key
+    const toKey = panel[index]?.key
+    if (!fromKey || !toKey || fromKey === toKey) return
+    const order = goodsOrderedFields.value.map(f => f.key)
+    const fromFull = order.indexOf(fromKey)
+    const toFull = order.indexOf(toKey)
+    if (fromFull === -1 || toFull === -1) return
+    const [moved] = order.splice(fromFull, 1)
+    order.splice(toFull, 0, moved)
+    sjColOrder.value = order
     scheduleGoodsSave()
   }
 

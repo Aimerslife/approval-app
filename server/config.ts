@@ -47,6 +47,14 @@ export const config = {
   feishuAppSecret: str(process.env.FEISHU_APP_SECRET),
 
   /**
+   * 审批系统的**公网前缀**（如 https://approval.example.com）：
+   * 服务端发出的飞书消息（超时提醒 / 手动催办）靠它拼「👉 点击去处理」深链，
+   * 口径见 src/utils/approvalLink。不配 = 消息里不带链接（Node 没有 window，
+   * 不像前端能退回当前 origin，所以必须显式配置；宁缺勿错，不猜域名）。
+   */
+  publicBaseUrl: str(process.env.PUBLIC_BASE_URL),
+
+  /**
    * 企业名：**写死**在这里，不从飞书组织架构推导。
    *
    * 为什么不用"沿 parent 部门上溯取顶层部门名"：飞书通讯录的顶层节点常常是

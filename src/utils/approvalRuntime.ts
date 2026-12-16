@@ -602,14 +602,24 @@ export interface DiscardMark {
  * 单据真正走到弃置环节的那几环就标段首标志与背景 —— 不是按整张单开关，也与模板
  * 的「标志」badge 无关，badge 只是模板管理页的分类标签，见 utils/templateBadge）。
  *
+ * **到达门控**（2026-12-15，实测单 1797321003448）：单据进行中（`currentStep >= 0`）时
+ * 只给**已到达**的环节打标 —— 下标 ≤ currentStep（含当前正在办的这一环）；
+ * 还没走到的弃置环不亮标志/背景，走到哪亮到哪。链路投影会把未来的环节也展开出来
+ * （rebuildChain 含 currentStep 之后的环），不打这个门控未到达的弃置环就会提前带标。
+ * 单据已办结（currentStep = -1）时链上各环都已到达，不设限；老单（无 flow）同此。
+ *
  * @param runtime 运行期视图：chain / stepIds（`runtimeOf` 的返回值）+ 单据快照里的 flow
  */
 export function discardMarksOf (
-  runtime: { chain: ApprovalChainItem[][], stepIds?: string[], flow?: ApprovalFlow | null },
+  runtime: { chain: ApprovalChainItem[][], stepIds?: string[], flow?: ApprovalFlow | null, currentStep?: number },
 ): Array<DiscardMark | undefined> {
   const chain = runtime?.chain ?? []
   const stepIds = runtime?.stepIds ?? []
-  const flags = discardFlags(chain, stepIds, runtime?.flow)
+  const currentStep = runtime?.currentStep ?? -1
+  let flags = discardFlags(chain, stepIds, runtime?.flow)
+  if (currentStep >= 0) {
+    flags = flags.map((f, i) => f && i <= currentStep)
+  }
   /*
    * 把"属于弃置段"的环节归成**若干连续段**：每段各自从 0 编号 ——
    * 段首挂「进入弃置流程」标志、段首段尾留圆角、中间的直角首尾相接拼成一整块背景
@@ -640,16 +650,21 @@ function discardFlags (
   flow?: ApprovalFlow | null,
 ): boolean[] {
   if (flow?.length) {
+    const inside = discardSubtreeIds(flow)
     /*
      * ⓪ **烙印优先**：保存模板时 markDiscardSegments 已把弃置子树烙进 flow
      * （步骤上的 `discard: true`）—— 编译期手里有完整分支结构，判定是**确定的**。
      * 有烙印的新模板直接按标记认，老模板（没烙印）自然落到下面的推测口径；
      * 两半按步骤级合并，同一张 flow 里"已保存的新段 + 未重存的老段"也各认各的。
+     *
+     * 传入 inside 给读取侧裁剪：存量快照可能带着**旧口径的烙印**（part_receive 剩余段
+     * 整段烙印时期保存的模板，实测单 1797323012143 的数据修改1/责任审批环）——按收窄后
+     * 的弃置子树裁掉。烙印只能多标不能漏标（它写的就是弃置子树），裁剪只会去掉误标、
+     * 不会漏掉真段：markDiscardSegments 的写入源正是同一份 discardSubtreeIds。
      */
-    const byBrand = discardFlagsByBrand(flow, stepIds)
+    const byBrand = discardFlagsByBrand(flow, stepIds, inside)
     if (byBrand.some(Boolean)) {
       // 烙印与推测按步骤级**并集**：烙印漏认的（理论上不该有）再让推测兜一道，口径只紧不松
-      const inside = discardSubtreeIds(flow)
       if (inside.size > 0) {
         const keys = refSourceKeysOf(inside)
         return stepIds.map(id => {
@@ -663,7 +678,6 @@ function discardFlags (
      * ① 语义：弃置入口分支子树里的节点 id —— 再按**源模板标识**把同一份模板的其它入口一并认下
      * （见 refSourceKeys 的说明：同一张引用卡片在模板里可能放在多处，每处卡片 id 都不同）。
      */
-    const inside = discardSubtreeIds(flow)
     if (inside.size > 0) {
       const keys = refSourceKeysOf(inside)
       return stepIds.map(id => inDiscardById(id, inside, keys))
@@ -722,7 +736,7 @@ const REF_STEP_MARK = ':ref:'
  * 独立审批子环节的组合 id（`${容器id}:${子环节id}`）按**容器前缀**认：
  * 容器烙了标记，它的子环节跟着算（与 inDiscardById 的 keys 口径同源）。
  */
-function discardFlagsByBrand (flow: ApprovalFlow, stepIds: string[]): boolean[] {
+function discardFlagsByBrand (flow: ApprovalFlow, stepIds: string[], inside?: Set<string>): boolean[] {
   const branded = new Set<string>()
   /*
    * 建单快照可能带着**旧口径的烙印**（part_receive 剩余段整段烙印的时期保存的模板，
@@ -750,15 +764,23 @@ function discardFlagsByBrand (flow: ApprovalFlow, stepIds: string[]): boolean[] 
     return stepIds.map(() => false)
   }
   const hit = (id: string): boolean => {
-    if (branded.has(id)) {
-      return true
-    }
     // 组合 id（独立审批子环节）：容器在烙印集合里，子环节跟着算
     const cut = id.lastIndexOf(':')
-    if (cut > 0 && branded.has(id.slice(0, cut))) {
+    const container = cut > 0 ? id.slice(0, cut) : ''
+    if (!branded.has(id) && !(container !== '' && branded.has(container))) {
+      return false
+    }
+    /*
+     * 读取侧裁剪（传入 inside 时）：存量快照可能带着**旧口径的烙印** ——
+     * part_receive 剩余段整段烙印时期保存的模板，把善后前缀（数据修改1/责任审批）
+     * 也烙了 discard:true（实测单 1797323012143）。烙印只会多标不会漏标
+     * （markDiscardSegments 写的就是弃置子树），按收窄后的弃置子树裁剪只去误标、
+     * 不漏真段；组合 id 认容器前缀是否还在弃置子树里。
+     */
+    if (!inside) {
       return true
     }
-    return false
+    return inside.has(id) || (container !== '' && inside.has(container))
   }
   return stepIds.map(id => hit(id))
 }
@@ -796,6 +818,59 @@ function discardSubtreeIds (flow: ApprovalFlow): Set<string> {
       addAllExceptNegotiation(s?.steps)
     }
   }
+  /*
+   * part_receive 剩余段的**处置尾巴起点**：数组里第一个
+   *   ① 自身分支（含深层）带处置类结论分支，或
+   *   ② 紧随其后的出线组**直接**绑着处置类结论
+   * 的节点。
+   *
+   * 为什么两种起算形态都要：
+   *   · 实测单 1796778783503 / 1796868280382：审批环直接驱动后面的出线组（dispose 出线）
+   *     —— 审批环自己不带处置分支，按「紧随出线组」起算，审批环算段首（回归用例锁死）；
+   *   · 实测单 1797323012143（保留（部分保留）段）：善后前缀（数据修改1 → 责任审批矩阵）
+   *     之后才是弃置/轮询分流组（s428），处置结论藏在分流组的**深层**（轮询支里的 dispose
+   *     出线）—— 按「自身深层」起算，前缀整段不标。
+   * 关键差别：②只认**直接**绑处置结论的出线组 —— 若往深层看，善后前缀的紧邻分流组
+   * （s428 的处置藏在深层）会把数据修改1/责任审批也拖成"段首"，正是本次要修的误标。
+   */
+  const disposalTailOnsetIndex = (steps: any[] | undefined): number => {
+    const arr = steps ?? []
+    for (let i = 0; i < arr.length; i++) {
+      const s = arr[i]
+      if (!s) {
+        continue
+      }
+      // ① 自身分支（含深层）带处置类结论分支
+      const own = ((s.branches ?? []) as ApprovalBranch[]).some(
+        b => LEFTOVER_DISPOSAL_RESULTS.has(String(firstResultValueOf(b) ?? '').trim()) || branchHasLeftoverDisposal(b),
+      )
+      if (own) {
+        return i
+      }
+      // ② 紧随其后的出线组直接绑处置类结论（审批环驱动出线组的编译形态）
+      const next = arr[i + 1]
+      if (
+        next
+        && ((next.branches ?? []) as ApprovalBranch[]).some(
+          b => LEFTOVER_DISPOSAL_RESULTS.has(String(firstResultValueOf(b) ?? '').trim()),
+        )
+      ) {
+        return i
+      }
+    }
+    return -1
+  }
+  /** 从处置尾巴起点起收（起点及其后的全部节点、各子树），协商环节照旧排除 */
+  const addDisposalTailExceptNegotiation = (steps: any[] | undefined) => {
+    const arr = steps ?? []
+    const onset = disposalTailOnsetIndex(arr)
+    if (onset < 0) {
+      // 起点没认出来（形态超出起算规则）：退回整段口径，宁可多标不漏标
+      addAllExceptNegotiation(arr)
+      return
+    }
+    addAllExceptNegotiation(arr.slice(onset))
+  }
   const walk = (nodes: any[] | undefined) => {
     for (const node of nodes ?? []) {
       /*
@@ -806,8 +881,17 @@ function discardSubtreeIds (flow: ApprovalFlow): Set<string> {
       for (const b of (node?.branches ?? []) as ApprovalBranch[]) {
         // 回退 / 跳出这类分支不是"往下走"，不算弃置入口
         if (!b?.loopBackTo && !b?.exitTo && branchEntersDiscard(b, node?.id)) {
-          // part_receive 剩余段：前半截可能是接收协商（团队/部门轮询），只收真处置尾巴
-          addAllExceptNegotiation(b.steps)
+          if (String(firstResultValueOf(b) ?? '').trim() === 'part_receive') {
+            /*
+             * part_receive 剩余段：前半截可能是接收协商（团队/部门轮询），也可能是
+             * 善后前缀（数据修改1/责任审批，实测单 1797323012143）—— 只从处置尾巴
+             * 起算（起点规则见 disposalTailOnsetIndex），认不出起点再退回整段口径。
+             */
+            addDisposalTailExceptNegotiation(b.steps)
+          } else {
+            // discard / lack_demand / 引用出线组 dispose：入口即弃置，整棵子树照收
+            addAllExceptNegotiation(b.steps)
+          }
           // 已整段收下：段内不会再有"入口"（段内的回收 / 报废分支不在 entry 名单里）
           continue
         }

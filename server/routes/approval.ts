@@ -62,8 +62,10 @@ export const approvalRoutes: Route[] = [
   },
   {
     // ─── 我的审批（按 tab 懒加载）────────────────
-    // GET /api/mine/orders?tab=pending|approved|cc|created|history
+    // GET /api/mine/orders?tab=pending|approved|cc|created|history[&as=<PB用户id>]
     //   请求头：Authorization: <调用者的 PB token>（服务端据此问 PB「这是谁」，不采信前端字段）
+    //   `as` 仅「测试视角」用：模拟激活时前端带被模拟者的 PB 用户 id，服务端校验
+    //   调用者真实角色是 superAdmin 后按他算四档（门禁与回落口径见 mineOrders.ts）。
     //   返回 { tab, counts: 五档条数, rows: 该档整单 }：左栏角标要五档全量，所以一起算。
     //
     // 为什么不在前端算：四档都要按 flow + decisions 重算链路，PB 的 filter 表达不了；
@@ -75,6 +77,7 @@ export const approvalRoutes: Route[] = [
         const data = await readMineOrders({
           token: String(req.headers.authorization ?? ''),
           tab: url.searchParams.get('tab') ?? 'pending',
+          as: url.searchParams.get('as') ?? undefined,
         })
         json(res, 200, { code: 0, data })
       } catch (error) {

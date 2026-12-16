@@ -31,6 +31,67 @@
       </div>
     </div>
 
+    <!--
+      前面审批环节已选路、当前已到达的「数据修改」环（需求 2026-12-15）：
+      卡片依附在前面的审批环节后面（分支里同样成立）—— 前面那环选完结论、流程推进即穿过它，
+      写库是旁路动作（见 utils/dataUpdateSteps），弹窗里本来什么都看不见。这里把当前环节
+      **之前**已到达的数据修改环渲染出来（子表单不重复列）：实际写了哪些字段看执行留痕
+      （dataUpdate.fields，最新一次，驳回重走后取新留痕）；没有留痕 = 执行还在途 / 被跳过，写明不静默。
+    -->
+    <div v-if="arrivedDataUpdates.length > 0 && !chained" class="d-flex flex-column ga-2">
+      <div v-for="(du, di) in arrivedDataUpdates" :key="di" class="pa-3 rounded bg-[#F6F7F9]">
+        <div class="d-flex align-center flex-wrap gap-2">
+          <v-chip color="purple" label size="x-small" variant="flat">数据修改</v-chip>
+          <span class="text-[13px] font-weight-medium">{{ du.title }}</span>
+        </div>
+
+        <template v-if="du.fields.length > 0">
+          <div v-for="(f, fi) in du.fields" :key="fi" class="mt-1 text-[12px]">
+            <span class="text-medium-emphasis">{{ f.field }}</span>
+            = {{ f.value === '' ? '（空）' : f.value }}
+
+            <span v-if="f.append" class="text-[11px] text-medium-emphasis">（追加）</span>
+          </div>
+        </template>
+
+        <div v-else-if="du.skipped" class="mt-1 text-[11px] text-medium-emphasis">未勾选「写入数据」，本次已绕过写库</div>
+
+        <div v-else class="mt-1 text-[11px] text-medium-emphasis">已到达，写入在流程推进时自动执行，结果稍后回填</div>
+      </div>
+    </div>
+
+    <!--
+      「数据修改」提交前预览（需求 2026-12-16）：前面审批意见**选了还没提交**就把
+      提交后会新到达的写库环摆出来（推演与提交链同一套纯函数，见下方 dataUpdatePreview）；
+      每环一个「写入数据」勾选（口径②：勾 = 正常写库【默认】，不勾 = 绕过写库只留痕，
+      时间线上这一环什么都不显示 —— 显隐由执行留痕的 skipped 管，见 ApprovalNode）。
+    -->
+    <div v-if="dataUpdatePreview.length > 0" class="d-flex flex-column ga-2">
+      <div v-for="du in dataUpdatePreview" :key="du.stepId" class="pa-3 rounded bg-[#F6F7F9]">
+        <div class="d-flex align-center flex-wrap gap-2">
+          <v-chip color="purple" label size="x-small" variant="flat">数据修改</v-chip>
+          <span class="text-[13px] font-weight-medium">{{ du.name }}</span>
+        </div>
+
+        <div v-for="(f, fi) in du.fields" :key="fi" class="mt-1 text-[12px]">
+          <span class="text-medium-emphasis">{{ f.field }}</span>
+          = {{ f.value === '' ? '（空）' : f.value }}
+
+          <span v-if="f.append" class="text-[11px] text-medium-emphasis">（追加）</span>
+        </div>
+
+        <v-checkbox
+          class="mt-1"
+          color="primary"
+          density="compact"
+          hide-details
+          label="写入数据"
+          :model-value="duWriteOn(du.stepId)"
+          @update:model-value="v => (duWriteChoice[du.stepId] = v === true)"
+        />
+      </div>
+    </div>
+
     <v-alert
       v-if="waitingNext && !chained"
       class="text-[13px]"
@@ -344,13 +405,18 @@
     type ApprovalOptionGroup,
     type ApprovalOptionLeaf,
     type ApprovalOrder,
+    branchTerminalMapOf,
     filterOfferedOptions,
     type NodeSubmitPayload,
     PICK_MEMBERS_RESULT,
     PICK_TEAM_RESULT,
+    presentableOptionsOf,
+    rebuildChain,
     receiptLedgerAfter,
     RECEIVE_QTY_RESULT,
   } from '@/types/approval'
+  // 分支上下文与提交侧同一份来源（flowContextOfOrder）：上下文不同 → 算出的 stepIds 不同
+  import { flowContextOfOrder } from '@/utils/approvalFlow'
   // 中间态：把"已选结论"假装成一条流水重算链路（纯函数：不写库、不发通知），见 utils/approvalPreview
   import { type DraftDecisionInput, previewNextStepOf } from '@/utils/approvalPreview'
   // 审批结论语义色（error/success/primary）：全站唯一实现在 utils/approvalResultColor，
@@ -375,6 +441,8 @@
     universalConclusionsFromFields,
     universalRowOf,
   } from '@/utils/approvalTypes'
+  // 「数据修改」推演与占位符解析：提交前预览与提交链**同一套纯函数**（见 useNodeSubmit 3.8）
+  import { planArrivedDataUpdates, resolveDataUpdateValue } from '@/utils/dataUpdateSteps'
   // 「选择接收团队」的平铺清单也认同一张团队表：候选从这儿取，别在组件里另抄一份
   import { teamRowsForReceiver } from '@/utils/organazation'
   // 责任划分规则（二级原因候选按它过滤）：ratioDeptsOfReason 给"某原因配了比率的部门集合"
@@ -730,6 +798,134 @@
     actionSteps.value.map(actionResultOf).filter((x): x is NonNullable<typeof x> => !!x),
   )
 
+  /*
+   * 「数据修改」环在办理弹窗里的呈现（需求 2026-12-15，模板里那一块）：
+   * 卡片依附在前面的审批环节后面（分支里同样成立）—— 前面那环选完结论、流程推进
+   * 即穿过它（写库是旁路动作，见 utils/dataUpdateSteps），但弹窗里本来什么都看不见。
+   * 这里取**当前环节之前**所有已到达的数据修改环：rebuildChain 只展开到第一个待办
+   * 环节为止（见 types/approval 的文件头），所以 index 之前的数据修改环必然是
+   * "前面环节已选择、分支已定"才到达的，不会提前泄出还没走到的卡片。
+   * 执行留痕（写了哪些字段）由 pushDataUpdate 从 decisions 回填（最新一次）；
+   * 没有留痕 = 执行还在途 / 被绕过 —— 界面上写明，不静默。
+   */
+  interface ArrivedDataUpdateView {
+    title: string
+    fields: { field: string, value: string, append?: boolean }[]
+    /** true = 办理人未勾「写入数据」绕过（留痕 skipped，见 pushDataUpdate 的透传） */
+    skipped?: boolean
+  }
+  const arrivedDataUpdates = computed<ArrivedDataUpdateView[]>(() => {
+    const rings = props.order?.chain?.chain ?? []
+    const idx = props.index ?? -1
+    const out: ArrivedDataUpdateView[] = []
+    for (let i = 0; i < rings.length && i < idx; i++) {
+      for (const item of rings[i] ?? []) {
+        if (item.type !== 'dataUpdate') {
+          continue
+        }
+        out.push({
+          title: item.dataUpdate?.title || item.name || '数据修改',
+          fields: item.dataUpdate?.fields ?? [],
+          skipped: item.dataUpdate?.skipped === true,
+        })
+      }
+    }
+    return out
+  })
+
+  /*
+   * 「数据修改」提交前预览 + 逐环「写入数据」勾选（需求 2026-12-16，三条口径）：
+   *   ① 前面审批意见**选了还没提交**就渲染 —— 把当前选中的结论假装成一条流水
+   *      （与提交链同一套纯函数：rebuildChain 现算 stepId、分支上下文用
+   *      flowContextOfOrder、终结映射用 branchTerminalMapOf，见 utils/approvalPreview
+   *      文件头的三条口径）重算链路，planArrivedDataUpdates 差分出"提交后会新到达
+   *      哪些写库环"，卡片就地摆出来；没选结论 = 不推演，什么都不显示。
+   *   ② checkbox「写入数据」决定是否写库：默认勾 = 提交时正常写库；
+   *      不勾 = 绕过写库只留痕。勾选状态随提交体上交
+   *      （dataUpdateInline / dataUpdateSkip，见 useNodeSubmit 3.8 与 utils/dataUpdateSteps 的 skip）。
+   *   ③ 时间线显隐由执行留痕的 skipped 标记管（pushDataUpdate 透传 → ApprovalNode），
+   *      这里只负责摆卡片、收勾选。
+   * 子表单（chained）不重复列：它的写库跟随主链推进，勾选通道只挂在外层表单。
+   */
+  interface DataUpdatePreviewView {
+    stepId: string
+    name: string
+    fields: { field: string, value: string, append?: boolean }[]
+  }
+  /** 每环「写入数据」的勾选（键 = stepId；缺省 = 勾，口径②默认写库） */
+  const duWriteChoice = ref<Record<string, boolean>>({})
+  const dataUpdatePreview = computed<DataUpdatePreviewView[]>(() => {
+    if (props.chained) {
+      return []
+    }
+    const snapshot = props.order?.chain
+    const flow = snapshot?.flow
+    if (!flow?.length) {
+      return []
+    }
+    const index = activeStep.value?.index ?? -1
+    if (index < 0) {
+      return []
+    }
+    // 与 collectBody 同一份取值：预览和真正提交走的是同一个结论（口径①"选了还没提交就渲染"）
+    let drafted: { result: string, result_label: string, extra: Record<string, unknown> }
+    try {
+      const collected = collectResult()
+      if (!collected.result) {
+        return []
+      }
+      drafted = collected
+    } catch {
+      return []
+    }
+    const terminalMap = branchTerminalMapOf(snapshot)
+    const context = flowContextOfOrder(props.order)
+    const before = rebuildChain(flow, snapshot?.decisions ?? [], terminalMap, context).stepIds
+    const stepId = before[index]
+    if (!stepId) {
+      return []
+    }
+    const after = rebuildChain(
+      flow,
+      [
+        ...(snapshot?.decisions ?? []),
+        {
+          stepId,
+          result: drafted.result,
+          result_label: drafted.result_label,
+          extra: drafted.extra,
+          opinion: '',
+          handled_at: new Date().toISOString(),
+        },
+      ],
+      terminalMap,
+      context,
+    ).stepIds
+    const plan = planArrivedDataUpdates({ flow, before, after })
+    return plan.pending.map(p => ({
+      stepId: p.stepId,
+      name: p.name,
+      fields: p.spec.fields.map(f => {
+        const { text, unknown } = resolveDataUpdateValue(f.value, context)
+        // 占位符解不出就摆原样（口径与确认框一致：执行时会把它报出来，不静默）
+        return f.append === true
+          ? { field: f.field, value: unknown.length > 0 ? f.value : text, append: true }
+          : { field: f.field, value: unknown.length > 0 ? f.value : text }
+      }),
+    }))
+  })
+  /** 这一环是否勾了「写入数据」（缺省 = 勾，口径②） */
+  function duWriteOn (stepId: string): boolean {
+    return duWriteChoice.value[stepId] !== false
+  }
+  // 推演的环集合一变就清勾选：旧环的"没勾"不能赖到新环头上（驳回重走同一环也算新的一次）
+  watch(
+    () => dataUpdatePreview.value.map(p => p.stepId).join('|'),
+    () => {
+      duWriteChoice.value = {}
+    },
+  )
+
   /* ==================== 附件预览 ==================== */
 
   const overlay = ref(false)
@@ -801,10 +997,13 @@
     if (universalList.value) {
       return universalList.value.map(c => ({ text: c.label, result: c.result }))
     }
-    // 取**当前要办的那个动作**的选项（同一审批人连续多环时，动作会随着办理推进而前移）
+    // 取**当前要办的那个动作**的选项（同一审批人连续多环时，动作会随着办理推进而前移）。
+    // 「空树的环节级选项」是 HandleDock 驳回按钮的信号载体（types/approval 的 injectedOnly
+    // 分支），不是给人选的 —— 滤掉后照旧回落结论目录，别让表单切到空树 UI。
     const step = activeStep.value
-    const raw: ApprovalNodeOption[] = step?.allowedOptions?.length
-      ? step.allowedOptions
+    const allowed = presentableOptionsOf(step?.allowedOptions)
+    const raw: ApprovalNodeOption[] = allowed.length > 0
+      ? allowed
       : (step?.allowedResults?.length ? step.allowedResults : ['pass', 'reject'])
         .map(v => ({ result: v, text: APPROVAL_RESULTS.find(r => r.value === v)?.label ?? v }))
 
@@ -2211,6 +2410,13 @@
     extra: Record<string, unknown>
     opinion: string
     files: File[]
+    /**
+     * 「数据修改」内联勾选通道（需求 2026-12-16）：预览卡已摆出且勾选就地收集时置 true ——
+     * 提交侧跳过确认弹框，按 dataUpdateSkip 决定哪些环绕过写库（见 useNodeSubmit 3.8）。
+     */
+    dataUpdateInline?: boolean
+    /** 内联通道下**未勾选**「写入数据」的环节 id（勾了的环正常写库） */
+    dataUpdateSkip?: string[]
   }
 
   /**
@@ -2269,7 +2475,7 @@
   /** 收集本环节的提交体（不含 done）：连锁提交时按顺序排队用 */
   function collectBody (): SubmitBody {
     const { result, result_label, extra } = collectResult()
-    return {
+    const body: SubmitBody = {
       index: activeStep.value?.index ?? -1,
       result,
       result_label,
@@ -2277,6 +2483,14 @@
       opinion: opinion.value.trim(),
       files: attachment.value ? [attachment.value] : [],
     }
+    // 「数据修改」内联勾选通道（需求 2026-12-16）：预览卡已摆出、勾选就地收集 ——
+    // 提交侧不再弹确认框，勾了的（含 requireConfirm 环）正常写库，未勾的走 skip 绕过
+    const duPending = dataUpdatePreview.value
+    if (duPending.length > 0) {
+      body.dataUpdateInline = true
+      body.dataUpdateSkip = duPending.filter(p => !duWriteOn(p.stepId)).map(p => p.stepId)
+    }
+    return body
   }
 
   /**

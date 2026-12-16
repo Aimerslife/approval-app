@@ -350,10 +350,27 @@
     cursor: default;
 }
 
-/* 独立审批卡片里结论选项的"移除"小按钮：预览态只读，不给点（数据是深拷贝，点了也白点） */
-.flow-preview :deep(.ind-options .icon-btn) {
+/*
+ * 独立审批卡片里的结论选项：预览态**只读**。
+ * 文案输入框 / 删除按钮 / 恢复默认都指向预览用的那份深拷贝，不禁用就能改到它，
+ * 看着像"改了模板"其实只是本地副本（与上面组间轮询 / 数据查询同一理由）。
+ *
+ * 预览里把"可编辑行"还原成纯文字：输入框去边框、增删入口整个藏掉 ——
+ * 留一个能聚焦却不能改的输入框比直接显示文字更迷惑。
+ */
+.flow-preview :deep(.ind-option-del),
+.flow-preview :deep(.ind-options__restore),
+.flow-preview :deep(.ind-option-row--add),
+.flow-preview :deep(.ind-options__hint) {
+    display: none;
+}
+
+.flow-preview :deep(.ind-option-input) {
     pointer-events: none;
-    opacity: 0.35;
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: #92400E;
 }
 
 .flow-preview :deep(.vue-flow__handle) {

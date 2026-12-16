@@ -3,6 +3,7 @@ import Database from 'better-sqlite3'
 import { filterFacetValues } from '../../src/utils/biQuery'
 import { errorMessage } from '../../src/utils/errorMessage'
 import { setBiRowHandleStatus } from '../biHandleStatus'
+import { updateBiRowFields } from '../biRowUpdate'
 import { fetchBiToken, runBiSync, uploadRows } from '../biSync'
 import { config } from '../config'
 import { json, readBody } from '../http'
@@ -222,6 +223,34 @@ export const biRoutes: Route[] = [
         json(res, 200, { code: 0, data: out })
       } catch (error) {
         console.error('[biHandleStatus] 保存失败:', errorMessage(error))
+        json(res, 500, { code: -1, msg: errorMessage(error) })
+      }
+    },
+  },
+  {
+    // ─── 数据修改（审批「数据修改」卡片推进时定向写列） ───────
+    // POST /api/bi/row-update   body: { id: 'bi_rows 记录 id', fields: { '中文列名': 值, ... },
+    //   appendFields?: ['需要追加而非覆盖的中文列名'] }
+    //   请求头：Authorization: <调用者的 PB token>
+    //
+    // 与 handle-status 同一条路：审批结论要写**任意业务列**，
+    // 不能走 upload 的 upsert（那会按 sync_key 重建整行），按记录 id 定向改。
+    // 列名白名单归一、类型转换、追加合并与 data 快照合并都在服务端（见 server/biRowUpdate）——
+    // 浏览器对 bi_rows 没有写权限。
+    method: 'POST',
+    path: '/api/bi/row-update',
+    async handle ({ req, res }) {
+      try {
+        const body = await readBody(req)
+        const out = await updateBiRowFields({
+          token: String(req.headers.authorization ?? ''),
+          id: String(body?.id ?? ''),
+          fields: (body?.fields && typeof body.fields === 'object' ? body.fields : {}) as Record<string, unknown>,
+          appendFields: Array.isArray(body?.appendFields) ? body.appendFields.map(String) : undefined,
+        })
+        json(res, 200, { code: 0, data: out })
+      } catch (error) {
+        console.error('[biRowUpdate] 写入失败:', errorMessage(error))
         json(res, 500, { code: -1, msg: errorMessage(error) })
       }
     },

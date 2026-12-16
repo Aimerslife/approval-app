@@ -222,6 +222,9 @@
         />
       </div>
     </v-overlay>
+
+    <!-- 「数据修改」写库确认框（requireConfirm 卡片在提交时拉起，见 useNodeSubmit） -->
+    <DataUpdateConfirmDialog ref="duConfirm" />
   </v-container>
 </template>
 
@@ -240,6 +243,8 @@
   import { fetchAllBiRows, fetchBiRowById, proxyAvatar, sendFeishuCard } from '@/api/api'
   // 办结后时间线上方的「审批信息表」（含导出 PDF）：口径见 utils/approvalSummary
   import ApprovalSummaryTable from '@/components/approval/ApprovalSummaryTable.vue'
+  // 「数据修改」写库确认框：requireConfirm 卡片在提交时二次确认（见 useNodeSubmit 的 onDataUpdateConfirm）
+  import DataUpdateConfirmDialog from '@/components/approval/DataUpdateConfirmDialog.vue'
   // 订单号旁的「内部 / 外部流转」标识（可见范围与判定口径见组件与 utils/approvalRuntime）
   import FlowScopeChip from '@/components/approval/FlowScopeChip.vue'
   // 底部办理面板：三处办理入口共用同一份实现（内含 ApprovalHandleForm）
@@ -268,6 +273,8 @@
     receiversOf,
   } from '@/types/approval'
   import { flowContextOfOrder, optionContextOf, receiverTeamOf } from '@/utils/approvalFlow'
+  // 深链：催办卡片里「👉 点击去处理」的链接（与到达通知/超时提醒/催办消息同一条口径）
+  import { approvalDeepLink, frontendBaseUrl } from '@/utils/approvalLink'
   // 运行期视图（重算链路 / 环节负责人 / 连续同人环节合并 / 弃置段起点）：与首页表格同一口径
   import {
     discardMarkOf,
@@ -288,8 +295,10 @@
   import { toProductView } from '@/utils/biRowFields'
   import { getApprovalOrder, getApprovalOrderByNo, updateApprovalOrder } from '@/utils/collection'
   // 损耗测算核心：与 /lossCalc 测算页、详情弹窗同一份公式（实时兜底口径）
-  import { buildLiveLossCalcSnapshot, strOf } from '@/utils/lossCalcCore'
+  import { buildLiveLossCalcSnapshot, lossCalcHasResult, strOf } from '@/utils/lossCalcCore'
   import { generateMockData, PRODUCT_HEADERS } from '@/utils/mockProduct'
+  // 审批人身份（部门审批人的部门清单）与单据部门归属判定：与服务端 mineOrders 同一份口径
+  import { approverDeptsOf, deptOwnsOrder } from '@/utils/organazation'
   // 权限判定表：管理员及以上不受"我名下"限制（见 canManageAllOrders / utils/permissions）
   import { canAct } from '@/utils/permissions'
   import { formatTimeDiff } from '@/utils/utils'
@@ -385,8 +394,8 @@
       appStore.notify('当前环节没有可发送的对象（缺 open_id 与邮箱），无法催办', 'warning')
       return
     }
-    const base = import.meta.env.VITE_PUBLIC_BASE_URL || window.location.origin
-    const link = `${base}/approvalPage?order_no=${encodeURIComponent(orderNo.value)}&from=feishu`
+    // 深链口径收拢到 utils/approvalLink（与到达通知/超时提醒/催办消息同一条链接）
+    const link = approvalDeepLink(orderNo.value, frontendBaseUrl())
     /*
      * 已等待时长：与表格「进度」列、服务端催办跑批**同一套口径** —— 工作日小时（周末不计）。
      * 这里只报数字、不给"超时 / 滞留"的结论：那两档要读「提醒设置」里配的阈值，
@@ -648,8 +657,8 @@
    * 登录信息拿不到时（未登录 / 测试环境）退回"当前审批人 → 最后一条已办的人"，与旧版一致。
    */
   const queueAnchor = computed<ApprovalChainItem | undefined>(() =>
-    // 登录者形状统一由 store 给（userStore.member，口径与链上认人一致）
-    userStore.member ?? currentApprover.value ?? lastHandler.value)
+    // 登录者形状统一由 store 给（effectiveMember：测试视角 = 被模拟者，口径与链上认人一致）
+    userStore.effectiveMember ?? currentApprover.value ?? lastHandler.value)
 
   /** 队列里当前这张单的位置；-1 = 不在队列里（刚办完、已交接给别人，或本身就是别人的单） */
   const queueIndex = computed(() => {
@@ -669,11 +678,14 @@
   const prevOrder = computed(() => queueCursor.value.prev)
   const nextOrder = computed(() => queueCursor.value.next)
 
-  /** 队列概览（按钮 title 用）：让人知道翻的是哪一批单 —— 管理员是全部，员工是自己名下 */
+  /** 队列概览（按钮 title 用）：让人知道翻的是哪一批单 —— 管理员全部、部门审批人是部门内+我相关、员工是自己名下 */
   const queueScope = computed(() => {
     const count = approverQueue.value.length
     if (canManageAllOrders.value) {
       return `全部在办审批单（${count} 张）`
+    }
+    if (approverDeptsOf(userStore.effectiveMember?.name).length > 0) {
+      return `我相关的与部门内的在办审批单（${count} 张）`
     }
     const who = queueAnchor.value?.name ?? ''
     return `${who ? `${who} 的` : ''}在办审批单（${count} 张）`
@@ -705,13 +717,26 @@
       const pending = all.filter(o => Number(o.status ?? APPROVAL_STATUS.PENDING) === APPROVAL_STATUS.PENDING)
       /*
        * 管理员及以上：**不受"我名下"限制**，在所有在办单里翻（见 utils/permissions 的 approval:manageAll）。
-       * 一般员工：只在自己名下的在办单里翻（锚点见 queueAnchor）。
+       * 部门审批人：**我相关的 ∪ 部门内的**（他担任部门审批人的部门下所有团队的在办单，
+       * 见 utils/organazation 的 approverDeptsOf / deptOwnsOrder —— 与服务端 mineOrders 的
+       * history 收口同一份判定）。
+       * 其余（一般员工 / 团队审批人）：只在自己名下的在办单里翻（锚点见 queueAnchor）。
        */
       if (canManageAllOrders.value) {
         approverQueue.value = pending
         return
       }
       const anchor = queueAnchor.value
+      // 部门档同样按**生效身份**算（测试视角 = 被模拟者）——模拟部门审批人时
+      // 队列才是"他部门内的单"，与 mine.vue 归属闸同一份身份口径
+      const myDepts = approverDeptsOf(userStore.effectiveMember?.name)
+        .map(d => d.replace(/\s+/g, '').toLowerCase())
+      if (myDepts.length > 0) {
+        approverQueue.value = pending.filter(o =>
+          (anchor ? sameApprover(approverOfOrder(o), anchor) : false)
+          || deptOwnsOrder(o, myDepts))
+        return
+      }
       if (!anchor) {
         approverQueue.value = []
         return
@@ -771,6 +796,7 @@
     chain: runtime.value.chain,
     stepIds: runtime.value.stepIds,
     flow: orderDatas.value?.chain?.flow,
+    currentStep: runtime.value.currentStep,
   }))
   async function getDatas () {
     // 优先按 URL 上的单号取：首页「前往审批」、飞书卡片回跳、催办链接都靠它。
@@ -817,8 +843,15 @@
   const liveCalc = ref<LossCalcSnapshot | null>(null)
   let calcToken = 0
 
-  /** 展示口径：回写快照优先，没有才用实时测算（传给 ProductInfoCard 画成测算条） */
-  const calcCard = computed<LossCalcSnapshot | null>(() => orderDatas.value?.loss_calc ?? liveCalc.value)
+  /**
+   * 展示口径：回写快照优先，没有才用实时测算（传给 ProductInfoCard 画成测算条）。
+   * 费表缺失（best 为空，没有任何一档费表查到）的快照没有结论可看 —— 按需求口径整块隐藏，
+   * 不再显示「— / 费表缺失」占位（判据单源在 lossCalcCore 的 lossCalcHasResult）。
+   */
+  const calcCard = computed<LossCalcSnapshot | null>(() => {
+    const snap = orderDatas.value?.loss_calc ?? liveCalc.value
+    return lossCalcHasResult(snap) ? snap : null
+  })
 
   /** 「去测算」跳转参数：单据 relation（BI 行 id），测算页（/lossCalc）按 query.id 取数 */
   const calcRelation = computed(() => String(orderDatas.value?.relation ?? '').trim())
@@ -944,12 +977,15 @@
    * 否则结论结构 / 终态判定 / 必填校验会各自漂。
    * 这里只负责把落库后的最新记录同步回本地 orderDatas。
    */
+  /** 「数据修改」写库确认框实例（requireConfirm 卡片提交时由 useNodeSubmit 拉起） */
+  const duConfirm = ref<InstanceType<typeof DataUpdateConfirmDialog> | null>(null)
   const { submitNode } = useNodeSubmit({
     order: orderDatas,
     onUpdated: updated => {
       orderDatas.value = { ...orderDatas.value, ...updated }
     },
     onMessage: (text, color) => appStore.notify(text, color),
+    onDataUpdateConfirm: info => duConfirm.value?.ask(info) ?? Promise.resolve(true),
   })
 
   async function onNodeSubmit (payload: NodeSubmitPayload) {

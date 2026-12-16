@@ -235,6 +235,19 @@
           />
         </template>
 
+        <!--
+        淘汰团队：只读展示。值只存在 bi_rows.eliminate_teams 真列里，
+        不在 data 快照、不在 BI 映射表，BI 同步 / Excel 上传不会把它刷掉；
+        写入由审批流程按需配置（原「不接收」自动追加逻辑已移除）。
+      -->
+        <template #item.淘汰团队="{ item }">
+          <span
+            class="text-[12px] text-truncate d-inline-block"
+            style="max-width: 108px"
+            :title="String(item[ELIMINATE_TEAMS_KEY] ?? '')"
+          >{{ String(item[ELIMINATE_TEAMS_KEY] ?? '') || '—' }}</span>
+        </template>
+
         <template #item.__task_status__="{ item }">
           <!--
           「进行中」但实际办不下去（流程卡住 / 当前环节没有审批人）时补一个警示图标：
@@ -313,6 +326,7 @@
   import { useAppStore } from '@/stores/app'
   // BI 组件 id（审批任务 / 流程模拟共用同一批 bi_rows，别各写一份字面量）
   import { APPROVAL_BI_COMPONENT_ID } from '@/utils/biComponent'
+  import { ELIMINATE_TEAMS_KEY } from '@/utils/eliminateTeams'
   import { errorMessage } from '@/utils/errorMessage'
   import { HANDLE_STATUS_KEY, HANDLE_STATUS_OPTIONS, type HandleStatus } from '@/utils/handleStatus'
   import { type ExportColumn, exportExcel, formatDatas } from '@/utils/utils'
@@ -408,6 +422,16 @@
       fixed: 'end' as const,
       width: 96,
       minWidth: 96,
+    },
+    // 淘汰团队：审批「不接收」自动追加的流程维护列，与处理情况并排钉在右侧
+    {
+      title: ELIMINATE_TEAMS_KEY,
+      key: ELIMINATE_TEAMS_KEY,
+      sortable: true,
+      align: 'center' as const,
+      fixed: 'end' as const,
+      width: 120,
+      minWidth: 120,
     },
     // 任务状态：永远排在最后、固定在右侧。
     {
@@ -723,6 +747,11 @@
     return { title: HANDLE_STATUS_KEY, key: HANDLE_STATUS_KEY, width: 96 }
   }
 
+  /** 淘汰团队列的导出列（审批「不接收」自动追加的真列，与处理情况同一条导出链路） */
+  function eliminateTeamsExportColumn (): ExportColumn {
+    return { title: ELIMINATE_TEAMS_KEY, key: ELIMINATE_TEAMS_KEY, width: 120 }
+  }
+
   /** 导出当前筛选下的全部行 */
   async function exportToExcel () {
     if (exporting.value) return
@@ -744,6 +773,7 @@
       await exportExcel(all.map(item => formatDatas(item)), '导出数据', [
         ...fieldExportColumns(),
         handleStatusExportColumn(),
+        eliminateTeamsExportColumn(),
         taskStatusExportColumn(),
       ])
     } catch (error) {
@@ -777,6 +807,7 @@
       await exportExcel(all.map(item => formatDatas(item)), '导出数据', [
         ...fieldExportColumns(),
         handleStatusExportColumn(),
+        eliminateTeamsExportColumn(),
         taskStatusExportColumn(),
       ])
     } catch (error) {

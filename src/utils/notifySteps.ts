@@ -1,6 +1,8 @@
 import type { ApprovalChain, ApprovalChainItem, ApprovalFlow } from '@/types/approval'
 import { sendFeishuCard } from '@/api/api'
 import { collectApprovalSteps, collectNotifySteps } from '@/types/approval'
+// 深链：把「直达该单办理页」的链接拼进消息（口径只有一份，见 utils/approvalLink）
+import { approvalDeepLink, frontendBaseUrl } from '@/utils/approvalLink'
 // 到达通知的纯逻辑（文案 / 位置计算）：不依赖 PB 客户端，能被 tsx 直接跑断言
 import { arrivedFrom, buildArrivalText, previousApprovalText } from '@/utils/arrivalNotice'
 // 测试闸门（⚠️ 临时，见该文件头）：测试期把所有到达通知**改发**给指定的人
@@ -294,6 +296,12 @@ export function planArrivedNotifies (opts: {
   const from = arrivedFrom(opts.before, opts.after)
   const ctx = opts.context ?? {}
   /*
+   * 深链（👉 直达该单的办理页）：到达通知原来只有单号是纯文本，收件人得自己打开系统再翻。
+   * 提醒环与待审批环共用同一条链接；拿不到前缀（Node 里没配 VITE_PUBLIC_BASE_URL）时为空串，
+   * 后面拼文案时会自动省掉这一行 —— 宁缺勿错，不猜域名。
+   */
+  const link = opts.orderNo ? approvalDeepLink(opts.orderNo, frontendBaseUrl()) : ''
+  /*
    * 推进前**已经到达过**的环节 id（文件头第 1 条口径「已在链上不重发」的落点）。
    *
    * ⚠️ 为什么只靠 `from`（公共前缀）不够：「飞书提醒」环是**到达即穿过**的，
@@ -333,6 +341,8 @@ export function planArrivedNotifies (opts: {
         `【审批提醒】${title}`,
         opts.orderNo ? `单号：${opts.orderNo}` : '',
         body,
+        // 直达链接放最后一行（飞书文本消息会自动把 URL 变成可点的蓝字）
+        link ? `👉 点击去处理：${link}` : '',
       ].filter(Boolean).join('\n')
       const targets = notifyTargets(info.members)
       /*
@@ -387,6 +397,8 @@ export function planArrivedNotifies (opts: {
       title: step.name,
       orderNo: opts.orderNo,
       previous: opts.afterChain ? previousApprovalText(opts.afterChain, i) : '',
+      // 与提醒环同一条深链：待审批的人点一下直达该单（见本函数开头的 link 说明）
+      ...(link ? { link } : {}),
     })
     items.push({ stepId, kind: 'approval', title, text, targets: notifyTargets(step.members) })
   }

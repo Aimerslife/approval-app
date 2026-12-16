@@ -158,12 +158,10 @@ declare global {
   const useAsyncQueue: typeof import('@vueuse/core').useAsyncQueue
   const useAsyncState: typeof import('@vueuse/core').useAsyncState
   const useAttrs: typeof import('vue').useAttrs
-  const useAutoGrowInputWidth: typeof import('../src/composables/useAutoGrowInputWidth').useAutoGrowInputWidth
   const useAvatarDirectory: typeof import('../src/stores/avatarDirectory').useAvatarDirectory
   const useAvatarSrc: typeof import('../src/composables/useAvatarSrc').useAvatarSrc
   const useBase64: typeof import('@vueuse/core').useBase64
   const useBattery: typeof import('@vueuse/core').useBattery
-  const useBiDataStore: typeof import('../src/stores/biData').useBiDataStore
   const useBiTableFilters: typeof import('../src/composables/useBiTableFilters').useBiTableFilters
   const useBluetooth: typeof import('@vueuse/core').useBluetooth
   const useBreakpoints: typeof import('@vueuse/core').useBreakpoints
@@ -270,6 +268,7 @@ declare global {
   const useRefHistory: typeof import('@vueuse/core').useRefHistory
   const useResizeObserver: typeof import('@vueuse/core').useResizeObserver
   const useResponsibilityStore: typeof import('../src/stores/responsibility').useResponsibilityStore
+  const useRoleSimulationStore: typeof import('../src/stores/roleSimulation').useRoleSimulationStore
   const useRoute: typeof import('vue-router').useRoute
   const useRouteAccessStore: typeof import('../src/stores/routeAccess').useRouteAccessStore
   const useRouter: typeof import('vue-router').useRouter
@@ -353,6 +352,9 @@ declare global {
   // @ts-ignore
   export type { AvatarLookup, MemberDetail } from '../src/stores/avatarDirectory'
   import('../src/stores/avatarDirectory')
+  // @ts-ignore
+  export type { SimulatedPerson } from '../src/stores/roleSimulation'
+  import('../src/stores/roleSimulation')
   // @ts-ignore
   export type { UserInfo, UserPreferences } from '../src/stores/user'
   import('../src/stores/user')

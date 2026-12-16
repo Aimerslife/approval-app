@@ -1,24 +1,3 @@
-<!--
-  损耗测算「内核」组件（详情页 / 审批页同一份渲染）。
-
-  只渲染内核三件套，外壳（容器边框、头部标题、日期、「实时」徽标、总净损益行）由调用方
-  按各自页面原来的风格自己包：
-    · 审批页（ProductInfoCard）＝「损耗测算」分组标题、无边框（维持产品卡内分组块的原样子）；
-    · 详情页（ApprovalDetailView）＝loss-calc-block 边框块 + 头部（标题 + 快照日期 + 「实时」徽标）
-      + 「当前分布总净损益」行（维持详情弹窗的原样子）。
-
-  交互形态与审批页一致：
-    · 常态只露一行最佳方案（自然语句：「8折售卖全部 500 件，单件损益 +$1.2，合计 +$600」）；
-    · 右侧「方案对比」展开明细表（方案 A/B/C 全部按「全部库存给该方案」口径：件数=totalQty、
-      合计=单件×totalQty；快照 plans 自带的 qty/total 是「当前分布」语义——最优方案拿全部库存、
-      其余方案 qty=0，直接摆出来对比不出高低，故这里按对比口径重算；正绿负红，最佳方案行标星）；
-    · 「去测算」按 /lossCalc?id=<relation> 跳测算页调参复算，relation 缺省时按钮禁用。
-
-  数据口径在调用方：
-    · 快照优先 —— 单上已有 /lossCalc 测算页「回写审批单」落下的 loss_calc（业务确认过的结论）；
-    · 实时兜底 —— 没回写的单按 relation 现算一份（实时徽标由调用方在外壳上显示）；
-    · 费表缺失的方案显示「— / 费表缺失」；金额统一 USD。
--->
 <template>
   <div class="lc-wrap">
     <div v-if="card">
@@ -57,8 +36,10 @@
           <tr>
             <th class="text-left">方案</th>
             <th class="text-right">件数</th>
+            <th class="text-right">回款/单</th>
             <th class="text-right">单件损益</th>
             <th class="text-right">合计损益</th>
+            <th class="text-right">合计回款</th>
           </tr>
         </thead>
 
@@ -70,8 +51,11 @@
             </td>
 
             <td class="text-right">{{ row.qty }} 件</td>
+            <!-- 回款不是损益，不染正绿负红（与测算页明细表同口径） -->
+            <td class="text-right">{{ row.recvUnit == null ? '—' : lcUsd(row.recvUnit) }}</td>
             <td class="text-right">{{ row.unit == null ? '—' : lcUsd(row.unit) }}</td>
             <td class="text-right">{{ row.total == null ? '— / 费表缺失' : lcUsd(row.total) }}</td>
+            <td class="text-right">{{ row.recvTotal == null ? '—' : lcUsd(row.recvTotal) }}</td>
           </tr>
         </tbody>
       </v-table>
@@ -105,7 +89,7 @@
   const isDark = computed(() => theme.global.name.value === 'dark')
 
   /** 方案对比区展开态（默认收起：一行最佳方案 + 右侧两按钮） */
-  const expanded = ref(false)
+  const expanded = ref(true)
 
   /** 损益配色：正=绿 / 负=红 / 零或缺失不染色（Vuetify 文本色类） */
   function pnlCls (n: number | null | undefined) {
@@ -158,6 +142,10 @@
     qty: number
     unit: number | null
     total: number | null
+    /** 单件回款（USD）：未扣采购与头程前的值 = 单件损益 +（单件成本 + 头程）；费表未就绪 / 快照无 params 为 null */
+    recvUnit: number | null
+    /** 合计回款（USD）= 单件回款 × 对比件数；同上为 null */
+    recvTotal: number | null
     cls: string
     best: boolean
   }
@@ -169,19 +157,27 @@
    * 对比要回答的是「全部库存给这个方案会怎样」：件数统一取 totalQty、
    * 合计 = 单件 × totalQty（费表缺失显示 — / 费表缺失）；最优方案行与 best.total 天然相等。
    * 与快照 best.label 同名的方案行标星（即一行简略里展示的最佳方案）。
+   *
+   * 回款列（未扣采购与头程前的值）在渲染端现算：baseCost 取快照 params 留存的
+   * 单件成本 + 头程（回写与实时兜底两条链路都带 params，历史快照同样可算），
+   * 无需改快照结构；params 缺失（极端历史数据）时显示 —。
    */
   const calcRows = computed<CalcRow[]>(() => {
     const c = props.card
     if (!c) return []
+    const baseCost = c.params ? (c.params.costUnit ?? 0) + (c.params.headFreight ?? 0) : null
     return [
       ...c.plans.map(p => {
         const total = p.unit == null ? null : round2(p.unit * c.totalQty)
+        const recvUnit = baseCost == null || p.unit == null ? null : round2(p.unit + baseCost)
         return {
           key: `lc-${p.key}`,
           label: p.label,
           qty: c.totalQty,
           unit: p.unit,
           total,
+          recvUnit,
+          recvTotal: recvUnit == null ? null : round2(recvUnit * c.totalQty),
           cls: pnlCls(total),
           best: c.best?.label === p.label,
         }

@@ -451,24 +451,29 @@
       <v-col class="calc-col-grid" cols="4">
         <AppSection accent icon="mdi-cart-outline" title="方案 A · 售卖">
           <template #hint>
-            折扣口径
+            {{ discountText }}售卖
           </template>
 
           <template #actions>
-            <!-- 小尺寸 toggle：VBtnGroup 容器高度被 density 钉死（48/40/36px），
-                 子按钮 height:auto 会被 stretch 到容器高——size 只缩字号不缩高度，
-                 真正的高度由 .lc-discount-toggle 覆盖到 24px -->
-            <v-btn-toggle
-              v-model="discount"
-              class="lc-discount-toggle"
-              density="compact"
-              divided
-              mandatory
-              variant="outlined"
-            >
-              <v-btn size="x-small" :value="0.5">5 折</v-btn>
-              <v-btn size="x-small" :value="0.8">8 折</v-btn>
-            </v-btn-toggle>
+            <!-- 折扣可手改：输入「折」数（5 = 5 折、5.5 = 5.5 折，默认 5），
+                 实时驱动方案 A 的成交价 / 佣金 / 配送费与费用明细；
+                 高度走全局 .filter-input 紧凑档（28px），与右侧单位 chip 对齐 -->
+            <div class="lc-discount">
+              <span class="lc-discount-label">折扣</span>
+
+              <v-text-field
+                v-model.number="discountZhe"
+                class="filter-input lc-discount-input"
+                density="compact"
+                hide-details
+                :max="10"
+                :min="0.1"
+                step="0.5"
+                suffix="折"
+                type="number"
+                variant="outlined"
+              />
+            </div>
 
             <v-chip color="primary" size="x-small" variant="tonal">CNY</v-chip>
           </template>
@@ -518,11 +523,33 @@
                 <span class="rl-value" :class="pnlClass(sellPnl)">{{ cnySigned(sellPnl) }}</span>
               </div>
             </div>
-
-            <div v-if="otherDiscountNet !== null" class="result-note">
-              另一档（{{ otherDiscountText }}）单件净回款 {{ cnySigned(otherDiscountNet) }}
-            </div>
           </div>
+
+          <!-- 测算公式折叠：符号公式 + 当前参数取值（USD，与费用明细同口径） -->
+          <button class="formula-toggle" type="button" @click="toggleFormula('sell')">
+            <v-icon size="14">{{ formulaOpen.sell ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            测算公式
+          </button>
+
+          <v-expand-transition>
+            <div v-if="formulaOpen.sell" class="formula-box">
+              <div class="formula-line">单件净回款 = 成交价 ×（1 − 佣金率%）− FBA配送费 −（单件成本 + 单件头程）</div>
+
+              <div class="formula-line">
+                其中 成交价 = 售价 × 折扣 = {{ usd(price) }} × {{ discountText }} = {{ usd(priceAfterDiscount) }}
+              </div>
+
+              <div class="formula-line">
+                FBA配送费 按成交价判价格列 + 计费重量查费率表（{{ shipFeeSell ? shipFeeSell.source : '未出：需计费重量' }}）
+              </div>
+
+              <div class="formula-line formula-line--value">
+                = {{ usd(priceAfterDiscount) }} ×（1 − {{ commission }}%）− {{ usd(shipFeeSell?.fee ?? 0) }} −（{{ usd(costUnit) }} + {{ usd(headFreight) }}）= {{ usdSigned(perSellNet) }}
+              </div>
+
+              <div class="formula-line">总净损益 = 单件净回款 × 售卖件数 −（单件成本 + 头程）× 售卖件数</div>
+            </div>
+          </v-expand-transition>
         </AppSection>
 
         <!-- 方案 B：清算回收——同一批售卖数量按清算口径处置 -->
@@ -600,6 +627,32 @@
               对比方案 A（{{ discountText }}）：每件{{ liquidVsSell >= 0 ? '多' : '少' }}收 {{ cny(Math.abs(liquidVsSell)) }}
             </div>
           </div>
+
+          <!-- 测算公式折叠：符号公式 + 当前参数取值（USD，与费用明细同口径） -->
+          <button class="formula-toggle" type="button" @click="toggleFormula('liquid')">
+            <v-icon size="14">{{ formulaOpen.liquid ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            测算公式
+          </button>
+
+          <v-expand-transition>
+            <div v-if="formulaOpen.liquid" class="formula-box">
+              <div class="formula-line">单件净回款 = ASP × 回收率% ×（1 − 佣金率%）− 清算处理费 −（单件成本 + 单件头程）</div>
+
+              <div class="formula-line">
+                其中 总回款 = ASP × 回收率 = {{ usd(aspVal) }} × {{ recoverRate }}% = {{ usd(liquidGross) }}
+              </div>
+
+              <div class="formula-line">
+                清算处理费 按计费重量查批量清货费表（{{ liquidFee ? liquidFee.source : '未出：需计费重量' }}）
+              </div>
+
+              <div class="formula-line formula-line--value">
+                = {{ usd(liquidGross) }} ×（1 − {{ commission }}%）− {{ usd(liquidFee?.fee ?? 0) }} −（{{ usd(costUnit) }} + {{ usd(headFreight) }}）= {{ usdSigned(perLiquidNet) }}
+              </div>
+
+              <div class="formula-line">总净损益 = 单件净回款 × 清算件数 −（单件成本 + 头程）× 清算件数</div>
+            </div>
+          </v-expand-transition>
         </AppSection>
 
         <!-- 方案 C：弃置 -->
@@ -629,17 +682,40 @@
               </div>
             </div>
           </div>
+
+          <!-- 测算公式折叠：符号公式 + 当前参数取值（USD，与费用明细同口径） -->
+          <button class="formula-toggle" type="button" @click="toggleFormula('dispose')">
+            <v-icon size="14">{{ formulaOpen.dispose ? 'mdi-chevron-up' : 'mdi-chevron-down' }}</v-icon>
+            测算公式
+          </button>
+
+          <v-expand-transition>
+            <div v-if="formulaOpen.dispose" class="formula-box">
+              <div class="formula-line">单件弃置亏损 = 单件成本 + 单件头程 + 弃置费（查表）</div>
+
+              <div class="formula-line">
+                弃置费 按计费重量查移除/弃置费表（{{ removalFee ? removalFee.source : '未出：需计费重量' }}）
+              </div>
+
+              <div class="formula-line formula-line--value">
+                = {{ usd(costUnit) }} + {{ usd(headFreight) }} + {{ usd(removalFee?.fee ?? 0) }} = −{{ usd(perDisposeLoss) }}
+              </div>
+
+              <div class="formula-line">弃置总亏损 = 单件弃置亏损 × 弃置件数</div>
+            </div>
+          </v-expand-transition>
         </AppSection>
       </v-col>
     </v-row>
 
-    <!-- 费用明细：整页宽区块，置于两栏行下方=页面最底部；方案 A 两档对比 + B/C 分项
+    <!-- 费用明细：整页宽区块，置于两栏行下方=页面最底部；方案 A 按当前折扣一档 + B/C 分项
          （公式单源 lossCalcCore），跟随参数/分布实时更新，可导出 Excel；
          列多 → 容器横向滚动、不撑破整页布局 -->
-    <div class="px-3">
+    <div class="mt-3">
       <AppSection class="lc-detail" icon="mdi-clipboard-text-outline" title="费用明细">
         <template #hint>
-          方案 A 两档对比（「利润/单」列即取优依据），件数随左侧处置分布联动；金额列均为 USD
+          方案 A 按当前折扣（{{ discountText }}）核算，件数随左侧处置分布联动；金额列均为 USD；
+          回款 = 未扣采购与头程前的值（单件损益 + 采购 + 头程）
         </template>
 
         <template #actions>
@@ -662,7 +738,7 @@
                 <th rowspan="2">采购/单 (USD)</th>
                 <th rowspan="2">头程/单 (USD)</th>
 
-                <th v-for="d in detailRows" :key="d.key" class="lc-dgroup" :colspan="d.items.length + 3">
+                <th v-for="d in detailRows" :key="d.key" class="lc-dgroup" :colspan="d.items.length + 5">
                   {{ d.label }}
                 </th>
               </tr>
@@ -670,9 +746,11 @@
               <tr>
                 <template v-for="d in detailRows" :key="d.key">
                   <th v-for="(it, i) in d.items" :key="it.label" :class="{ 'lc-dfirst': i === 0 }">{{ it.label }}</th>
+                  <th>回款/单 (USD)</th>
                   <th>利润/单 (USD)</th>
                   <th>件数</th>
                   <th>合计损益 (USD)</th>
+                  <th>合计回款 (USD)</th>
                 </template>
               </tr>
             </thead>
@@ -697,6 +775,8 @@
                     {{ it.value == null ? '—' : usd(it.value) }}
                   </td>
 
+                  <td class="lc-dnum">{{ d.recvUnit == null ? '—' : usd(d.recvUnit) }}</td>
+
                   <td class="lc-dnum" :class="d.unit == null ? '' : pnlClass(d.unit)">
                     {{ d.unit == null ? '—' : usd(d.unit) }}
                   </td>
@@ -706,6 +786,8 @@
                   <td class="lc-dnum" :class="d.total == null ? '' : pnlClass(d.total)">
                     {{ d.total == null ? '—' : usd(d.total) }}
                   </td>
+
+                  <td class="lc-dnum">{{ d.recvTotal == null ? '—' : usd(d.recvTotal) }}</td>
                 </template>
               </tr>
             </tbody>
@@ -728,8 +810,8 @@
   import { bandOfPrice, FBA_TIER_LABEL, FBA_TIER_OPTIONS, inferTier, lookupFbaFee, lookupLiquidationFee, lookupRemovalFee } from '@/utils/fbaFees'
   import { fetchWithTimeout } from '@/utils/fetchTimeout'
   // 单件损益/最优解公式单源：与审批详情「打开即测」共用同一份实现（utils/lossCalcCore）；
-  // planFeeDetails=方案费用分项（费用明细表用）、sellVariants/discountTextOf=方案 A 两折扣档
-  import { discountTextOf, pickBestPlan, planFeeDetails, planUnitPnls, sellVariants } from '@/utils/lossCalcCore'
+  // planFeeDetails=方案费用分项（费用明细表用）、sellPlanLabel/discountTextOf=方案 A 折扣档文案
+  import { discountTextOf, pickBestPlan, planFeeDetails, planUnitPnls, sellPlanLabel } from '@/utils/lossCalcCore'
   // 费用明细导出 Excel（动态 import xlsx 的封装）
   import { exportExcel } from '@/utils/utils'
 
@@ -906,13 +988,14 @@
       return { ...u, key: k, label, icon, color, qty, total: u.ready ? u.unit * qty : null }
     }
     return [
-      mk('sell', '方案 A · 售卖', 'mdi-cart-outline', 'primary'),
+      mk('sell', `方案 A · ${discountTextOf(discount.value)}售卖`, 'mdi-cart-outline', 'primary'),
       mk('liquid', '方案 B · 清算', 'mdi-chart-line', 'success'),
       mk('dispose', '方案 C · 弃置', 'mdi-delete-outline', 'error'),
     ]
   })
 
-  const discount = ref<0.5 | 0.8>(0.5)
+  /** 方案 A 折扣率（0~1 小数）：默认 5 折，页面输入框按「折」数可手改 */
+  const discount = ref(0.5)
   const commission = ref(15)
   // FBA 配送费不再手填：按尺寸分段 + 计费重量查 utils/fbaFees 费率表
   // （美国站 2026 非旺季基准价；计费重量预填 BI「单品毛重(g)」，可手改）
@@ -984,8 +1067,27 @@
     costUnit.value = autoCost.value
   }
 
-  const discountText = computed(() => (discount.value === 0.5 ? '5 折' : '8 折'))
-  const otherDiscountText = computed(() => (discount.value === 0.5 ? '8 折' : '5 折'))
+  // 折扣输入框口径：「折」数（5 = 5 折、5.5 = 5.5 折），与 discount（0~1 小数）双向换算；
+  // 清空/非法值不写回（等用户继续输入），范围收敛到 0.1~10 折
+  const discountZhe = computed({
+    get: () => Math.round(discount.value * 100) / 10,
+    set: (v: number | string) => {
+      if (v === '' || v == null) return
+      const n = Number(v)
+      if (!Number.isFinite(n) || n <= 0) return
+      discount.value = Math.min(10, Math.max(0.1, Math.round(n * 10) / 10)) / 10
+    },
+  })
+  /** 当前折扣档文案（如「5折」「5.5折」），结果卡 / 费用明细 / 提示共用 */
+  const discountText = computed(() => discountTextOf(discount.value))
+
+  // ---------- 方案卡片「测算公式」折叠 ----------
+  // 每张方案卡底部一个切换行，点击展开公式与当前参数取值（USD，与费用明细同口径）。
+  // 三张卡各自独立开合；默认全部收起，不占结果区空间。
+  const formulaOpen = ref({ sell: false, liquid: false, dispose: false })
+  function toggleFormula (key: keyof typeof formulaOpen.value) {
+    formulaOpen.value[key] = !formulaOpen.value[key]
+  }
 
   // ---------- 分布联动 ----------
   const sellQty = computed(() => planQty.value.sell)
@@ -1017,11 +1119,6 @@
   const perSellNet = computed(() =>
     price.value * discount.value * (1 - commission.value / 100) - (shipFeeSell.value?.fee ?? 0),
   )
-  const otherDiscountNet = computed(() => {
-    const d = discount.value === 0.5 ? 0.8 : 0.5
-    const fee = feeOf(fbaTier.value, billWeightG.value, price.value * d)?.fee ?? 0
-    return Math.round((price.value * d * (1 - commission.value / 100) - fee) * 100) / 100
-  })
   const sellRevenue = computed(() => perSellNet.value * sellQty.value)
   const sellCost = computed(() => (costUnit.value + headFreight.value) * sellQty.value)
   const sellPnl = computed(() => sellRevenue.value - sellCost.value)
@@ -1077,6 +1174,7 @@
   // ---------- 三方案最优组合求解（ASP 固定为当前售价，不做调价优化） ----------
   // 单件损益三方案走核心实现（utils/lossCalcCore，与审批详情「打开即测」同一份公式）：
   // ready 标记该方案的查表费是否已取到（计费重量未填时费表查不出，该方案不参与求解）。
+  // 方案 A 的展示名带当前折扣档（方案 A · 5折售卖）——最优解横幅、回写快照、对比表文案一致。
   const planUnits = computed(() =>
     planUnitPnls({
       price: price.value,
@@ -1089,7 +1187,7 @@
       recoverRate: recoverRate.value,
       fxRate: fxRate.value,
       aspPrice: aspPrice.value,
-    }),
+    }).map(u => (u.key === 'sell' ? { ...u, label: sellPlanLabel(discount.value) } : u)),
   )
 
   /**
@@ -1106,10 +1204,9 @@
     planQty.value[key] = totalQty.value
   }
 
-  // ---------- 费用明细表（方案 A 两档 + B/C 分项，可导出 Excel） ----------
-  // 公式单源 lossCalcCore：sellVariants 摆 5 折 / 8 折两档对比（「利润/单」列即两档比较依据），
-  // planFeeDetails 取 B 清算 / C 弃置；件数随左侧处置分布联动——当前折扣档承接方案 A 的件数
-  // （另一档 0 件）、B / C 各自承接；合计 = 单件 × 件数（费表缺失的分项显示「—」）。
+  // ---------- 费用明细表（方案 A 当前折扣一档 + B/C 分项，可导出 Excel） ----------
+  // 公式单源 lossCalcCore：planFeeDetails 一次给出 A/B/C（A 用当前折扣档），
+  // 件数随左侧处置分布联动；合计 = 单件 × 件数（费表缺失的分项显示「—」）。
   // 与审批详情页（打开即测）同一份公式，改口径只动 lossCalcCore。
 
   /** 当前页面参数 → 核心公式入参（明细表实时口径，跟随上方参数区与左侧分布） */
@@ -1128,52 +1225,66 @@
 
   interface LcDetailGroup {
     key: string
-    /** 方案 A 的折扣档（B/C 为 null） */
-    discount: number | null
     label: string
-    /** Excel 列前缀：A·5折 / A·8折 / B / C */
+    /** Excel 列前缀：A·5折 / B / C */
     tag: string
     ready: boolean
     unit: number | null
     items: PlanFeeItem[]
     qty: number
     total: number | null
+    /** 单件回款（USD）：未扣采购与头程前的值 = 单件损益 +（单件成本 + 头程）；费表未就绪为 null */
+    recvUnit: number | null
+    /** 合计回款（USD）= 单件回款 × 件数；费表未就绪为 null */
+    recvTotal: number | null
   }
 
   const detailRows = computed<LcDetailGroup[]>(() => {
     const base = lcBase.value
-    const groups: LcDetailGroup[] = sellVariants(base).map(v => ({
-      key: `sell@${v.discount}`,
-      discount: v.discount,
-      label: `方案 A · ${discountTextOf(v.discount)}售卖`,
-      tag: `A·${discountTextOf(v.discount)}`,
-      ready: v.detail.ready,
-      unit: v.detail.ready ? v.detail.unit : null,
-      items: v.detail.items,
-      qty: 0,
-      total: null,
-    }))
-    for (const d of planFeeDetails(base).slice(1)) {
+    const [sell, ...others] = planFeeDetails(base)
+    const groups: LcDetailGroup[] = []
+    // 方案 A 只摆当前折扣一档（不再 5 折 / 8 折两档对比），件数取左侧「方案 A」分布
+    if (sell) {
+      groups.push({
+        key: 'sell',
+        label: sellPlanLabel(discount.value),
+        tag: `A·${discountTextOf(discount.value)}`,
+        ready: sell.ready,
+        unit: sell.ready ? sell.unit : null,
+        items: sell.items,
+        qty: planQty.value.sell,
+        total: null,
+        recvUnit: null,
+        recvTotal: null,
+      })
+    }
+    for (const d of others) {
       groups.push({
         key: d.key,
-        discount: null,
         label: d.label,
         tag: d.key === 'liquid' ? 'B' : 'C',
         ready: d.ready,
         unit: d.ready ? d.unit : null,
         items: d.items,
-        qty: 0,
+        qty: d.key === 'liquid' ? planQty.value.liquid : planQty.value.dispose,
         total: null,
+        recvUnit: null,
+        recvTotal: null,
       })
     }
-    // 件数分配：当前折扣档承接方案 A 的件数（sellVariants 里含另一档，置 0），
-    // B 清算 / C 弃置各自承接自己的件数；合计 = 单件 × 件数
+    // 合计 = 单件 × 件数；费表缺失（unit=null）保持「—」。
+    // 回款口径（未扣采购与头程前的值）= 单件损益 +（单件成本 + 头程）：
+    //   A = 成交价×(1−佣金) − FBA配送费；B = ASP×回收率×(1−佣金) − 清算处理费；
+    //   C 按同一公式 = −弃置费（弃置无回款，未扣成本前仍净流出弃置费）。
+    const baseCost = costUnit.value + headFreight.value
     return groups.map(g => {
-      let qty = 0
-      if (g.discount != null) qty = Math.abs(g.discount - discount.value) < 1e-9 ? planQty.value.sell : 0
-      else if (g.key === 'liquid') qty = planQty.value.liquid
-      else if (g.key === 'dispose') qty = planQty.value.dispose
-      return { ...g, qty, total: g.ready && g.unit != null ? round2(g.unit * qty) : null }
+      const recvUnit = g.ready && g.unit != null ? round2(g.unit + baseCost) : null
+      return {
+        ...g,
+        total: g.ready && g.unit != null ? round2(g.unit * g.qty) : null,
+        recvUnit,
+        recvTotal: recvUnit == null ? null : round2(recvUnit * g.qty),
+      }
     })
   })
 
@@ -1204,12 +1315,16 @@
         row[k] = it.value == null ? '' : round2(it.value)
         cols.push({ title: `${tag}·${it.label}`, key: k, width: 90 })
       }
+      row[`${d.key}_recv_unit`] = d.recvUnit == null ? '' : round2(d.recvUnit)
+      cols.push({ title: `${tag}·回款/单`, key: `${d.key}_recv_unit`, width: 90 })
       row[`${d.key}_unit`] = d.unit == null ? '' : round2(d.unit)
       cols.push({ title: `${tag}·利润/单`, key: `${d.key}_unit`, width: 90 })
       row[`${d.key}_qty`] = d.qty
       cols.push({ title: `${tag}·件数`, key: `${d.key}_qty`, width: 70 })
       row[`${d.key}_total`] = d.total == null ? '' : round2(d.total)
       cols.push({ title: `${tag}·合计损益`, key: `${d.key}_total`, width: 100 })
+      row[`${d.key}_recv_total`] = d.recvTotal == null ? '' : round2(d.recvTotal)
+      cols.push({ title: `${tag}·合计回款`, key: `${d.key}_recv_total`, width: 100 })
     }
     void exportExcel([row], `损耗测算明细-${skuText.value || '测算'}`, cols)
   }
@@ -1330,8 +1445,8 @@
     params: {
       price: round2(price.value),
       discount: discount.value,
-      // 方案 A 参与求解采用的折扣档（本页按手动选档单档口径求解），
-      // 详情页费用明细按它分配件数
+      // 方案 A 实际采用的折扣档（本页按手填折扣单档口径求解，与 discount 同值；
+      // 留键兼容历史快照，详情页展示以 plans[].label 为准）
       sellDiscount: discount.value,
       commission: commission.value,
       costUnit: round2(costUnit.value),
@@ -1730,8 +1845,20 @@
   color: rgb(var(--v-theme-warning));
 }
 
-.lc-discount-toggle {
-  height: 24px;
+/* 方案 A 折扣输入：标题栏里「折扣 [5] 折」紧凑组合，宽度只放得下 2 位数字 + 单位 */
+.lc-discount {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lc-discount-label {
+  font-size: 11px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+}
+
+.lc-discount-input {
+  width: 82px;
 }
 
 .result-body {
@@ -1796,6 +1923,48 @@
   font-size: 11px;
   color: rgba(var(--v-theme-on-surface), 0.55);
   padding: 0 10px;
+}
+
+/* 测算公式折叠：卡片底部的切换行 + 展开后的公式盒（USD，与费用明细同口径） */
+.formula-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 10px 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 11px;
+  color: rgba(var(--v-theme-on-surface), 0.6);
+  transition: color 0.15s;
+}
+
+.formula-toggle:hover {
+  color: rgb(var(--v-theme-primary));
+}
+
+.formula-box {
+  margin: 6px 10px 0;
+  padding: 8px 10px;
+  border: 1px dashed rgba(var(--v-theme-on-surface), 0.25);
+  border-radius: 8px;
+  background: rgba(var(--v-theme-on-surface), 0.03);
+  display: grid;
+  gap: 4px;
+}
+
+.formula-line {
+  font-size: 11px;
+  line-height: 1.5;
+  color: rgba(var(--v-theme-on-surface), 0.75);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  word-break: break-all;
+}
+
+.formula-line--value {
+  color: rgb(var(--v-theme-primary));
+  font-weight: 600;
 }
 
 .conclusion-body {

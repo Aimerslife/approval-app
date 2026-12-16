@@ -197,33 +197,67 @@
         </button>
       </div>
 
-      <!-- 独立审批专属：结论选项（默认 通过/驳回）。每人各选一个结论提交，全员办完才算这个独立审批完成 -->
-      <template v-if="isIndependent">
-        <div v-if="independentOptions.length > 0" class="ind-options">
-          <span v-for="(o, i) in independentOptions" :key="o" class="ind-option">
-            {{ approvalResultLabel(o) }}
-            <button class="icon-btn" title="移除该结论选项" @click.stop="removeOption(i)">
-              <v-icon size="9">mdi-close</v-icon>
-            </button>
-          </span>
+      <!--
+        独立审批专属：结论选项（每人各选一个结论提交，全员办完才算这个独立审批完成）。
+        默认就是「通过 / 驳回」两行 —— 它们**就是可编辑的选项本身**：改文案即替换、删掉即去掉，
+        也可以继续往下加。没配置时 data.options 为空（运行期按内置默认渲染），任一改动都会
+        把当前显示的整份列表写进 data.options（见 writeOptions）。
+      -->
+      <div v-if="isIndependent" class="ind-options">
+        <div class="ind-options-head">
+          <span class="ind-options__title">结论选项</span>
+
+          <span
+            class="ind-options__default"
+            :title="independentOptions.length > 0
+              ? '办理时每人从这里选一条提交'
+              : '默认就是 通过 / 驳回：直接改文字就能替换，也可以删掉或再加'"
+          >{{ independentOptions.length > 0 ? '每人选一条提交' : '默认：通过 / 驳回' }}</span>
+
+          <button
+            v-if="independentOptions.length > 0"
+            class="ind-options__restore"
+            title="清空自定义结论，恢复内置的 通过 / 驳回"
+            @click.stop="restoreDefaultOptions"
+          >恢复默认</button>
         </div>
 
-        <!-- 默认提示 + 自定义输入 + 加结论按钮同一行（等高对齐，输入框占满剩余宽度） -->
-        <div class="ind-option-row">
-          <span class="ind-options__default" title="不添加自定义结论时，办理人可提交：通过 / 驳回">默认：通过 / 驳回</span>
+        <!-- key 带下标：把某行文案改成与另一行相同时会去重，纯用码做 key 会撞（duplicate key） -->
+        <div v-for="(o, i) in displayOptions" :key="`${i}-${o}`" class="ind-option-row">
+          <input
+            class="ind-option-input nodrag"
+            :title="'办理时这个结论按钮显示的文字；写内置结论的名字（如「全部接收」）会自动对应到内置结论'"
+            :value="approvalResultLabel(o)"
+            @change="editOption(i, $event)"
+            @keydown.enter.prevent="blurTarget"
+          >
 
+          <button
+            class="ind-option-del"
+            :disabled="displayOptions.length <= 1"
+            :title="displayOptions.length <= 1 ? '至少要保留一个结论选项' : '移除该结论选项'"
+            @click.stop="removeOption(i)"
+          >
+            <v-icon size="9">mdi-close</v-icon>
+          </button>
+        </div>
+
+        <!-- 继续加：输入的文字追加在现有结论后面（默认的 通过 / 驳回 不会被顶掉） -->
+        <div class="ind-option-row ind-option-row--add">
           <input
             v-model="newOption"
             class="ind-option-input nodrag"
-            placeholder="自定义结论，如：需复核"
+            placeholder="再加一个结论，如：需复核"
             @keydown.enter.prevent="addOption"
           >
 
-          <button class="add-btn" title="加一个办理时的结论选项（内置默认：通过 / 驳回）" @click.stop="addOption">
+          <button class="add-btn" title="把输入的文字加成一条结论" @click.stop="addOption">
             <v-icon class="mr-1" size="11">mdi-plus</v-icon>加结论
           </button>
         </div>
-      </template>
+
+        <div class="ind-options__hint">保存后对新单据生效；已建单据按建单时的模板快照办理</div>
+      </div>
 
       <!-- 飞书提醒专属：可选补充文案（自动生成的内容里已带环节名与单号）。
                  title 里写 {{部门}} 是安全的：属性值不做插值，会原样显示成提示文字。 -->
@@ -248,7 +282,7 @@
   import type { ApprovalChainItem, ApprovalNodeData, ApprovalRole } from '@/types/approval'
   import { Handle, Position } from '@vue-flow/core'
   // 结论码 → 人话文案：全站唯一实现在 types/approval（与码表同处，singleJudge 同源）
-  import { approvalResultLabel } from '@/types/approval'
+  import { approvalResultLabel, INDEPENDENT_DEFAULT_OPTIONS, normalizeApprovalOption } from '@/types/approval'
 
   const props = defineProps<{
     data: ApprovalNodeData
@@ -314,25 +348,85 @@
   /*
    * ===== 独立审批的「结论选项」编辑 =====
    * 存在 data.options（结论码数组）；没配 = 运行期按内置默认「通过 / 驳回」渲染
-   * （见 types/approval 的 INDEPENDENT_DEFAULT_OPTIONS）。卡片里显示默认提示，
-   * 一旦加过自定义选项就以它为准（想回到默认就把选项删光）。
+   * （见 types/approval 的 INDEPENDENT_DEFAULT_OPTIONS）。
+   *
+   * 2026-12-14 用户口径：默认的「通过 / 驳回」要能被**直接替换**，并且可以继续增加其他结论。
+   * 所以卡片上不再只摆一个"默认"提示 + 追加框，而是把**当前生效的整份列表**摊成可编辑行：
+   *   · 没配过时显示内置默认两项（通过 / 驳回），改文案 / 删除都会把它们写进 data.options；
+   *   · 「加结论」是在这份列表后面追加（不会把默认两项顶掉）；
+   *   · 「恢复默认」清空 data.options，回到内置两项。
+   * 手输文案归一：命中内置码表（码或文案）就落成码，其余原样作为自定义结论（办理时显示原文）。
    */
   const independentOptions = computed<string[]>(() =>
     Array.isArray(props.data.options) ? props.data.options.filter(v => String(v ?? '').trim()) : [])
-  const newOption = ref('')
-  function addOption () {
-    const v = newOption.value.trim()
-    if (!v) return
-    if (!props.data.options) props.data.options = []
-    if (props.data.options.includes(v)) {
-      newOption.value = ''
+
+  /** 卡片上展示的结论行：没配置时就是内置默认（两项都可被替换 / 删除） */
+  const displayOptions = computed<string[]>(() =>
+    independentOptions.value.length > 0
+      ? independentOptions.value
+      : [...INDEPENDENT_DEFAULT_OPTIONS])
+
+  /** 手输文案 → 结论码：内置码表的 value / label 都认，认不出就原样当自定义结论（全站唯一实现在 types/approval） */
+  function normalizeOption (raw: unknown): string {
+    return normalizeApprovalOption(raw)
+  }
+
+  /**
+   * 把整份列表写回 data.options（会去空、按归一后的码去重）。
+   * 空列表 == 回到内置默认 —— 与运行期「空数组 = 通过 / 驳回」同一口径。
+   */
+  function writeOptions (list: readonly unknown[]) {
+    const next: string[] = []
+    for (const item of list) {
+      const v = normalizeOption(item)
+      if (v && !next.includes(v)) next.push(v)
+    }
+    props.data.options = next
+  }
+
+  /** 改某一行的文案（blur / 回车提交；逐字写会把「全部接收」这种输入打散，所以不在 input 事件里写） */
+  function editOption (i: number, event: Event) {
+    const input = event.target as HTMLInputElement
+    const base = [...displayOptions.value]
+    const v = normalizeOption(input.value)
+    // 清空 = 不认：回显原值（要删这一条请点右侧删除）
+    if (!v) {
+      input.value = approvalResultLabel(base[i] ?? '')
       return
     }
-    props.data.options.push(v)
+    base[i] = v
+    writeOptions(base)
+    // 归一后文字可能变（如输入 pass → 显示「通过」）：把 DOM 值同步成最终的展示文案
+    input.value = approvalResultLabel(normalizeOption(v))
+  }
+
+  /** 行内输入按回车 = 提交这一行（等价于失焦） */
+  function blurTarget (event: Event) {
+    (event.target as HTMLInputElement).blur()
+  }
+
+  const newOption = ref('')
+  function addOption () {
+    const v = normalizeOption(newOption.value)
+    if (!v) return
+    // 追加在**当前显示的整份列表**后面：默认的 通过 / 驳回 会一并落进 data.options 保留下来
+    const base = [...displayOptions.value]
+    if (!base.includes(v)) base.push(v)
+    writeOptions(base)
     newOption.value = ''
   }
+
   function removeOption (i: number) {
-    props.data.options?.splice(i, 1)
+    const base = [...displayOptions.value]
+    // 至少留一条：删光等于没结论可提交，而空数组运行期又会回落到默认（看着像"删不掉"）
+    if (base.length <= 1) return
+    base.splice(i, 1)
+    writeOptions(base)
+  }
+
+  /** 清空自定义结论，回到内置的 通过 / 驳回 */
+  function restoreDefaultOptions () {
+    props.data.options = []
   }
 
   /**
@@ -434,42 +528,90 @@
     border: 1px dashed rgb(234 88 12 / 60%);
 }
 
-/* 独立审批的结论选项 chips（默认 通过/驳回；加了自定义码就按配置显示） */
+/* 独立审批的结论选项：一列可编辑行（默认 通过/驳回 也是行，改文案/删除即替换） */
 .ind-options {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 3px;
-    align-items: center;
 }
 
-.ind-option {
-    display: inline-flex;
+.ind-options-head {
+    display: flex;
     align-items: center;
-    gap: 2px;
-    padding: 1px 4px 1px 6px;
-    border: 1px solid #E5E1D8;
-    border-radius: 4px;
-    background: #FAF7EF;
+    gap: 4px;
+    min-width: 0;
+}
+
+.ind-options__title {
     font-size: 9px;
     color: #92400E;
-}
-
-.ind-option .icon-btn {
-    width: 12px;
-    height: 12px;
+    flex: none;
 }
 
 .ind-options__default {
+    flex: 1;
+    min-width: 0;
     font-size: 9px;
     color: #B8B2A3;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
-/* 默认提示 + 自定义输入 + 加结论：同一行、垂直居中、等高 */
+/* 「恢复默认」：一行小字按钮，配了自定义结论才出现 */
+.ind-options__restore {
+    flex: none;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font-size: 9px;
+    color: #B45309;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.ind-options__restore:hover {
+    color: #92400E;
+}
+
+/* 保存时机的提示：改动只影响之后创建的单据（已建单据冻结建单时的模板快照） */
+.ind-options__hint {
+    font-size: 9px;
+    line-height: 12px;
+    color: #B8B2A3;
+}
+
+/* 结论行：文案输入 + 删除按钮 */
 .ind-option-row {
     display: flex;
     align-items: center;
     gap: 4px;
+}
+
+/* 行内的删除按钮：比成员区的 .icon-btn 更小，不抢文案输入的位置 */
+.ind-option-del {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--flow-icon);
+    cursor: pointer;
+}
+
+.ind-option-del:hover:not(:disabled) {
+    background: var(--flow-danger-bg);
+    color: var(--flow-danger-text);
+}
+
+.ind-option-del:disabled {
+    opacity: 0.3;
+    cursor: default;
 }
 
 /* 行内的加结论按钮：.add-btn 默认是"整行 + 上边距"的成员区样式，这里收成同行小按钮 */

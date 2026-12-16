@@ -2,6 +2,7 @@ import type { ApprovalChainItem } from '@/types/approval'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import pb from '@/pocketbase.ts'
+import { useRoleSimulationStore } from '@/stores/roleSimulation'
 import { resolveAvatar } from '@/utils/avatar'
 import { normalizeRole } from '@/utils/permissions'
 
@@ -117,6 +118,8 @@ export interface UserPreferences {
 export const useUserStore = defineStore('user', () => {
   const user = ref<UserInfo | null>(null)
   const token = ref('')
+  // 「测试视角」：appRole / effectiveDepartment* 会在模拟激活时切到被模拟者的口径
+  const simulation = useRoleSimulationStore()
 
   const isLoggedIn = computed(() => !!token.value && !!user.value)
 
@@ -141,10 +144,49 @@ export const useUserStore = defineStore('user', () => {
     }
   })
   /**
-   * 当前登录者的权限档位（已收敛，永远是三档之一）。
-   * 菜单过滤与路由守卫都读它，不要在别处自己解析 `user.role`。
+   * 登录者**本人**的权限档位（已收敛，永远是三档之一）。
+   *
+   * 「测试视角」期间菜单/守卫要看被模拟者的档位，所以门控一律读下面的 `appRole`；
+   * 只有"判断我自己是不是超管"这类**真实身份**判定（如测试视角入口自身）才用 realRole。
    */
-  const appRole = computed(() => normalizeRole(user.value?.role))
+  const realRole = computed(() => normalizeRole(user.value?.role))
+  /**
+   * 当前**生效**的权限档位：「测试视角」激活时是被模拟者的角色，否则是本人角色。
+   * 菜单过滤、路由守卫、动作门控（canAct）都读它 —— 模拟一开，全站口径同时切换，
+   * 不会出现"菜单变了守卫没变"的两处口径。
+   */
+  const appRole = computed(() => (simulation.active ? simulation.role ?? realRole.value : realRole.value))
+  /** 当前生效的部门名（模拟时显示被模拟者的部门，与菜单口径同步切换） */
+  const effectiveDepartment = computed(() => simulation.active
+    ? simulation.person?.department || ''
+    : user.value?.department || '')
+  /** 当前生效的部门完整路径（口径同上） */
+  const effectiveDepartmentPath = computed(() => simulation.active
+    ? simulation.person?.department_path || ''
+    : user.value?.department_path || '')
+  /**
+   * 测试视角下**生效的审批链成员位**：模拟激活时是被模拟者本人 —— open_id / name /
+   * email 都取 PB users 里**他的**真实记录（server/userRoles 列出来的就是这套字段），
+   * 与链上成员同源，sameApprover 按它认人最准；未模拟时就是登录者自己（member）。
+   *
+   * 口径边界（与 appRole / effectiveDepartment* 同一条线）：**门控与展示**按它算 ——
+   * 办理归属闸、审批页队列锚点、部门审批人身份、独立环"这一环是不是我办"；
+   * **数据归属与写操作不跟它走** ——「我的待办」谓词、提交落库的 by、服务端鉴权
+   * 仍按真实登录态（member + 真实 token），模拟绝不替人办事。
+   */
+  const effectiveMember = computed<ApprovalChainItem | undefined>(() => {
+    if (simulation.active) {
+      const p = simulation.person
+      if (p) {
+        return {
+          ...(p.open_id ? { open_id: p.open_id } : {}),
+          ...(p.name ? { name: p.name } : {}),
+          ...(p.email ? { email: p.email } : {}),
+        }
+      }
+    }
+    return member.value
+  })
   const displayName = computed(
     () => user.value?.name || user.value?.email || user.value?.username || '未登录',
   )
@@ -226,8 +268,9 @@ export const useUserStore = defineStore('user', () => {
     return authData
   }
 
-  /** 登出并清空状态 */
+  /** 登出并清空状态（测试视角随登录会话结束，一并清掉） */
   async function logout () {
+    simulation.clear()
     pb.authStore.clear()
     syncFromPb()
   }
@@ -383,7 +426,11 @@ export const useUserStore = defineStore('user', () => {
     token,
     isLoggedIn,
     member,
+    effectiveMember,
+    realRole,
     appRole,
+    effectiveDepartment,
+    effectiveDepartmentPath,
     displayName,
     avatar,
     preferences,

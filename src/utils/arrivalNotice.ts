@@ -80,11 +80,15 @@ export function buildArrivalText (args: {
   orderNo?: string
   /** 见 previousApprovalText；没有上一轮（第一环）时传空 */
   previous?: string
+  /** 直达该单办理页的深链（见 utils/approvalLink）；有值时在末尾补一行「点击去处理」 */
+  link?: string
 }): string {
   const title = String(args.title ?? '').trim()
   return [
     title ? `【待审批】${title}` : '【待审批】有新的审批环节需要您办理',
     args.orderNo ? `单号：${args.orderNo}` : '',
     args.previous ? `上一轮：${args.previous}` : '',
+    // 飞书文本消息会把裸 URL 自动渲染成可点的蓝字；拿不到前缀时为空串，这一行整个省掉
+    args.link ? `👉 点击去处理：${args.link}` : '',
   ].filter(Boolean).join('\n')
 }

@@ -563,7 +563,8 @@
  * 圆角抹平：它贴在视口或抽屉的底边，有圆角两侧会露出底色。
  */
 .handle-dock {
-
+  border-radius: 15px 15px 0 0;
+  border: 1px solid rgba(var(--v-theme-on-surface), 0.04);
   :deep(.v-expansion-panels),
   :deep(.v-expansion-panel) {
     border-radius: 0;

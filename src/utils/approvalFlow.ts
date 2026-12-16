@@ -10,10 +10,12 @@ import type {
   ConditionExpr,
   FlowContext, LoopNodeData, ProbeNodeData, ProbeSpec, RefNodeData, RotationSpec,
 } from '../types/approval'
-import { APPROVAL_RESULTS, branchConditions, FIELD_REF_PREFIX, isConditionGroup, isResultCondition, normalizeOptionGroups, normalizeOptionTexts, stepMembersOf, uid } from '../types/approval'
+import { APPROVAL_RESULTS, branchConditions, FIELD_REF_PREFIX, isConditionGroup, isResultCondition, normalizeApprovalOption, normalizeOptionGroups, normalizeOptionTexts, stepMembersOf, uid } from '../types/approval'
 import { findBadProbe } from './approvalProbe'
 import { collectRotations, findBadRotation } from './approvalRotation'
-import { deriveFlowFields } from './biRowFields'
+import { BI_ROW_FIELD_BY_KEY, deriveFlowFields } from './biRowFields'
+// 特批表外列白名单：「淘汰团队」不在 BI 映射表里，但数据修改卡片允许配置（追加写）
+import { DATA_UPDATE_EXTRA_FIELDS } from './eliminateTeams'
 // 「跳出循环 / 轮完走向」的候选类型（审批 / 提醒 / 引用模板 / 轮询）：与编辑器下拉**共用同一份**口径
 import { isExitTargetNode } from './exitTargets'
 /*
@@ -39,8 +41,36 @@ const NODE_TYPE_LABELS: Record<string, string> = {
   loop: '组间轮询',
   ref: '引用模板',
   independent: '独立审批',
+  dataUpdate: '数据修改',
   start: '开始',
   end: '结束',
+}
+
+/**
+ * 「数据修改」卡片配置的保存期校验（主循环与分支内共用，两处各写一套迟早分叉）。
+ *
+ * 只拦「会静默失败」的配置：
+ *   · 启用但一个字段都没配 → 流程推到它时什么都不会发生（空环节）；
+ *   · 列名不在 BI 字段映射表（BI_ROW_FIELD_BY_KEY）里 → 服务端白名单会把它跳过，
+ *     界面上看似配了、库里永远写不进去。
+ * 未启用（enabled=false）不校验：流程照走、不写库，配一半是合法的中间态。
+ */
+function findBadDataUpdate (spec: { enabled?: boolean, fields?: { field?: string }[] } | undefined): string | null {
+  if (!spec || spec.enabled === false) {
+    return null
+  }
+  const fields = spec.fields ?? []
+  if (fields.length === 0) {
+    return '还没有配置要修改的字段，请点击该节点添加'
+  }
+  for (const [i, f] of fields.entries()) {
+    const key = String(f.field ?? '').trim()
+    // 特批表外列（如「淘汰团队」，DATA_UPDATE_EXTRA_FIELDS）同样放行 —— 服务端白名单认它
+    if (!BI_ROW_FIELD_BY_KEY[key] && !DATA_UPDATE_EXTRA_FIELDS[key]) {
+      return `第 ${i + 1} 个字段「${String(f.field ?? '')}」不在 BI 字段映射表里（列名要与数据页的列名一致）`
+    }
+  }
+  return null
 }
 
 /**
@@ -616,12 +646,15 @@ export function graphToFlowFrom (
    * 「独立审批」卡片上配的**结论选项**（`data.options`：结论码数组）→ 编译产物的字段。
    * 没配 / 配空 = 不写字段，运行期按内置默认「通过 / 驳回」渲染
    * （见 types/approval 的 INDEPENDENT_DEFAULT_OPTIONS）。
+   *
+   * 归一：卡片手输时可能填的是内置结论的**文案**（如「全部接收」）而不是码 ——
+   * 这里统一换成码，避免同一结论在 flow 里存成两种写法（办理端按码取色、按码选路）。
+   * 认不出来的文字原样保留：它就是自定义结论（办理时显示原文）。
    */
   function independentOptionsField (d?: { options?: unknown }): { options?: string[] } {
-    const list = Array.isArray(d?.options)
-      ? d!.options.map(v => String(v ?? '').trim()).filter(Boolean)
-      : []
-    return list.length > 0 ? { options: [...new Set(list)] } : {}
+    const list = Array.isArray(d?.options) ? d!.options : []
+    const codes = list.map(v => normalizeApprovalOption(v)).filter(Boolean)
+    return codes.length > 0 ? { options: [...new Set(codes)] } : {}
   }
 
   /**
@@ -1245,6 +1278,48 @@ export function graphToFlowFrom (
         continue
       }
 
+      // 数据修改：分支里的一环，同样旁路写库、不阻塞主线（校验与主循环同一套）
+      if (pn.type === 'dataUpdate') {
+        const duName = String(pn.data?.title ?? '').trim() || '数据修改'
+        if (outs.length !== 1) {
+          return {
+            steps,
+            territory,
+            error: `「${duName}」是数据修改节点，必须恰好有一条出线（它没有审批结论，无法分流）`,
+            errorNodeId: p,
+          }
+        }
+        const raw = (pn.data as { dataUpdate?: { enabled?: boolean, requireConfirm?: boolean, confirmText?: string, fields?: { field?: string, value?: string, append?: boolean }[] } } | undefined)?.dataUpdate
+        const bad = findBadDataUpdate(raw)
+        if (bad) {
+          return { steps, territory, error: `「${duName}」${bad}`, errorNodeId: p }
+        }
+        if (!visit(p)) {
+          return { steps, territory, error: '流程中检测到环（节点被重复经过），请检查连线' }
+        }
+        steps.push({
+          id: pn.id,
+          type: 'dataUpdate',
+          name: duName,
+          dataUpdate: {
+            enabled: raw?.enabled !== false,
+            // 「需要确认」与自定义文案透传（2026-12-15）：此前编译剥掉它们 —— 运行期确认闸
+            // （useNodeSubmit 读 spec.requireConfirm / confirmText）永远读不到，画布勾了也白勾
+            ...(raw?.requireConfirm === true ? { requireConfirm: true } : {}),
+            ...(raw?.confirmText?.trim() ? { confirmText: raw.confirmText.trim() } : {}),
+            fields: (raw?.fields ?? []).map(f => ({
+              field: String(f.field ?? '').trim(),
+              value: String(f.value ?? ''),
+              // 「追加」口径同理透传：append=true 服务端读现值合并写回（见 server/biRowUpdate），
+              // 编译剥字段导致勾了「追加」的工单快照里没有它、照旧按覆盖处理
+              ...(f.append === true ? { append: true } : {}),
+            })),
+          },
+        })
+        p = outs[0].target
+        continue
+      }
+
       // 独立审批：分支里的一环，同样旁路发起、不阻塞主线（校验与主循环同一套）
       if (pn.type === 'independent') {
         const subName = String(pn.data?.title ?? '').trim() || '独立审批'
@@ -1483,7 +1558,7 @@ export function graphToFlowFrom (
       return { flow: [], error: '流程中存在悬空连线' }
     }
     // 分支/主线汇聚之后，业务节点只允许被主路径经过一次；重复经过即存在环或反向回连
-    if ((node.type === 'approval' || node.type === 'condition' || node.type === 'notify' || node.type === 'probe' || node.type === 'ref') && visited.has(cur)) {
+    if ((node.type === 'approval' || node.type === 'condition' || node.type === 'notify' || node.type === 'probe' || node.type === 'ref' || node.type === 'dataUpdate') && visited.has(cur)) {
       const t = String((node.data as ApprovalNodeData)?.title || '未命名环节')
       if (extraFrom) {
         return {
@@ -1520,7 +1595,7 @@ export function graphToFlowFrom (
       }
       // 校验：所有业务节点都必须挂在主路径上
       const orphans = nodes.filter(
-        n => (n.type === 'approval' || n.type === 'condition' || n.type === 'notify' || n.type === 'probe' || n.type === 'ref') && !visited.has(n.id),
+        n => (n.type === 'approval' || n.type === 'condition' || n.type === 'notify' || n.type === 'probe' || n.type === 'ref' || n.type === 'dataUpdate') && !visited.has(n.id),
       )
       if (orphans.length > 0) {
         // 点名说清是哪几个环节 —— 只说「存在未连接的节点」用户在几十个框里找不到
@@ -1875,6 +1950,45 @@ export function graphToFlowFrom (
         name: notifyName,
         members,
         ...(content ? { content } : {}),
+      })
+      cur = outs[0].target
+      continue
+    }
+
+    // 数据修改：旁路写库、不阻塞主线 —— 转成 flow 里的 dataUpdate 节点（运行期 pushDataUpdate 处理）
+    if (node.type === 'dataUpdate') {
+      visited.add(cur)
+      const duName = String(node.data?.title ?? '').trim() || '数据修改'
+      const outs: any[] = out.get(cur) ?? []
+      // 它没有审批结论、也没有条件可分流，出线必须恰好一条（与 notify 同一校验）
+      if (outs.length !== 1) {
+        return {
+          flow: [],
+          error: `「${duName}」是数据修改节点，必须恰好有一条出线（它没有审批结论，无法分流）`,
+          errorNodeId: cur,
+        }
+      }
+      const raw = (node.data as { dataUpdate?: { enabled?: boolean, requireConfirm?: boolean, confirmText?: string, fields?: { field?: string, value?: string, append?: boolean }[] } } | undefined)?.dataUpdate
+      const bad = findBadDataUpdate(raw)
+      if (bad) {
+        return { flow: [], error: `「${duName}」${bad}`, errorNodeId: cur }
+      }
+      flow.push({
+        id: node.id,
+        type: 'dataUpdate',
+        name: duName,
+        spec: {
+          enabled: raw?.enabled !== false,
+          // 「需要确认」/自定义文案/「追加」透传：与分支路径同一口径（见上面的说明）
+          ...(raw?.requireConfirm === true ? { requireConfirm: true } : {}),
+          ...(raw?.confirmText?.trim() ? { confirmText: raw.confirmText.trim() } : {}),
+          fields: (raw?.fields ?? []).map(f => ({
+            field: String(f.field ?? '').trim(),
+            value: String(f.value ?? ''),
+            ...(f.append === true ? { append: true } : {}),
+          })),
+        },
+        branches: [],
       })
       cur = outs[0].target
       continue
